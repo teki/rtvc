@@ -60,6 +60,19 @@ impl Buffer {
     }
 }
 
+/// The find or go-to-line row under the tool row.
+enum Bar {
+    Find { query: String },
+    GoTo { line: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LineEdit {
+    Comment,
+    Indent,
+    Unindent,
+}
+
 #[derive(Default)]
 struct Pane {
     /// The drive mount `dir` was taken from; a new mount resets the pane.
@@ -72,6 +85,13 @@ struct Pane {
     status: String,
     new_name: Option<String>,
     goto_line: Option<usize>,
+    /// A char range to select in the editor on the next frame.
+    select: Option<(usize, usize)>,
+    /// A line edit to apply before the editor draws.
+    edit: Option<LineEdit>,
+    bar: Option<Bar>,
+    /// Focus the bar's field on the next frame.
+    bar_focus: bool,
     cursor: (usize, usize),
     /// A file to open once the pane knows its drive (restored settings).
     pending_open: Option<String>,
@@ -147,6 +167,45 @@ impl Ide {
         self.buffers.values().any(Buffer::dirty)
     }
 
+    /// Names of the files with unsaved changes.
+    pub fn unsaved_names(&self) -> Vec<String> {
+        self.buffers
+            .iter()
+            .filter(|(_, buffer)| buffer.dirty())
+            .map(|(key, _)| {
+                files::file_name(key.split_once('|').map_or(key, |(_, path)| path)).to_string()
+            })
+            .collect()
+    }
+
+    /// Saves every buffer with unsaved changes. Buffers of an absolute
+    /// drive folder (native) are written there; the rest to the root.
+    pub fn save_all(&mut self, emu: &Emu) -> Result<(), String> {
+        for (key, buffer) in &mut self.buffers {
+            if !buffer.dirty() {
+                continue;
+            }
+            let (store_key, path) = key.split_once('|').unwrap_or(("", key));
+            let store: Arc<dyn FileStore> = if store_key.is_empty() {
+                emu.files().clone()
+            } else {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    Arc::new(crate::files::RootDir::new(std::path::PathBuf::from(
+                        store_key,
+                    )))
+                }
+                #[cfg(target_arch = "wasm32")]
+                continue;
+            };
+            store
+                .write(path, buffer.text.as_bytes())
+                .map_err(|err| format!("Cannot save {path}: {err}"))?;
+            buffer.saved = buffer.text.clone();
+        }
+        Ok(())
+    }
+
     /// The file open in each pane, for the settings.
     pub fn open_files(&self) -> [Option<String>; 2] {
         std::array::from_fn(|index| {
@@ -194,6 +253,7 @@ impl Ide {
         let editor_focused = ui.memory(|m| m.has_focus(drive.editor_id()));
         let mut command = None;
         if editor_focused {
+            self.editor_shortcuts(ui, drive, &place);
             command = ui.input_mut(|input| {
                 let mut take = |modifiers, key| input.consume_key(modifiers, key);
                 if take(Modifiers::COMMAND, Key::S) {
@@ -285,11 +345,181 @@ impl Ide {
         });
 
         self.new_file_row(ui, drive, &place);
+        self.bar_row(ui, drive, &place);
 
         self.message_row(ui, drive);
         self.editor(ui, drive, &place);
         // After the editor, so text typed in the same frame is saved too.
         command.and_then(|command| self.run_command(drive, &place, emu, command))
+    }
+
+    /// Find, go to line, comment and indent keys, taken before the editor
+    /// sees them.
+    fn editor_shortcuts(&mut self, ui: &mut egui::Ui, drive: Drive, place: &Place) {
+        let id = drive.editor_id();
+        let selection = egui::TextEdit::load_state(ui.ctx(), id)
+            .and_then(|state| state.cursor.char_range())
+            .map(|range| sorted(range.primary.index, range.secondary.index));
+        let text = self.current_buffer(drive, place).map(|b| b.text.as_str());
+        let multi_line =
+            selection.is_some_and(|(start, end)| text.is_some_and(|t| spans_lines(t, start, end)));
+        let selected = match (text, selection) {
+            (Some(text), Some((start, end))) if start < end && !multi_line => Some(
+                text.chars()
+                    .skip(start)
+                    .take(end - start)
+                    .collect::<String>(),
+            ),
+            _ => None,
+        };
+        let pane = &mut self.panes[drive.index()];
+        let mut find_backwards = None;
+        ui.input_mut(|input| {
+            if input.consume_key(Modifiers::COMMAND, Key::F) {
+                let query = selected.unwrap_or_else(|| match &pane.bar {
+                    Some(Bar::Find { query }) => query.clone(),
+                    _ => String::new(),
+                });
+                pane.bar = Some(Bar::Find { query });
+                pane.bar_focus = true;
+            } else if input.consume_key(Modifiers::COMMAND, Key::G) {
+                pane.bar = Some(Bar::GoTo {
+                    line: String::new(),
+                });
+                pane.bar_focus = true;
+            } else if matches!(pane.bar, Some(Bar::Find { .. }))
+                && (input.consume_key(Modifiers::NONE, Key::F3)
+                    || input.consume_key(Modifiers::SHIFT, Key::F3))
+            {
+                find_backwards = Some(input.modifiers.shift);
+            } else if input.consume_key(Modifiers::COMMAND, Key::Slash) {
+                pane.edit = Some(LineEdit::Comment);
+            } else if input.consume_key(Modifiers::SHIFT, Key::Tab) {
+                pane.edit = Some(LineEdit::Unindent);
+            } else if multi_line && input.consume_key(Modifiers::NONE, Key::Tab) {
+                pane.edit = Some(LineEdit::Indent);
+            }
+        });
+        if let Some(backwards) = find_backwards {
+            self.find_step(ui.ctx(), drive, place, backwards);
+        }
+    }
+
+    /// The find or go-to-line row. Enter selects the next match (Shift+Enter
+    /// the previous) in the editor, or jumps to the line; Esc closes it.
+    fn bar_row(&mut self, ui: &mut egui::Ui, drive: Drive, place: &Place) {
+        let count = match (
+            &self.panes[drive.index()].bar,
+            self.current_buffer(drive, place),
+        ) {
+            (Some(Bar::Find { query }), Some(buffer)) => count_matches(&buffer.text, query),
+            _ => 0,
+        };
+        let pane = &mut self.panes[drive.index()];
+        let Some(bar) = pane.bar.as_mut() else {
+            return;
+        };
+        let mut close = false;
+        let mut step = None;
+        let mut goto = None;
+        ui.horizontal(|ui| {
+            let (label, value, hint) = match bar {
+                Bar::Find { query } => ("Find:", query, "text"),
+                Bar::GoTo { line } => ("Go to line:", line, "number"),
+            };
+            ui.label(label);
+            let response = ui.add(
+                egui::TextEdit::singleline(value)
+                    .hint_text(hint)
+                    .desired_width(160.0),
+            );
+            if std::mem::take(&mut pane.bar_focus) {
+                response.request_focus();
+            }
+            let entered = if response.lost_focus() {
+                ui.input_mut(|i| {
+                    if i.consume_key(Modifiers::SHIFT, Key::Enter) {
+                        Some(true)
+                    } else if i.consume_key(Modifiers::NONE, Key::Enter) {
+                        Some(false)
+                    } else {
+                        None
+                    }
+                })
+            } else {
+                None
+            };
+            let escaped = (response.has_focus() || response.lost_focus())
+                && ui.input(|i| i.key_pressed(Key::Escape));
+            match bar {
+                Bar::Find { query } => {
+                    if ui.button("Previous").clicked() {
+                        step = Some(true);
+                    }
+                    if ui.button("Next").clicked() {
+                        step = Some(false);
+                    }
+                    step = step.or(entered);
+                    if !query.is_empty() {
+                        ui.weak(match count {
+                            0 => "no matches".to_string(),
+                            1 => "1 match".to_string(),
+                            n => format!("{n} matches"),
+                        });
+                    }
+                }
+                Bar::GoTo { line } => {
+                    if ui.button("Go").clicked() || entered.is_some() {
+                        goto = Some(line.trim().to_string());
+                    }
+                }
+            }
+            close = ui.button("Close").clicked() || escaped;
+        });
+        if let Some(line) = goto {
+            match line.parse::<usize>() {
+                Ok(number) if number > 0 => {
+                    pane.goto_line = Some(number);
+                    close = true;
+                }
+                _ => pane.status = format!("{line:?} is not a line number"),
+            }
+        }
+        if let Some(backwards) = step {
+            self.find_step(ui.ctx(), drive, place, backwards);
+        }
+        if close {
+            self.panes[drive.index()].bar = None;
+            ui.memory_mut(|m| m.request_focus(drive.editor_id()));
+        }
+    }
+
+    /// Selects the next (or previous) match of the find query after (or
+    /// before) the editor's selection and gives the editor focus.
+    fn find_step(&mut self, ctx: &egui::Context, drive: Drive, place: &Place, backwards: bool) {
+        let id = drive.editor_id();
+        let Some(Bar::Find { query }) = &self.panes[drive.index()].bar else {
+            return;
+        };
+        let query = query.clone();
+        let Some(buffer) = self.current_buffer(drive, place) else {
+            return;
+        };
+        let selection = egui::TextEdit::load_state(ctx, id)
+            .and_then(|state| state.cursor.char_range())
+            .map(|range| sorted(range.primary.index, range.secondary.index));
+        let from = match selection {
+            Some((start, _)) if backwards => start,
+            Some((_, end)) => end,
+            None => 0,
+        };
+        let found = find(&buffer.text, &query, from, backwards);
+        let pane = &mut self.panes[drive.index()];
+        match found {
+            Some(range) => pane.select = Some(range),
+            None => pane.status = format!("{query:?} not found"),
+        }
+        ctx.memory_mut(|m| m.request_focus(id));
     }
 
     fn current_buffer(&self, drive: Drive, place: &Place) -> Option<&Buffer> {
@@ -613,12 +843,34 @@ impl Ide {
         let dark = ui.visuals().dark_mode;
         let id = drive.editor_id();
 
-        let scroll_to_cursor = if let Some(line) = pane.goto_line.take() {
+        if let Some(edit) = pane.edit.take() {
+            let selection = egui::TextEdit::load_state(ui.ctx(), id)
+                .and_then(|state| state.cursor.char_range())
+                .map_or((0, 0), |range| {
+                    sorted(range.primary.index, range.secondary.index)
+                });
+            let edited = match edit {
+                LineEdit::Comment => toggle_comment(kind, &buffer.text, selection),
+                LineEdit::Indent => Some(indent_lines(&buffer.text, selection, false)),
+                LineEdit::Unindent => Some(indent_lines(&buffer.text, selection, true)),
+            };
+            if let Some((text, range)) = edited {
+                buffer.text = text;
+                pane.select = Some(range);
+            }
+        }
+        if let Some(line) = pane.goto_line.take() {
+            let index = char_index_of_line(&buffer.text, line);
+            pane.select = Some((index, index));
+        }
+        let scroll_to_cursor = if let Some((start, end)) = pane.select.take() {
             let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-            let cursor = egui::text::CCursor::new(char_index_of_line(&buffer.text, line));
             state
                 .cursor
-                .set_char_range(Some(egui::text::CCursorRange::one(cursor)));
+                .set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(start),
+                    egui::text::CCursor::new(end),
+                )));
             state.store(ui.ctx(), id);
             ui.memory_mut(|m| m.request_focus(id));
             true
@@ -704,6 +956,174 @@ fn run_no_reset_shortcut() -> &'static str {
 
 fn error_color(ui: &egui::Ui) -> Color32 {
     ui.visuals().error_fg_color
+}
+
+fn sorted(a: usize, b: usize) -> (usize, usize) {
+    (a.min(b), a.max(b))
+}
+
+/// Whether the char range `start..end` covers more than one line.
+fn spans_lines(text: &str, start: usize, end: usize) -> bool {
+    text.chars()
+        .skip(start)
+        .take(end.saturating_sub(start))
+        .any(|ch| ch == '\n')
+}
+
+fn fold(ch: char) -> char {
+    ch.to_lowercase().next().unwrap_or(ch)
+}
+
+/// Char ranges of the case-insensitive, non-overlapping matches of `query`.
+fn matches(text: &str, query: &str) -> Vec<(usize, usize)> {
+    let needle: Vec<char> = query.chars().map(fold).collect();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let hay: Vec<char> = text.chars().map(fold).collect();
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index + needle.len() <= hay.len() {
+        if hay[index..index + needle.len()] == needle[..] {
+            out.push((index, index + needle.len()));
+            index += needle.len();
+        } else {
+            index += 1;
+        }
+    }
+    out
+}
+
+fn count_matches(text: &str, query: &str) -> usize {
+    matches(text, query).len()
+}
+
+/// The first match starting at or after `from`, or with `backwards` the
+/// last one ending at or before it; wraps around the text.
+fn find(text: &str, query: &str, from: usize, backwards: bool) -> Option<(usize, usize)> {
+    let all = matches(text, query);
+    if backwards {
+        all.iter()
+            .rev()
+            .find(|(_, end)| *end <= from)
+            .or(all.last())
+            .copied()
+    } else {
+        all.iter()
+            .find(|(start, _)| *start >= from)
+            .or(all.first())
+            .copied()
+    }
+}
+
+/// The lines touched by the char selection `start..end` as char ranges of
+/// whole lines (without the newline). A selection ending at the start of a
+/// line does not include that line.
+fn selected_lines(text: &str, (start, end): (usize, usize)) -> Vec<(usize, usize)> {
+    let mut lines = Vec::new();
+    let mut line_start = 0;
+    for line in text.split('\n') {
+        let line_end = line_start + line.chars().count();
+        let touched = if start == end {
+            (line_start..=line_end).contains(&start)
+        } else {
+            start <= line_end && end > line_start
+        };
+        if touched {
+            lines.push((line_start, line_end));
+        }
+        line_start = line_end + 1;
+    }
+    lines
+}
+
+/// Rebuilds `text` with each selected line passed through `edit`; returns
+/// the text and the selection covering the edited lines.
+fn edit_lines(
+    text: &str,
+    selection: (usize, usize),
+    mut edit: impl FnMut(&str) -> String,
+) -> (String, (usize, usize)) {
+    let lines = selected_lines(text, selection);
+    let chars: Vec<char> = text.chars().collect();
+    let (Some(&(first, _)), Some(&(_, last))) = (lines.first(), lines.last()) else {
+        return (text.to_string(), selection);
+    };
+    let middle: String = chars[first..last].iter().collect();
+    let edited: Vec<String> = middle.split('\n').map(&mut edit).collect();
+    let edited = edited.join("\n");
+    let new_last = first + edited.chars().count();
+    let mut out: String = chars[..first].iter().collect();
+    out.push_str(&edited);
+    out.extend(&chars[last..]);
+    (out, (first, new_last))
+}
+
+/// Splits a line into the part kept in front of a comment mark and the rest.
+type SplitLine = fn(&str) -> (&str, &str);
+
+/// Adds or removes a comment on the selected lines: `!` after the line
+/// number for BASIC, `;` at the start for ASM. Removes when every non-empty
+/// line already has one. `None` for other files.
+fn toggle_comment(
+    kind: SourceKind,
+    text: &str,
+    selection: (usize, usize),
+) -> Option<(String, (usize, usize))> {
+    // (prefix kept in front, rest)
+    fn split_basic(line: &str) -> (&str, &str) {
+        let trimmed = line.trim_start();
+        let lead = line.len() - trimmed.len();
+        let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+        let after = &trimmed[digits..];
+        let spaces = after.len() - after.trim_start().len();
+        line.split_at(lead + digits + spaces)
+    }
+    fn split_asm(line: &str) -> (&str, &str) {
+        line.split_at(line.len() - line.trim_start().len())
+    }
+    let (split, mark): (SplitLine, char) = match kind {
+        SourceKind::Basic => (split_basic, '!'),
+        SourceKind::Asm => (split_asm, ';'),
+        _ => return None,
+    };
+    let lines = selected_lines(text, selection);
+    let chars: Vec<char> = text.chars().collect();
+    let commented = lines
+        .iter()
+        .map(|&(a, b)| chars[a..b].iter().collect::<String>())
+        .filter(|line| !line.trim().is_empty())
+        .all(|line| split(&line).1.starts_with(mark));
+    Some(edit_lines(text, selection, |line| {
+        if line.trim().is_empty() {
+            return line.to_string();
+        }
+        let (head, rest) = split(line);
+        if commented {
+            let rest = &rest[mark.len_utf8()..];
+            format!("{head}{}", rest.strip_prefix(' ').unwrap_or(rest))
+        } else {
+            format!("{head}{mark} {rest}")
+        }
+    }))
+}
+
+/// Indents the selected non-empty lines by a tab, or removes a leading tab
+/// or up to four spaces.
+fn indent_lines(text: &str, selection: (usize, usize), unindent: bool) -> (String, (usize, usize)) {
+    edit_lines(text, selection, |line| {
+        if unindent {
+            if let Some(rest) = line.strip_prefix('\t') {
+                return rest.to_string();
+            }
+            let spaces = line.bytes().take(4).take_while(|&b| b == b' ').count();
+            line[spaces..].to_string()
+        } else if line.is_empty() {
+            String::new()
+        } else {
+            format!("\t{line}")
+        }
+    })
 }
 
 /// Char index of the start of 1-based `line`, or the end of the text.

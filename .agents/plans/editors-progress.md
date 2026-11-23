@@ -8,8 +8,8 @@ Done: root folder (native and web `files` IndexedDB store), two-drive host
 file card with Disk menu folders, the Gamebase cache under
 `<root>/gamebase/` (`3fea791`, `30540cb`), the shared DSK library with the
 file manager (`eeccac4`), the dev boot snapshot (`6ba544e`), the IDE
-panes with Run and Build (`e274af8`), and the BASIC extras (uncommitted).
-Next: editor extras.
+panes with Run and Build (`e274af8`), the BASIC extras (`d0cdf77`), and
+the editor extras (uncommitted). Next: editor speed on large files.
 
 ## Done
 
@@ -85,6 +85,14 @@ Next: editor extras.
   updates `GOTO`/`GOSUB` lists, `THEN`, `ELSE`, `RESTORE`; the IDE's `...`
   menu has Renumber with start and step. Verified in the browser pane:
   Renumber of a program with `GOTO` and a Hungarian `REM`, then Run.
+- Editor extras ([ide.rs](../../src/ui/ide.rs)): find row (`Ctrl+F`, Enter,
+  Shift+Enter, F3), go to line (`Ctrl+G`), comment toggle (`Ctrl+/`), block
+  indent and unindent (Tab, Shift+Tab with several lines). The text
+  operations are plain functions with tests. Unsaved files: a desktop quit
+  dialog with Save and Quit (`Ide::save_all`), and a web `beforeunload`
+  warning (`rtvcSetUnsaved`). Verified in the browser pane: find and F3,
+  comment on and off, indent and unindent, go to line, Esc, and the
+  `beforeunload` guard following the unsaved state.
 - **Spikes, settled**: eframe text input works in a dock pane on web; the
   canvas key handler does not see keys while egui's text input has focus.
 - Docs: [info/rtvc.md](../../info/rtvc.md) (host file card drives, rtvc root
@@ -93,8 +101,8 @@ Next: editor extras.
 
 ## Validation run
 
-- `cargo test --lib`: 330 passed (DSK library, file manager, dev boot, studio,
-  IDE, Hungarian and renumber tests included); `cargo test --bin rtvc-asm` 15 passed.
+- `cargo test --lib`: 334 passed (DSK library, file manager, dev boot, studio,
+  IDE, Hungarian, renumber, find, comment and indent tests included); `cargo test --bin rtvc-asm` 15 passed.
 - `cargo build`, `cargo check --bins --features cli-tools`, `cargo check --lib`
   for `wasm-full` and lightweight `wasm,web-vid-simple` on wasm32: clean.
 - `cargo clippy --lib`: the same 78 warnings as before the IDE step; none
@@ -102,7 +110,7 @@ Next: editor extras.
 - Full web bundle built and booted in the browser pane.
 - Not run: the native app by hand (Disk menu drive entries, file manager
   with rfd dialogs and native keys, IDE panes with native keys and `Cmd`
-  shortcuts on macOS).
+  shortcuts on macOS, the unsaved-files quit dialog).
 
 ## Known gaps
 
@@ -110,10 +118,11 @@ Next: editor extras.
   DSK collections in `gamebase/` will grow the startup load.
 - Folders made with `mkdir` on web are not stored; an empty folder disappears
   after reload.
-- IDE: no warning before quitting with unsaved buffers; Run without reset
-  does not check that the machine is at the BASIC prompt; only the
-  assembler's first error is shown; find, go to line, comment toggle and tab
-  indent are not done. Renumber replaces the buffer text from outside
+- IDE: Run without reset does not check that the machine is at the BASIC
+  prompt; only the assembler's first error is shown; find does not highlight
+  all matches. On the web the automation tool's `Ctrl+/` (no key code) and
+  its first typed text after a field takes focus did not arrive; real key
+  events did. Renumber replaces the buffer text from outside
   `TextEdit`; whether `Ctrl+Z` undoes it is not checked.
 - Web: text inserted through composition (the browser automation's `type`,
   possibly IME input) can repeat in the next focused egui text field; plain
@@ -123,5 +132,6 @@ Next: editor extras.
 
 ## Next
 
-1. Editor extras: find, go to line, comment toggle, unsaved-changes prompt.
-2. Measure `TextEdit` speed on a large file; cache the highlighted layout.
+1. Measure `TextEdit` speed on a large file; cache the highlighted layout.
+2. Later rounds from the plan: `INCGFX` and the image editor, the sound
+   editor, the debugger pane, C80.

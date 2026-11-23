@@ -1454,6 +1454,18 @@ globalThis.rtvcSetFileManagerOpen = (open) => {
   globalThis.rtvcFileManagerOpen = open;
 };
 
+// IDE buffers live in memory until saved: ask before leaving the page.
+let rtvcUnsaved = false;
+globalThis.rtvcSetUnsaved = (unsaved) => {
+  rtvcUnsaved = unsaved;
+};
+window.addEventListener("beforeunload", (event) => {
+  if (rtvcUnsaved) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+
 function onKeyDown(event) {
   if (isSoftKeyEvent(event)) {
     return;

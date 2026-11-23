@@ -233,6 +233,9 @@ extern "C" {
     #[wasm_bindgen::prelude::wasm_bindgen(js_namespace = globalThis, js_name = rtvcFocusScreen)]
     fn web_focus_screen();
 
+    #[wasm_bindgen::prelude::wasm_bindgen(js_namespace = globalThis, js_name = rtvcSetUnsaved)]
+    fn web_set_unsaved(unsaved: bool);
+
     #[wasm_bindgen::prelude::wasm_bindgen(
         js_namespace = globalThis,
         js_name = rtvcApplyFileChanges
@@ -375,6 +378,14 @@ where
         .collect()
 }
 
+/// The unsaved-changes dialog shown on quit.
+#[derive(Default)]
+struct QuitPrompt {
+    /// The user chose to quit; the next close request goes through.
+    confirmed: bool,
+    error: Option<String>,
+}
+
 pub struct EmuApp {
     pub emu: Emu,
     /// Media to launch on the next frame (web `?run=` URL parameter).
@@ -420,6 +431,11 @@ pub struct EmuApp {
     /// egui handles) is kept from the TVC.
     #[cfg(target_arch = "wasm32")]
     web_ctrl: bool,
+    /// The unsaved-changes dialog shown when quitting with unsaved IDE files.
+    quit_prompt: Option<QuitPrompt>,
+    /// The last unsaved state told to the page's `beforeunload` guard.
+    #[cfg(target_arch = "wasm32")]
+    web_unsaved: bool,
     show_help: bool,
 }
 
@@ -479,6 +495,9 @@ impl EmuApp {
             simple_ide: false,
             #[cfg(target_arch = "wasm32")]
             web_ctrl: false,
+            quit_prompt: None,
+            #[cfg(target_arch = "wasm32")]
+            web_unsaved: false,
             show_help: false,
         }
     }
@@ -2455,6 +2474,76 @@ PI                           — π (3.141592654)
         }
     }
 
+    /// Asks before quitting with unsaved IDE files (native), and keeps the
+    /// page's leave warning in step (web).
+    fn guard_unsaved_files(&mut self, ctx: &egui::Context) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let unsaved = self.ide.has_unsaved();
+            if unsaved != self.web_unsaved {
+                self.web_unsaved = unsaved;
+                web_set_unsaved(unsaved);
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if ctx.input(|i| i.viewport().close_requested())
+            && !matches!(
+                self.quit_prompt,
+                Some(QuitPrompt {
+                    confirmed: true,
+                    ..
+                })
+            )
+            && self.ide.has_unsaved()
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.quit_prompt = Some(QuitPrompt::default());
+        }
+        let error = match &self.quit_prompt {
+            Some(prompt) if !prompt.confirmed => prompt.error.clone(),
+            _ => return,
+        };
+        let mut choice = None;
+        let mut cancel = false;
+        egui::Modal::new(egui::Id::new("rtvc_quit_unsaved")).show(ctx, |ui| {
+            ui.heading("Unsaved changes");
+            ui.label(format!(
+                "These files have unsaved changes: {}",
+                self.ide.unsaved_names().join(", ")
+            ));
+            if let Some(error) = &error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Save and Quit").clicked() {
+                    choice = Some(true);
+                }
+                if ui.button("Quit Without Saving").clicked() {
+                    choice = Some(false);
+                }
+                cancel =
+                    ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
+            });
+        });
+        if cancel {
+            self.quit_prompt = None;
+            return;
+        }
+        let Some(save) = choice else {
+            return;
+        };
+        let Some(prompt) = self.quit_prompt.as_mut() else {
+            return;
+        };
+        if save && let Err(err) = self.ide.save_all(&self.emu) {
+            prompt.error = Some(err);
+            return;
+        }
+        prompt.confirmed = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
     fn save_app_state(&mut self) {
         let state = self.current_app_state();
         if let Err(err) = self.app_state_file.save(&state) {
@@ -3214,6 +3303,7 @@ impl eframe::App for EmuApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
+        self.guard_unsaved_files(ctx);
 
         #[cfg(target_arch = "wasm32")]
         while let Ok(pending) = self.file_rx.try_recv() {

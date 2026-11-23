@@ -689,8 +689,10 @@ View > Code Editor, or ``Ctrl+` `` is on.
   `..` open in place; files with unsaved changes show `*`), New, Save, Run,
   and Build, and on the right the cursor position, language, and folder.
   Both panes share one buffer per file, so the same file can be open twice.
-  Unsaved buffers stay in memory while the app runs; nothing asks before
-  quitting yet. A file is reloaded from the store when it is reopened without
+  Unsaved buffers stay in memory while the app runs. Closing the desktop
+  window with unsaved buffers opens a dialog (Save and Quit, Quit Without
+  Saving, Cancel; `Ide::save_all`); the web page asks through
+  `beforeunload`, kept in step by `rtvcSetUnsaved`. A file is reloaded from the store when it is reopened without
   unsaved changes, so files the TVC saved appear. The open file of each pane
   is stored in the settings (`ide_a_file`, `ide_b_file`).
 - The editor is egui's `TextEdit` with a line-number gutter, no wrapping, and
@@ -729,6 +731,15 @@ View > Code Editor, or ``Ctrl+` `` is on.
 - `Ctrl+S`, `Ctrl+R`, `Ctrl+Shift+R`, `Ctrl+Enter` and `Ctrl+B` (Cmd on macOS)
   are taken while the pane's editor has focus, and run after the editor has
   drawn, so text typed in the same frame is included.
+- Editing keys, also taken while the editor has focus: `Ctrl+F` opens a find
+  row (case-insensitive; Enter or Next selects the next match, Shift+Enter or
+  Previous the one before, wrapping; F3 and Shift+F3 repeat from the
+  editor), `Ctrl+G` goes to a line, `Ctrl+/` toggles a comment on the
+  selected lines (`!` after the line number in BASIC, `;` at the start in
+  ASM; removed when every non-empty line has one), and Tab or Shift+Tab with
+  several lines selected indents them by a tab or removes a tab or up to four
+  spaces. A single Tab inserts a tab. egui draws a selection only in the
+  focused editor, so a found match moves focus there. Esc closes the row.
 
 ### Gamebase
 

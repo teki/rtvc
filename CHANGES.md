@@ -40,7 +40,9 @@ Release notes start here. Older release history is intentionally not backfilled.
   assembly; Run starts the program on a clean BASIC 1.2 machine, Build writes
   the `.cas` (and `.toml` symbols for assembly) beside the source. BASIC
   files can be renumbered (`...` > Renumber), with `GOTO`, `GOSUB`, `THEN`,
-  `ELSE` and `RESTORE` targets updated.
+  `ELSE` and `RESTORE` targets updated. Find (`Ctrl+F`, F3), go to line
+  (`Ctrl+G`), comment toggle (`Ctrl+/`) and block indent (Tab, Shift+Tab);
+  quitting or leaving the web page with unsaved files asks first.
 - BASIC source may contain the Hungarian letters (á, é, í, ó, ö, ő, ú, ü,
   ű and capitals); `rtvc-basic`, `rtvc-tocas` and the editor store them with
   the TVC's own character codes, and listings show them again.

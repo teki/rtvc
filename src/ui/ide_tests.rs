@@ -91,3 +91,60 @@ fn cas_info_lists_basic() {
     assert!(info.starts_with("hi.cas\n"));
     assert!(info.contains("10 PRINT 42"), "{info}");
 }
+
+#[test]
+fn find_wraps_and_ignores_case() {
+    let text = "Print a\nPRINT b\nőrző ŐR";
+    assert_eq!(count_matches(text, "print"), 2);
+    assert_eq!(find(text, "print", 0, false), Some((0, 5)));
+    assert_eq!(find(text, "print", 5, false), Some((8, 13)));
+    assert_eq!(find(text, "print", 13, false), Some((0, 5)));
+    assert_eq!(find(text, "print", 8, true), Some((0, 5)));
+    assert_eq!(find(text, "print", 0, true), Some((8, 13)));
+    assert_eq!(find(text, "őr", 0, false), Some((16, 18)));
+    assert_eq!(count_matches(text, "őr"), 2);
+    assert_eq!(find(text, "nope", 0, false), None);
+    assert_eq!(find(text, "", 0, false), None);
+}
+
+#[test]
+fn selections_cover_whole_lines() {
+    let text = "ab\ncd\n\nef";
+    assert_eq!(selected_lines(text, (4, 4)), [(3, 5)]);
+    assert_eq!(selected_lines(text, (1, 4)), [(0, 2), (3, 5)]);
+    // Ending at the start of a line leaves that line out.
+    assert_eq!(selected_lines(text, (0, 3)), [(0, 2)]);
+    assert_eq!(selected_lines(text, (9, 9)), [(7, 9)]);
+    assert!(spans_lines(text, 1, 4));
+    assert!(!spans_lines(text, 0, 2));
+}
+
+#[test]
+fn comments_toggle_per_language() {
+    let basic = "10 PRINT 1\n20 GOTO 10\n\n30 END";
+    let (text, range) = toggle_comment(SourceKind::Basic, basic, (2, 13)).unwrap();
+    assert_eq!(text, "10 ! PRINT 1\n20 ! GOTO 10\n\n30 END");
+    assert_eq!(range, (0, 25));
+    let (text, _) = toggle_comment(SourceKind::Basic, &text, range).unwrap();
+    assert_eq!(text, basic);
+
+    let asm = "START: LD A,1\n  ; note\n  RET";
+    // Not every line is commented, so all get one.
+    let (text, _) = toggle_comment(SourceKind::Asm, asm, (0, 28)).unwrap();
+    assert_eq!(text, "; START: LD A,1\n  ; ; note\n  ; RET");
+    let (text, _) = toggle_comment(SourceKind::Asm, &text, (0, 0)).unwrap();
+    assert_eq!(text, "START: LD A,1\n  ; ; note\n  ; RET");
+    assert!(toggle_comment(SourceKind::Text, asm, (0, 0)).is_none());
+}
+
+#[test]
+fn indent_and_unindent_lines() {
+    let text = "a\n\n  b\nc";
+    let (indented, range) = indent_lines(text, (0, 6), false);
+    assert_eq!(indented, "\ta\n\n\t  b\nc");
+    assert_eq!(range, (0, 8));
+    let (back, _) = indent_lines(&indented, range, true);
+    assert_eq!(back, text);
+    let (back, _) = indent_lines("      x", (0, 0), true);
+    assert_eq!(back, "  x");
+}
