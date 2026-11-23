@@ -1415,11 +1415,22 @@ function installKeyboard(canvas) {
   });
 }
 
+// F3 and F5-F8 drive the file manager; outside it the browser keeps them
+// (F5 reloads the page).
+const FILE_MANAGER_KEYS = new Set([114, 116, 117, 118, 119]);
+globalThis.rtvcFileManagerOpen = false;
+globalThis.rtvcSetFileManagerOpen = (open) => {
+  globalThis.rtvcFileManagerOpen = open;
+};
+
 function onKeyDown(event) {
   if (isSoftKeyEvent(event)) {
     return;
   }
   const code = legacyKeyCode(event);
+  if (FILE_MANAGER_KEYS.has(code) && !globalThis.rtvcFileManagerOpen) {
+    return;
+  }
   const text =
     !event.ctrlKey && !event.metaKey && event.key.length === 1 ? event.key : "";
   if (event.repeat || activeKeyCodes.has(event.code)) {
@@ -1500,6 +1511,11 @@ function legacyKeyCode(event) {
     ArrowDown: 40,
     Insert: 45,
     Delete: 46,
+    F3: 114,
+    F5: 116,
+    F6: 117,
+    F7: 118,
+    F8: 119,
     F9: 120,
     Semicolon: 186,
     Equal: 187,

@@ -17,6 +17,8 @@ pub mod cpc_vid;
 pub mod crtc;
 #[path = "emulator/disasm.rs"]
 pub mod disasm;
+#[path = "emulator/dsk.rs"]
+pub mod dsk;
 #[path = "emulator/expansion.rs"]
 pub mod expansion;
 #[path = "emulator/fd1793.rs"]
@@ -73,6 +75,10 @@ pub mod audio;
 #[cfg(any(feature = "native", feature = "wasm-full"))]
 #[path = "emulator/emu.rs"]
 pub mod emu;
+
+#[cfg(any(feature = "native", feature = "wasm-full"))]
+#[path = "ui/file_manager.rs"]
+pub mod file_manager;
 
 #[cfg(any(feature = "native", feature = "wasm-full"))]
 #[path = "ui/ui.rs"]

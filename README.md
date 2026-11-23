@@ -213,6 +213,10 @@ The browser version stores the files in the browser and offers **Upload
 file...** and **Download** in the Expansion submenu. A changed default-device
 setting applies after reset.
 
+**File > File Manager...** shows the root folder in two panels. It opens
+`.dsk` images as folders, so you can copy files between drive folders and
+disk images (F5 copy, F6 move, F8 delete, Tab to switch panels).
+
 ## Run From Source
 
 Install a recent Rust toolchain, then run:

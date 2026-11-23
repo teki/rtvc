@@ -34,6 +34,10 @@ Release notes start here. Older release history is intentionally not backfilled.
   root folder (`~/Documents/rtvc` by default; `A` and `B` unless another
   folder is mounted from the top of the Disk menu). An existing `files/`
   folder or `host_file_dir` setting stays mounted on A:.
+- File > File Manager...: a two-panel file manager for the root folder.
+  It opens DSK images as folders, copies and moves files between folders
+  and images, renames, deletes, makes folders and new DSK images, and
+  uploads and downloads files.
 - Gamebase downloads are saved in the root folder under `gamebase/`, on the
   desktop and in the browser, instead of `rtvc-media/`.
 - rtvc-asm and rtvc-c80 TOML quote symbol names that contain a dot

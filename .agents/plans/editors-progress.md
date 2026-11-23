@@ -4,10 +4,10 @@ Plan: [editors.md](editors.md). Branch: `editors`.
 
 ## Status
 
-Implementation order steps 2 and 3 are done: root folder (native and web
-`files` IndexedDB store), two-drive host file card with Disk menu folders,
-and the Gamebase cache under `<root>/gamebase/`. Step 1 spikes are partly
-done. First step committed as `3fea791`.
+Done: root folder (native and web `files` IndexedDB store), two-drive host
+file card with Disk menu folders, the Gamebase cache under
+`<root>/gamebase/` (`3fea791`, `30540cb`), and the shared DSK library with the
+file manager (uncommitted). Step 1 spikes are partly done.
 
 ## Done
 
@@ -38,18 +38,29 @@ done. First step committed as `3fea791`.
 - Gamebase: archive members are written to `gamebase/<archive>/<file>` in
   the root on native and web (`gamebase_media_path`); `media_cache_dir` and
   `rtvc-media/` are gone.
+- [dsk.rs](../../src/emulator/dsk.rs): `DiskGeometry`, `TvcDiskImage`,
+  `format`, `dos_name`, and `DskImage` (in-memory list/read/write/delete,
+  free space, full-disk check). `rtvc-dsk` and **Insert Empty Disk** use it.
+- [file_manager.rs](../../src/ui/file_manager.rs): two-panel window under
+  File > File Manager...; DSK images open as folders; copy, move, rename,
+  delete, new folder, new DSK, view, upload, download (ZIP for several files
+  on web). Busy paths (drive mounts, mounted HBF images) are protected. Web
+  keys arrive through `web_key` because the canvas handler queues them; the
+  JS map gained F3, F5 to F8, taken only while the window is open. Verified in
+  the browser pane: New DSK, entering the image, keyboard navigation, F5 copy
+  of `B/new.bas` into `A/new.dsk`, persistence after reload.
 - Docs: [info/rtvc.md](../../info/rtvc.md) (host file card drives, rtvc root
-  folder), README, CHANGES, development skill.
+  folder, file manager, DSK library), README, CHANGES, development skill.
 
 ## Validation run
 
-- `cargo test --lib`: 302 passed.
+- `cargo test --lib`: 315 passed (DSK library and file manager tests included).
 - `cargo build`, `cargo check --bins --features cli-tools`, `cargo check --lib`
   for `wasm-full` and lightweight `wasm,web-vid-simple` on wasm32: clean.
-- `cargo clippy --lib`: no new warnings (80 before and after).
+- `cargo clippy --lib`: 78 warnings, none in new or changed code (80 before).
 - Full web bundle built and booted in the browser pane.
-- Not run: the native app by hand; the Disk menu drive entries have not been
-  clicked through.
+- Not run: the native app by hand (Disk menu drive entries, file manager
+  with rfd dialogs and native keys).
 
 ## Known gaps
 
@@ -62,5 +73,6 @@ done. First step committed as `3fea791`.
 
 1. Spikes still open: `TextEdit` speed on a large file; eframe text input in a
    dock pane on web.
-2. DSK library (`src/emulator/dsk.rs`) moved out of `rtvc-dsk`.
-3. File manager.
+2. Dev boot snapshot (`cargo xtask dev-snapshot`, 64K+ BASIC 1.2 with the
+   host file card, plus a ROM-match test).
+3. IDE panes: `WorkspaceTab::Ide(Drive)` with a `TextEdit` editor.

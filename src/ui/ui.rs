@@ -52,6 +52,10 @@ pub enum PendingFile {
         name: String,
         bytes: Vec<u8>,
     },
+    FileManagerUpload {
+        loc: crate::file_manager::Location,
+        files: Vec<(String, Vec<u8>)>,
+    },
 }
 
 const GAME_CATALOG_URL: &str = "https://teki.one/tvc_games/tvc_games.json";
@@ -218,6 +222,12 @@ extern "C" {
         name: &str,
         bytes: &js_sys::Uint8Array,
     ) -> js_sys::Promise;
+
+    #[wasm_bindgen::prelude::wasm_bindgen(
+        js_namespace = globalThis,
+        js_name = rtvcSetFileManagerOpen
+    )]
+    fn web_set_file_manager_open(open: bool);
 
     #[wasm_bindgen::prelude::wasm_bindgen(
         js_namespace = globalThis,
@@ -398,6 +408,7 @@ pub struct EmuApp {
     game_tx: std::sync::mpsc::Sender<GameEvent>,
     game_rx: std::sync::mpsc::Receiver<GameEvent>,
     game_library: Box<GameLibraryState>,
+    file_manager: Box<crate::file_manager::FileManager>,
     show_help: bool,
 }
 
@@ -450,6 +461,7 @@ impl EmuApp {
             game_tx,
             game_rx,
             game_library: Box::new(GameLibraryState::default()),
+            file_manager: Box::default(),
             show_help: false,
         }
     }
@@ -1556,6 +1568,10 @@ impl EmuApp {
                 self.open_game_library(ui.ctx().clone());
                 ui.close();
             }
+            if ui.button("File Manager...").clicked() {
+                self.open_file_manager();
+                ui.close();
+            }
             ui.separator();
             if ui.button("Load Tape...").clicked() {
                 self.load_tape_dialog(ui.ctx().clone());
@@ -2413,6 +2429,152 @@ PI                           — π (3.141592654)
         self.prev_alt = false;
     }
 
+    /// Whether host keys go to the TVC: never while the file manager is open.
+    fn machine_keys_enabled(&self) -> bool {
+        !self.file_manager.open && self.workspace.accepts_machine_input(self.screen_captured)
+    }
+
+    fn open_file_manager(&mut self) {
+        self.release_machine_keys();
+        let start = self.emu.drive_root_path(0).unwrap_or_default();
+        let files = self.emu.files().clone();
+        // Make sure the default drive folders exist before listing the root.
+        for folder in crate::files::DRIVE_FOLDERS {
+            let _ = files.mkdir(folder);
+        }
+        self.file_manager.show_at(files.as_ref(), &start);
+    }
+
+    /// Root paths the file manager must not delete, move, or write into:
+    /// mounted drive folders and, on native, disk images in HBF drives.
+    fn busy_root_paths(&self) -> Vec<String> {
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+        let mut busy: Vec<String> = (0..DRIVES)
+            .filter_map(|drive| self.emu.drive_root_path(drive))
+            .collect();
+        #[cfg(not(target_arch = "wasm32"))]
+        for path in self.emu.loaded_disk_file_name.iter().flatten() {
+            let path = std::path::Path::new(path);
+            let absolute = if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                std::env::current_dir().unwrap_or_default().join(path)
+            };
+            if let Ok(rel) = absolute.strip_prefix(self.emu.root_dir())
+                && let Ok(rel) = crate::files::normalize(&rel.to_string_lossy())
+            {
+                busy.push(rel);
+            }
+        }
+        busy
+    }
+
+    fn draw_file_manager(&mut self, ctx: &egui::Context) {
+        #[cfg(target_arch = "wasm32")]
+        web_set_file_manager_open(self.file_manager.open);
+        if !self.file_manager.open {
+            return;
+        }
+        let busy = self.busy_root_paths();
+        let files = self.emu.files().clone();
+        for request in self.file_manager.draw(ctx, &files, &busy) {
+            match request {
+                crate::file_manager::Request::Upload(loc) => self.upload_to(loc, ctx),
+                crate::file_manager::Request::Download(entries) => self.download_entries(entries),
+            }
+        }
+    }
+
+    fn import_uploads(
+        &mut self,
+        loc: crate::file_manager::Location,
+        uploads: Vec<(String, Vec<u8>)>,
+    ) {
+        let files = self.emu.files().clone();
+        let status = match crate::file_manager::import(files.as_ref(), &loc, &uploads) {
+            Ok(names) => format!("Uploaded {} file(s) to {}", names.len(), loc.label()),
+            Err(err) => format!("Upload failed: {err}"),
+        };
+        self.file_manager.set_status(status);
+        self.file_manager.refresh(files.as_ref());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn upload_to(&mut self, loc: crate::file_manager::Location, _ctx: &egui::Context) {
+        let Some(paths) = rfd::FileDialog::new().pick_files() else {
+            return;
+        };
+        let mut uploads = Vec::new();
+        for path in paths {
+            match std::fs::read(&path) {
+                Ok(bytes) => {
+                    let name = path
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    uploads.push((name, bytes));
+                }
+                Err(err) => {
+                    self.file_manager
+                        .set_status(format!("{}: {err}", path.display()));
+                    return;
+                }
+            }
+        }
+        self.import_uploads(loc, uploads);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn upload_to(&mut self, loc: crate::file_manager::Location, ctx: &egui::Context) {
+        let file_tx = self.file_tx.clone();
+        let ctx = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Some(handles) = rfd::AsyncFileDialog::new().pick_files().await {
+                let mut files = Vec::new();
+                for handle in handles {
+                    files.push((handle.file_name(), handle.read().await));
+                }
+                let _ = file_tx.send(PendingFile::FileManagerUpload { loc, files });
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn download_entries(&mut self, entries: Vec<(String, Vec<u8>)>) {
+        let result = if let [(name, data)] = entries.as_slice() {
+            match rfd::FileDialog::new().set_file_name(name).save_file() {
+                Some(path) => {
+                    std::fs::write(&path, data).map(|()| format!("Saved {}", path.display()))
+                }
+                None => return,
+            }
+        } else {
+            match rfd::FileDialog::new().pick_folder() {
+                Some(dir) => entries
+                    .iter()
+                    .try_for_each(|(name, data)| std::fs::write(dir.join(name), data))
+                    .map(|()| format!("Saved {} file(s) to {}", entries.len(), dir.display())),
+                None => return,
+            }
+        };
+        self.file_manager
+            .set_status(result.unwrap_or_else(|err| format!("Save failed: {err}")));
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn download_entries(&mut self, entries: Vec<(String, Vec<u8>)>) {
+        if let [(name, data)] = entries.as_slice() {
+            download_file(name, data, "application/octet-stream");
+            return;
+        }
+        match crate::file_manager::zip_files(&entries) {
+            Ok(zip) => download_file("rtvc-files.zip", &zip, "application/zip"),
+            Err(err) => self
+                .file_manager
+                .set_status(format!("Download failed: {err}")),
+        }
+    }
+
     fn release_screen_capture(&mut self) {
         self.screen_captured = false;
         self.release_machine_keys();
@@ -2568,6 +2730,10 @@ PI                           — π (3.141592654)
             match event_type.as_str() {
                 "down" => {
                     let code = wasm_event_code(&event);
+                    if self.file_manager.open {
+                        self.file_manager.web_key(code, true);
+                        continue;
+                    }
                     if code == 27 && self.game_library.open {
                         self.game_library.open = false;
                         continue;
@@ -2576,7 +2742,7 @@ PI                           — π (3.141592654)
                         self.release_screen_capture();
                         continue;
                     }
-                    if !self.workspace.accepts_machine_input(self.screen_captured) {
+                    if !self.machine_keys_enabled() {
                         continue;
                     }
                     let first_press = code == 0 || self.pressed_keys.insert(code);
@@ -2591,6 +2757,9 @@ PI                           — π (3.141592654)
                 }
                 "up" => {
                     let code = wasm_event_code(&event);
+                    if self.file_manager.open {
+                        self.file_manager.web_key(code, false);
+                    }
                     if code != 0 && self.pressed_keys.remove(&code) {
                         self.emu.key_up(code);
                     }
@@ -2599,7 +2768,7 @@ PI                           — π (3.141592654)
                     // Characters without a usable key code (phone soft
                     // keyboards, unmapped layout keys) are typed as timed
                     // presses so they cannot leave a matrix key held.
-                    if self.workspace.accepts_machine_input(self.screen_captured) {
+                    if self.machine_keys_enabled() {
                         self.emu.append_typed_text(&wasm_event_text(&event));
                     }
                 }
@@ -3002,6 +3171,9 @@ impl eframe::App for EmuApp {
                     }
                     _ => {}
                 },
+                PendingFile::FileManagerUpload { loc, files } => {
+                    self.import_uploads(loc, files);
+                }
                 PendingFile::HostFile { name, bytes } => {
                     let folder = self.emu.drive_root_path(0).unwrap_or_default();
                     let path = crate::files::join(&folder, &name);
@@ -3058,7 +3230,7 @@ impl eframe::App for EmuApp {
         }
 
         #[cfg(not(target_arch = "wasm32"))]
-        if self.workspace.accepts_machine_input(self.screen_captured) {
+        if self.machine_keys_enabled() {
             ctx.input(|i| {
                 let modifiers = i.modifiers;
                 self.handle_modifier(modifiers.shift, modifiers.ctrl, modifiers.alt);
@@ -3216,6 +3388,7 @@ impl EmuApp {
         self.draw_workspace(ctx);
 
         self.draw_game_library(ctx);
+        self.draw_file_manager(ctx);
         self.draw_help_window(ctx);
         self.draw_drop_overlay(ctx);
 

@@ -483,6 +483,15 @@ cargo run --bin rtvc-dsk -- cat game.dsk:HELLO.TXT
 cargo run --bin rtvc-dsk -- get game.dsk:HELLO.TXT local-copy.txt
 ```
 
+The disk image code is shared in [dsk.rs](../src/emulator/dsk.rs): `rtvc-dsk`,
+**Insert Empty Disk**, and the file manager use the same `format`
+(VT-DOS boot sector `EB FE 90`, OEM `DiskMgr1`) and `DskImage`, an image held
+in memory that lists, reads, writes, and deletes files. `DskImage` opens the
+FAT with access-date updates off, so reading files leaves the image bytes
+unchanged. Writes take DOS 8.3 names only (`dos_name` upper-cases a host name
+and cuts the stem to 8 and the extension to 3 characters) and fail with
+`StorageFull` before touching the image when the file does not fit.
+
 The CLI accepts up to two `-d` arguments: the first mounts on drive A:, the
 second on drive B:. The Disk menu provides Drive A: and Drive B: sub-menus
 with Open, New 360K Disk, New 720K Disk, Save, and Eject actions per drive.
@@ -637,6 +646,35 @@ native: without `drive_a`, a legacy `host_file_dir` setting, or else an
 existing `files/` folder beside `roms/`, is mounted on A: as an absolute
 folder, so programs saved before the root keep loading. Saving the settings
 writes `drive_a` and no longer writes `host_file_dir`.
+
+### File manager
+
+**File > File Manager...** (native and full web) opens a two-panel window
+over the rtvc root folder, in the style of Norton Commander. Each panel shows a
+folder; Enter on a `.dsk` file opens the image as a folder, and `..` leaves it.
+Keys: Tab switches panels, arrows, Page Up/Down, Home and End move, Insert or
+Space marks, Backspace goes up, and F3 view (text or hex dump), F5 copy, F6
+move, Shift+F6 rename, F7 new folder, F8 or Delete delete, Escape closes; the same actions are
+buttons, with **New DSK**, **Upload**, and **Download**. Machine keyboard input
+is off while the window is open.
+
+The operations are in [file_manager.rs](../src/ui/file_manager.rs) and work on
+`Location` values (a root folder, optionally a folder inside a DSK image)
+without the UI, so they are unit tested. Copies plan first
+(`plan_transfer`): conflicts are listed for confirmation, a folder cannot go
+into itself or into a DSK image (images keep a flat root as VT-DOS writes
+them), and host names become DOS 8.3 names inside images. A transfer reads
+each touched image once and saves it once at the end. Busy paths, the
+mounted drive folders and, on native, DSK files mounted in an HBF drive,
+cannot be deleted, moved, or written into. The panels refresh every second, so
+files saved by the emulated machine appear.
+
+Download saves one file directly; several files go to a chosen folder on
+native and into `rtvc-files.zip` on web. On web, the canvas key handler queues
+keys for the emulator, so the window gets them through
+`FileManager::web_key`; the F3, F5 to F8 keys are only taken from the browser
+while the window is open (`rtvcSetFileManagerOpen`), so F5 still reloads the
+page otherwise.
 
 ### Gamebase
 

@@ -35,35 +35,7 @@ pub const MAX_DISK_UNITS: usize = 8;
 /// list, which each Tape menu filters by extension.
 pub const MAX_RECENT_MEDIA: usize = 10;
 
-#[derive(Clone, Copy)]
-pub struct DiskGeometry {
-    pub label: &'static str,
-    pub file_name: &'static str,
-    pub bytes: usize,
-    pub total_sectors: u32,
-    pub heads: u16,
-    pub media: u8,
-}
-
-impl DiskGeometry {
-    pub const TVC_360K: Self = Self {
-        label: "360K",
-        file_name: "new-360k.dsk",
-        bytes: 368_640,
-        total_sectors: 720,
-        heads: 1,
-        media: 0xf8,
-    };
-
-    pub const TVC_720K: Self = Self {
-        label: "720K",
-        file_name: "new-720k.dsk",
-        bytes: 737_280,
-        total_sectors: 1440,
-        heads: 2,
-        media: 0xf9,
-    };
-}
+pub use crate::dsk::DiskGeometry;
 
 use crate::machine_type::place_machine_rom;
 pub use crate::machine_type::{CartId, ExpansionCard, MachineType, RomVersion};
@@ -1709,31 +1681,7 @@ impl Emu {
         drive: usize,
         geometry: DiskGeometry,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let mut disk_data = vec![0u8; geometry.bytes];
-        let mut cursor = std::io::Cursor::new(&mut disk_data);
-
-        let options = fatfs::FormatVolumeOptions::new()
-            .bytes_per_sector(512)
-            .bytes_per_cluster(1024)
-            .fats(2)
-            .max_root_dir_entries(112)
-            .total_sectors(geometry.total_sectors)
-            .media(geometry.media)
-            .sectors_per_track(9)
-            .heads(geometry.heads);
-
-        fatfs::format_volume(&mut cursor, options)?;
-
-        // VT-DOS boot sector patch
-        cursor.set_position(0);
-        let mut boot_sector = [0u8; 512];
-        std::io::Read::read_exact(&mut cursor, &mut boot_sector)?;
-        boot_sector[0] = 0xEB;
-        boot_sector[1] = 0xFE;
-        boot_sector[2] = 0x90;
-        boot_sector[3..11].copy_from_slice(b"DiskMgr1");
-        cursor.set_position(0);
-        std::io::Write::write_all(&mut cursor, &boot_sector)?;
+        let disk_data = crate::dsk::DskImage::new(geometry)?.into_bytes();
 
         self.load_disk_unit(drive, geometry.file_name, &disk_data)?;
 
