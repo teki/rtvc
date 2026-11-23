@@ -5,9 +5,10 @@ Backlog entries: [TODO.md — Developer Workspace](../../TODO.md#developer-works
 [Storage And Expansion](../../TODO.md#storage-and-expansion) (custom media
 directory).
 
-Status: **design revised 2026-11-23** (see [Decisions](#decisions)). The
-project/cart model of the first draft is dropped; the file system is the unit
-of work.
+Status: **in progress** on branch `editors`; see
+[editors-progress.md](editors-progress.md). Design revised 2026-11-23 (see
+[Decisions](#decisions)): the project/cart model of the first draft is
+dropped, and the file system is the unit of work.
 
 ## Goal
 
@@ -278,8 +279,9 @@ pub trait FileStore {
 - Native: `RootDir` over `std::fs`. Web: `MemoryRoot`, the whole root loaded
   into memory at start (TVC files are small), every change mirrored to
   IndexedDB through the pending-write queue the host file card uses today.
-- The host file card gets a `FileStore` view per drive (root plus mount
-  path), replacing `HostFileStore`, `DirStore`, and `MemoryStore`.
+- The host file card keeps its flat `HostFileStore` per drive;
+  `files::DriveStore` adapts one root folder to it. `DirStore` stays for
+  absolute native mounts and `MemoryStore` for the lightweight player.
 
 ## Technical implementation
 
@@ -287,7 +289,7 @@ pub trait FileStore {
 
 | Module | Builds | Responsibility |
 | --- | --- | --- |
-| `src/files/` (new) | all except lightweight WASM | `FileStore`, `RootDir`, `MemoryRoot`, path rules, migration |
+| [files.rs](../../src/emulator/files.rs) (new) | all | `FileStore`, `RootDir`, `MemoryRoot`, `DriveStore`, path rules |
 | `src/emulator/dsk.rs` (new) | all | FAT12 DSK create, list, read, write, delete, moved from [rtvc_dsk.rs](../../src/bin/rtvc_dsk.rs) and [emu.rs](../../src/emulator/emu.rs) |
 | [host_file.rs](../../src/emulator/host_file.rs) | all | two drives, `A:`/`B:` name prefixes, default drive |
 | `src/studio/` (new) | all except lightweight WASM | build to CAS (`convert_source` moved from [rtvc_tocas.rs](../../src/bin/rtvc_tocas.rs)), Run plan, renumber, BASIC character table use |
@@ -301,22 +303,18 @@ target.
 
 ### Host file card with two drives
 
-- The card holds two drive views and a default drive (A: unless
-  `host_file_default` says otherwise).
+- The card holds two drive stores. Unprefixed names use A:
+  (`host_file_default` is the existing default-device flag, not a drive).
 - Name handling in `host_name()`: a leading `A:` or `B:` (either case) selects
   the drive and is removed before the existing mapping; names without a
   prefix use the default drive. Names stay single-component inside the drive
   folder, as today.
-- The ROM ([RTVC-HOSTFILE.asm](../../roms/RTVC-HOSTFILE.asm)) is unchanged if
-  the system ROM passes the full name, colon included, to the `FILE` device.
-  **Verify first**: `SAVE "B:TEST"` and `LOAD "B:TEST"` on BASIC 1.2 and 2.2
-  with a trace of the bytes the card receives. If the OS strips or rejects
-  the prefix, add drive selection to the card ROM (for example a `DRIVE`
-  command or a port the ROM sets), and record what the OS does in
-  [info/tvc.md](../../info/tvc.md).
-- Snapshots store the mount paths and default drive with the card state. On
-  restore, the card is re-attached to the current mounts, not the saved ones,
-  so a snapshot never points at a folder that no longer exists.
+- The ROM ([RTVC-HOSTFILE.asm](../../roms/RTVC-HOSTFILE.asm)) is unchanged:
+  verified 2026-11-23 that BASIC 1.2 and 2.2 pass `B:HELLO`, colon included,
+  to the `FILE` device.
+- Snapshots store each open file's drive, not the mounts. On restore, the
+  card uses the current mounts, so a snapshot never points at a folder that
+  no longer exists.
 - Limitation, stated in the Disk menu help: the drives serve `LOAD`, `SAVE`,
   and `OPEN` through channel 5. VT-DOS commands (`DIR` and others) and
   programs that call VT-DOS directly need an HBF card with a DSK image.

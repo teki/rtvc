@@ -17,6 +17,7 @@ use crate::emu::{
     CartId, DiskGeometry, Emu, ExpansionCard, MachineType, ProgEntry, RomVersion, cartridge_stems,
     is_tape_for_system, tape_extensions,
 };
+use crate::host_file::DRIVES;
 use crate::machine::System;
 use crate::machine::VidModel;
 use crate::workspace::{self, Workspace, WorkspaceMode, WorkspaceTab};
@@ -595,22 +596,96 @@ impl EmuApp {
             self.emu.set_host_file_default(default_device);
             self.save_app_state();
         }
+        ui.label("Drive folders are chosen in the Disk menu.");
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            ui.label(format!("Folder: {}", self.emu.host_file_dir().display()));
-            if ui.button("Choose folder...").clicked() {
-                ui.close();
-                if let Some(dir) = rfd::FileDialog::new()
-                    .set_directory(self.emu.host_file_dir())
-                    .pick_folder()
-                {
-                    self.emu.set_host_file_dir(dir);
-                    self.save_app_state();
-                }
-            }
-        }
+        self.draw_root_dir_options(ui);
         #[cfg(target_arch = "wasm32")]
         self.draw_wasm_host_file_menu(ui);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn draw_root_dir_options(&mut self, ui: &mut egui::Ui) {
+        ui.label(format!("Root folder: {}", self.emu.root_dir().display()));
+        if ui.button("Choose root folder...").clicked() {
+            ui.close();
+            if let Some(dir) = rfd::FileDialog::new()
+                .set_directory(self.emu.root_dir())
+                .pick_folder()
+            {
+                self.emu.set_root_dir(dir);
+                self.save_app_state();
+            }
+        }
+    }
+
+    /// Folder entries for host file drives A: and B:, shown at the top of the
+    /// Disk menu while a host file card is fitted.
+    fn draw_host_drive_menus(&mut self, ui: &mut egui::Ui) {
+        for drive in 0..DRIVES {
+            let letter = (b'A' + drive as u8) as char;
+            let title = format!("{letter}: {}", self.drive_mount_label(drive));
+            ui.menu_button(title, |ui| {
+                ui.label("Mount folder:");
+                let files = self.emu.files().clone();
+                // The default drive folders always exist, so the list is never empty.
+                for folder in crate::files::DRIVE_FOLDERS {
+                    if let Err(err) = files.mkdir(folder) {
+                        ui.label(format!("Root folder unavailable: {err}"));
+                        break;
+                    }
+                }
+                let current = self.emu.drive_root_path(drive);
+                if let Some(chosen) =
+                    draw_folder_choices(ui, files.as_ref(), "", current.as_deref(), 0)
+                {
+                    self.mount_drive(drive, chosen);
+                    ui.close();
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if ui.button("Other folder...").clicked() {
+                    ui.close();
+                    if let Some(dir) = rfd::FileDialog::new()
+                        .set_directory(self.emu.drive_host_dir(drive))
+                        .pick_folder()
+                    {
+                        let mount = match dir.strip_prefix(self.emu.root_dir()) {
+                            Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
+                            Err(_) => dir.to_string_lossy().into_owned(),
+                        };
+                        self.mount_drive(drive, mount);
+                    }
+                }
+                ui.separator();
+                let default = crate::files::DRIVE_FOLDERS[drive];
+                if ui
+                    .add_enabled(
+                        self.emu.drive_mount(drive) != default,
+                        egui::Button::new(format!("Reset to {default}")),
+                    )
+                    .clicked()
+                {
+                    self.mount_drive(drive, default.to_string());
+                    ui.close();
+                }
+            });
+        }
+        ui.label("Unprefixed names use A:; LOAD \"B:NAME\" uses B:.");
+    }
+
+    fn drive_mount_label(&self, drive: usize) -> String {
+        match self.emu.drive_root_path(drive) {
+            Some(path) if path.is_empty() => "(root)".to_string(),
+            Some(path) => path,
+            None => self.emu.drive_mount(drive).to_string(),
+        }
+    }
+
+    fn mount_drive(&mut self, drive: usize, mount: String) {
+        if crate::files::normalize(&mount).is_ok() {
+            let _ = self.emu.files().mkdir(&mount);
+        }
+        self.emu.set_drive_mount(drive, mount);
+        self.save_app_state();
     }
 
     pub fn set_audio_status(&mut self, status: String) {
@@ -1814,6 +1889,26 @@ impl EmuApp {
                 return;
             }
 
+            let host_drives = !self
+                .emu
+                .machine_type
+                .slots_with(ExpansionCard::HostFile)
+                .is_empty();
+            if host_drives {
+                ui.label("Host file drives:");
+                self.draw_host_drive_menus(ui);
+                if self.emu.disk_unit_count() > 0 {
+                    ui.separator();
+                    ui.menu_button("VT-DOS Disks", |ui| self.draw_disk_image_entries(ui));
+                }
+                return;
+            }
+            self.draw_disk_image_entries(ui);
+        });
+    }
+
+    fn draw_disk_image_entries(&mut self, ui: &mut egui::Ui) {
+        {
             for drive in 0..self.emu.disk_unit_count().max(2) {
                 ui.menu_button(format!("Drive {}", self.emu.disk_unit_label(drive)), |ui| {
                     if ui.button("Open Disk File...").clicked() {
@@ -1941,7 +2036,7 @@ impl EmuApp {
                 self.save_app_state();
                 ui.close();
             }
-        });
+        }
     }
 
     fn draw_view_menu(&mut self, ui: &mut egui::Ui) {
@@ -2278,11 +2373,15 @@ PI                           — π (3.141592654)
             disk_loaded: self.emu.loaded_disk_file_name[0].is_some(),
             recent_tapes: self.emu.recent_tapes.clone(),
             recent_disks: self.emu.recent_disks.clone(),
-            #[cfg(not(target_arch = "wasm32"))]
-            host_file_dir: Some(self.emu.host_file_dir().to_string_lossy().to_string()),
-            #[cfg(target_arch = "wasm32")]
             host_file_dir: None,
             host_file_default: Some(self.emu.host_file_default()),
+            #[cfg(not(target_arch = "wasm32"))]
+            root_dir: Some(self.emu.root_dir().to_string_lossy().into_owned()),
+            #[cfg(target_arch = "wasm32")]
+            root_dir: None,
+            drive_mounts: std::array::from_fn(|drive| {
+                Some(self.emu.drive_mount(drive).to_string())
+            }),
         }
     }
 
@@ -2383,16 +2482,17 @@ PI                           — π (3.141592654)
                 }
             });
         }
-        let names = self.emu.host_file_memory().names();
+        let names = self.emu.files_memory().paths();
         if names.is_empty() {
             ui.add_enabled(false, egui::Label::new("No host files"));
             return;
         }
         ui.menu_button("Download", |ui| {
-            for name in names {
-                if ui.button(&name).clicked() {
-                    if let Some(bytes) = self.emu.host_file_memory().get(&name) {
-                        download_file(&name, &bytes, "application/octet-stream");
+            for path in names {
+                if ui.button(&path).clicked() {
+                    if let Ok(bytes) = self.emu.files().read(&path) {
+                        let name = crate::files::file_name(&path);
+                        download_file(name, &bytes, "application/octet-stream");
                     }
                     ui.close();
                 }
@@ -2869,14 +2969,12 @@ impl eframe::App for EmuApp {
                     _ => {}
                 },
                 PendingFile::HostFile { name, bytes } => {
-                    match self.emu.host_file_memory().insert(&name, bytes.clone()) {
+                    let folder = self.emu.drive_root_path(0).unwrap_or_default();
+                    let path = crate::files::join(&folder, &name);
+                    // Written through the store, so the change queue persists it.
+                    match self.emu.files().write(&path, &bytes) {
                         Ok(()) => {
-                            let recent = crate::emu::WasmRecentFile {
-                                name: name.clone(),
-                                bytes,
-                            };
-                            self.persist_wasm_recent("hostfile", recent, ctx.clone());
-                            self.file_status = Some(format!("Added host file: {name}"));
+                            self.file_status = Some(format!("Added host file: {path}"));
                         }
                         Err(err) => {
                             self.file_status = Some(format!("Host file upload failed: {err}"));
@@ -2887,9 +2985,16 @@ impl eframe::App for EmuApp {
         }
 
         #[cfg(target_arch = "wasm32")]
-        for (name, bytes) in self.emu.host_file_memory().take_pending() {
-            let recent = crate::emu::WasmRecentFile { name, bytes };
-            self.persist_wasm_recent("hostfile", recent, ctx.clone());
+        for change in self.emu.files_memory().take_changes() {
+            match change {
+                crate::files::Change::Write(name, bytes) => {
+                    let recent = crate::emu::WasmRecentFile { name, bytes };
+                    self.persist_wasm_recent("hostfile", recent, ctx.clone());
+                }
+                // Nothing deletes root files yet; the file manager step adds
+                // a browser-side delete together with the path-keyed store.
+                crate::files::Change::Delete(_) => {}
+            }
         }
 
         self.handle_game_events(ctx);
@@ -3103,4 +3208,50 @@ impl EmuApp {
             audio.push_samples(&samples);
         }
     }
+}
+
+/// Root folders as nested menu entries; returns the chosen root-relative path.
+fn draw_folder_choices(
+    ui: &mut egui::Ui,
+    files: &dyn crate::files::FileStore,
+    dir: &str,
+    current: Option<&str>,
+    depth: usize,
+) -> Option<String> {
+    let folders: Vec<String> = files
+        .list(dir)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|entry| entry.is_dir)
+        .map(|entry| crate::files::join(dir, &entry.name))
+        .collect();
+    if depth == 0 && folders.is_empty() {
+        ui.add_enabled(false, egui::Label::new("(no folders in the root)"));
+    }
+    let mut chosen = None;
+    for path in folders {
+        let name = crate::files::file_name(&path).to_string();
+        let selected = current == Some(path.as_str());
+        let has_children = depth < 4
+            && files
+                .list(&path)
+                .is_ok_and(|entries| entries.iter().any(|entry| entry.is_dir));
+        if has_children {
+            ui.menu_button(format!("{name}/"), |ui| {
+                if ui
+                    .selectable_label(selected, format!("Mount {name}"))
+                    .clicked()
+                {
+                    chosen = Some(path.clone());
+                }
+                ui.separator();
+                if let Some(inner) = draw_folder_choices(ui, files, &path, current, depth + 1) {
+                    chosen = Some(inner);
+                }
+            });
+        } else if ui.selectable_label(selected, name).clicked() {
+            chosen = Some(path);
+        }
+    }
+    chosen
 }

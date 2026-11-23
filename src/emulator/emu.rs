@@ -9,11 +9,14 @@ use std::sync::Arc;
 use crate::cas::TapeBitstreamGenerator;
 use crate::cpc::Cpc;
 use crate::disasm::DisassembledInstruction;
+#[cfg(target_arch = "wasm32")]
+use crate::files::MemoryRoot;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::files::RootDir;
+use crate::files::{self, DRIVE_FOLDERS, DriveStore, FileStore};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::host_file::DirStore;
-use crate::host_file::HostFileStore;
-#[cfg(target_arch = "wasm32")]
-use crate::host_file::MemoryStore;
+use crate::host_file::{DRIVES, HostFileStore};
 use crate::instruction_trace::{InstructionTrace, InstructionTraceEntry};
 use crate::key::{KeyTyper, TypedKeyStep};
 use crate::machine::VidModel;
@@ -125,24 +128,27 @@ pub struct Emu {
     timed_keys: HashMap<u32, u32>,
     tvc_fast_boot: bool,
     warp_loading: bool,
-    host_file_store: Option<Arc<dyn HostFileStore>>,
     host_file_default: bool,
+    /// The rtvc root folder; host file card drives are folders inside it.
+    files: Arc<dyn FileStore>,
     #[cfg(not(target_arch = "wasm32"))]
-    host_file_dir: PathBuf,
+    root_dir: PathBuf,
     #[cfg(target_arch = "wasm32")]
-    host_file_memory: Arc<MemoryStore>,
+    files_memory: Arc<MemoryRoot>,
+    /// Folders of drives A: and B:, relative to the root (or absolute on native).
+    drive_mounts: [String; DRIVES],
 }
 
 impl Emu {
     pub fn new(machine_type: MachineType) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
-        let host_file_dir = default_host_file_dir();
+        let root_dir = default_root_dir();
         #[cfg(not(target_arch = "wasm32"))]
-        let host_file_store: Arc<dyn HostFileStore> = Arc::new(DirStore::new(&host_file_dir));
+        let files: Arc<dyn FileStore> = Arc::new(RootDir::new(&root_dir));
         #[cfg(target_arch = "wasm32")]
-        let host_file_memory = Arc::new(MemoryStore::new());
+        let files_memory = Arc::new(MemoryRoot::new());
         #[cfg(target_arch = "wasm32")]
-        let host_file_store: Arc<dyn HostFileStore> = host_file_memory.clone();
+        let files: Arc<dyn FileStore> = files_memory.clone();
         let mut emu = Emu {
             machine: Machine::Tvc(Tvc::new(machine_type.is_plus)),
             running: true,
@@ -173,34 +179,94 @@ impl Emu {
             timed_keys: HashMap::new(),
             tvc_fast_boot: false,
             warp_loading: false,
-            host_file_store: Some(host_file_store),
             host_file_default: true,
+            files,
             #[cfg(not(target_arch = "wasm32"))]
-            host_file_dir,
+            root_dir,
             #[cfg(target_arch = "wasm32")]
-            host_file_memory,
+            files_memory,
+            drive_mounts: DRIVE_FOLDERS.map(str::to_string),
         };
         emu.scan_progs();
         emu
     }
 
-    /// Directory behind the host file card.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn host_file_dir(&self) -> &Path {
-        &self.host_file_dir
+    /// The rtvc root folder as a file store.
+    pub fn files(&self) -> &Arc<dyn FileStore> {
+        &self.files
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn set_host_file_dir(&mut self, dir: PathBuf) {
-        self.host_file_store = Some(Arc::new(DirStore::new(&dir)));
-        self.host_file_dir = dir;
+    pub fn root_dir(&self) -> &Path {
+        &self.root_dir
+    }
+
+    /// Moves the root; root-relative drive mounts follow it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_root_dir(&mut self, dir: PathBuf) {
+        self.files = Arc::new(RootDir::new(&dir));
+        self.root_dir = dir;
         self.configure_host_file_cards();
     }
 
-    /// Browser-side file store behind the host file card.
+    /// Browser-side root, mirrored to IndexedDB by the UI.
     #[cfg(target_arch = "wasm32")]
-    pub fn host_file_memory(&self) -> &Arc<MemoryStore> {
-        &self.host_file_memory
+    pub fn files_memory(&self) -> &Arc<MemoryRoot> {
+        &self.files_memory
+    }
+
+    /// Folder of host file drive `drive` (0 = A:), as stored in the settings.
+    pub fn drive_mount(&self, drive: usize) -> &str {
+        &self.drive_mounts[drive]
+    }
+
+    /// Mounts a folder on host file drive `drive`: a root-relative path, or an
+    /// absolute host path on native. Takes effect immediately; files already
+    /// open on the drive are written to the new folder on close.
+    pub fn set_drive_mount(&mut self, drive: usize, mount: String) {
+        self.drive_mounts[drive] = mount;
+        self.configure_host_file_cards();
+    }
+
+    /// The mount of `drive` as a root-relative path, or `None` when it is an
+    /// absolute host folder outside the root.
+    pub fn drive_root_path(&self, drive: usize) -> Option<String> {
+        let mount = &self.drive_mounts[drive];
+        #[cfg(not(target_arch = "wasm32"))]
+        if Path::new(mount).is_absolute() {
+            return Path::new(mount)
+                .strip_prefix(&self.root_dir)
+                .ok()
+                .and_then(|rel| files::normalize(&rel.to_string_lossy()).ok());
+        }
+        files::normalize(mount).ok()
+    }
+
+    /// Host folder of `drive`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn drive_host_dir(&self, drive: usize) -> PathBuf {
+        let mount = Path::new(&self.drive_mounts[drive]);
+        if mount.is_absolute() {
+            mount.to_path_buf()
+        } else {
+            self.root_dir.join(mount)
+        }
+    }
+
+    /// Mounts an absolute host folder on drive A: (the legacy single folder).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_host_file_dir(&mut self, dir: PathBuf) {
+        self.set_drive_mount(0, dir.to_string_lossy().into_owned());
+    }
+
+    fn drive_store(&self, drive: usize) -> Option<Arc<dyn HostFileStore>> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if Path::new(&self.drive_mounts[drive]).is_absolute() {
+            return Some(Arc::new(DirStore::new(&self.drive_mounts[drive])));
+        }
+        DriveStore::new(self.files.clone(), &self.drive_mounts[drive])
+            .ok()
+            .map(|store| Arc::new(store) as Arc<dyn HostFileStore>)
     }
 
     pub fn host_file_default(&self) -> bool {
@@ -214,11 +280,11 @@ impl Emu {
     }
 
     fn configure_host_file_cards(&mut self) {
-        let store = self.host_file_store.clone();
+        let drives = [self.drive_store(0), self.drive_store(1)];
         let default_device = self.host_file_default;
         if let Some(tvc) = self.machine.tvc_mut() {
             for card in tvc.host_file_cards_mut() {
-                card.set_store(store.clone());
+                card.set_drives(drives.clone());
                 card.set_default_device(default_device);
             }
         }
@@ -2001,10 +2067,22 @@ pub fn cartridge_stems() -> Vec<String> {
     }
 }
 
-/// Creating `files/` in a Finder-launched app's working directory (`/`) fails,
-/// so a missing folder goes beside the `roms/` the app actually uses.
+/// `~/Documents/rtvc`, or `rtvc/` beside `roms/` without a home folder.
 #[cfg(not(target_arch = "wasm32"))]
-fn default_host_file_dir() -> PathBuf {
+pub fn default_root_dir() -> PathBuf {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    match home {
+        Some(home) => PathBuf::from(home).join("Documents").join("rtvc"),
+        None => data_dir("roms")
+            .parent()
+            .map_or_else(|| PathBuf::from("rtvc"), |parent| parent.join("rtvc")),
+    }
+}
+
+/// The pre-root default host file folder (`files/` beside `roms/`), still
+/// mounted on A: when it exists and the settings name no drive A: folder.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn legacy_host_file_dir() -> PathBuf {
     let dir = data_dir("files");
     if dir.exists() {
         return dir;

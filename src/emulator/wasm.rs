@@ -25,7 +25,7 @@ impl WasmTvc {
     fn configure_host_file_cards(&mut self) {
         let store: Arc<dyn HostFileStore> = self.host_files.clone();
         for card in self.tvc.host_file_cards_mut() {
-            card.set_store(Some(store.clone()));
+            card.set_drives([Some(store.clone()), None]);
         }
     }
 }
@@ -349,6 +349,14 @@ impl WebHandle {
         if let Some(enabled) = app_state_file.state.host_file_default {
             emu.set_host_file_default(enabled);
         }
+        for (drive, mount) in app_state_file.state.drive_mounts.iter().enumerate() {
+            if let Some(mount) = mount
+                .as_ref()
+                .filter(|m| crate::files::normalize(m).is_ok())
+            {
+                emu.set_drive_mount(drive, mount.clone());
+            }
+        }
         emu.load_roms();
         let audio_error = startup_audio_error();
         let storage_error = startup_storage_error();
@@ -356,8 +364,17 @@ impl WebHandle {
         emu.recent_tapes_wasm = recent_tapes;
         emu.recent_disks_wasm = recent_disks;
         emu.set_bundled_media(load_bundled_media()?);
-        for file in host_files {
-            let _ = emu.host_file_memory().insert(&file.name, file.bytes);
+        // Records saved before the root folder have flat names and belong to
+        // A/; load them first so a newer record of the same path wins.
+        let (flat, paths): (Vec<_>, Vec<_>) = host_files
+            .into_iter()
+            .partition(|file| !file.name.contains('/'));
+        for file in flat {
+            let path = crate::files::join(crate::files::DRIVE_FOLDERS[0], &file.name);
+            let _ = emu.files_memory().insert(&path, file.bytes);
+        }
+        for file in paths {
+            let _ = emu.files_memory().insert(&file.name, file.bytes);
         }
 
         let mut app = crate::ui::EmuApp::new(emu, app_state_file, None);

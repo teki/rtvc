@@ -29,6 +29,16 @@ Release notes start here. Older release history is intentionally not backfilled.
   buffered file is written as one tape block per 256 bytes, names are
   upper-cased (`LOAD "pong.cas"` finds `PONG.CAS`), and a protected file
   cannot be opened for reading while another file is being written.
+- The host file card has two drives: `SAVE "B:NAME"` and `LOAD "B:NAME"`
+  use drive B:, other names drive A:. Drives are folders in the new rtvc
+  root folder (`~/Documents/rtvc` by default; `A` and `B` unless another
+  folder is mounted from the top of the Disk menu). An existing `files/`
+  folder or `host_file_dir` setting stays mounted on A:.
+- rtvc-asm and rtvc-c80 TOML quote symbol names that contain a dot
+  (`"F1.LOOP" = 0x8002`). Local labels and struct fields wrote bare dotted
+  keys before, which made the TOML invalid for `IMPORT` and other readers.
+- rtvc-asm reports source errors as `file:line: message`, which editors can
+  jump to, instead of `rtvc-asm: line N: message`.
 
 ## v0.8.13 - 2026-11-27
 

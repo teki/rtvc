@@ -21,8 +21,13 @@ pub struct AppState {
     pub disk_loaded: bool,
     pub recent_tapes: Vec<String>,
     pub recent_disks: Vec<String>,
+    /// Legacy single host file folder; read as the drive A: mount.
     pub host_file_dir: Option<String>,
     pub host_file_default: Option<bool>,
+    /// The rtvc root folder for user files (native only).
+    pub root_dir: Option<String>,
+    /// Host file card drive folders: root-relative, or absolute on native.
+    pub drive_mounts: [Option<String>; 2],
 }
 
 pub struct AppStateFile {
@@ -283,6 +288,9 @@ fn parse_state(text: &str) -> AppState {
                 }
                 "host_file_dir" => state.host_file_dir = parse_string(value),
                 "host_file_default" => state.host_file_default = parse_bool(value),
+                "root_dir" => state.root_dir = parse_string(value),
+                "drive_a" => state.drive_mounts[0] = parse_string(value),
+                "drive_b" => state.drive_mounts[1] = parse_string(value),
                 _ => {}
             },
             Section::Tape => match key {
@@ -310,6 +318,14 @@ fn host_file_lines(state: &AppState) -> String {
     }
     if let Some(enabled) = state.host_file_default {
         text.push_str(&format!("host_file_default = {enabled}\n"));
+    }
+    if let Some(dir) = &state.root_dir {
+        text.push_str(&format!("root_dir = \"{}\"\n", escape_string(dir)));
+    }
+    for (key, mount) in ["drive_a", "drive_b"].iter().zip(&state.drive_mounts) {
+        if let Some(mount) = mount {
+            text.push_str(&format!("{key} = \"{}\"\n", escape_string(mount)));
+        }
     }
     text
 }

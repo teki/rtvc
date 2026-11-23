@@ -354,6 +354,7 @@ This skill provides step-by-step instructions and references for compiling, exec
   ```
   - The binary is embedded with `include_bytes!`. `rom_binary_matches_its_source` fails when the checked-in `.ROM` is stale.
   - `cargo test --lib host_file_card` runs the boot, BASIC `SAVE`/`LOAD`, and CAS-loading tests that drive the ROM through the emulated OS.
+  - `cargo test --lib files::` covers the root folder stores (`RootDir` and `MemoryRoot` must behave alike) and `DriveStore`; `host_file_card_drives_are_root_folders` saves and loads through `A:`/`B:` mounts.
 
 ### Cross-Target Validation
 

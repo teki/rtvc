@@ -203,11 +203,15 @@ commands use the folder instead of the tape:
 - A name with an extension, such as `SAVE "HELLO.BIN"`, is kept as is and
   stored without the 128-byte CAS container block.
 
-The native app uses the `files/` folder by default; **Choose folder...** in the
-same submenu selects another one, saved as `host_file_dir` in `rtvc.toml`. The
-browser version stores the files in the browser and offers **Upload file...**
-and **Download** in the same menu. A changed default-device setting applies
-after reset.
+The card has two drives. `SAVE "B:HELLO"` and `LOAD "B:HELLO"` use drive B:;
+names without a drive use A:. Each drive is a folder inside the rtvc root
+folder (`~/Documents/rtvc` by default, changed with **Choose root
+folder...** in the same submenu): `A` and `B` unless you mount another one
+from the drive's entry at the top of the **Disk** menu. Folders saved with an
+older version (`files/`, or the folder in `host_file_dir`) stay mounted on A:.
+The browser version stores the files in the browser and offers **Upload
+file...** and **Download** in the Expansion submenu. A changed default-device
+setting applies after reset.
 
 ## Run From Source
 

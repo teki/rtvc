@@ -79,3 +79,20 @@ fn host_file_settings_round_trip_beside_machine_id() {
     assert_eq!(parsed.host_file_default, Some(false));
     assert_eq!(parse_state("").host_file_default, None);
 }
+
+#[test]
+fn root_and_drive_mounts_round_trip() {
+    let state = AppState {
+        root_dir: Some("/Users/x/Documents/rtvc".to_string()),
+        drive_mounts: [Some("games/laser".to_string()), Some("B".to_string())],
+        ..AppState::default()
+    };
+    let text = host_file_lines(&state);
+    assert_eq!(
+        text,
+        "root_dir = \"/Users/x/Documents/rtvc\"\ndrive_a = \"games/laser\"\ndrive_b = \"B\"\n"
+    );
+    let parsed = parse_state(&text);
+    assert_eq!(parsed.root_dir, state.root_dir);
+    assert_eq!(parsed.drive_mounts, state.drive_mounts);
+}

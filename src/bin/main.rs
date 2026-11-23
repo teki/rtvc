@@ -15,8 +15,23 @@ fn main() -> eframe::Result<()> {
     }
     emu.set_fast_boot(app_state_file.state.fast_boot);
     emu.set_warp_loading(app_state_file.state.warp_loading);
-    if let Some(dir) = &app_state_file.state.host_file_dir {
-        emu.set_host_file_dir(dir.into());
+    let state = &app_state_file.state;
+    if let Some(dir) = &state.root_dir {
+        emu.set_root_dir(dir.into());
+    }
+    match (&state.drive_mounts[0], &state.host_file_dir) {
+        (Some(mount), _) => emu.set_drive_mount(0, mount.clone()),
+        (None, Some(dir)) => emu.set_host_file_dir(dir.into()),
+        (None, None) => {
+            // Keep files saved before the root folder existed on A:.
+            let legacy = emu::legacy_host_file_dir();
+            if legacy.is_dir() {
+                emu.set_host_file_dir(legacy);
+            }
+        }
+    }
+    if let Some(mount) = &state.drive_mounts[1] {
+        emu.set_drive_mount(1, mount.clone());
     }
     if let Some(enabled) = app_state_file.state.host_file_default {
         emu.set_host_file_default(enabled);

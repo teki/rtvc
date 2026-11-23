@@ -877,3 +877,46 @@ fn prog_entries_classify_bundled_media_including_zip_contents() {
         ]
     );
 }
+
+#[test]
+fn host_file_card_drives_are_root_folders() {
+    let root = std::env::temp_dir().join(format!("rtvc-hostcard-drives-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let machine = MachineType::standard(true, RomVersion::V1_2, false)
+        .with_slot(1, Some(ExpansionCard::HostFile));
+    let mut emu = Box::new(Emu::new(machine));
+    emu.set_root_dir(root.clone());
+    emu.set_drive_mount(1, "games/x".to_string());
+    assert_eq!(emu.drive_host_dir(1), root.join("games/x"));
+    emu.set_fast_boot(true);
+    emu.load_roms();
+    emu.running = true;
+    run_frames(&mut emu, 300);
+    emu.type_text("10 PRINT 42\r");
+    run_frames(&mut emu, 100);
+    emu.type_text("SAVE \"B:TWO\"\r");
+    run_frames(&mut emu, 200);
+    emu.type_text("SAVE \"ONE\"\r");
+    run_frames(&mut emu, 200);
+    assert!(
+        root.join("games/x/two.cas").is_file(),
+        "B: goes to its mount"
+    );
+    assert!(root.join("A/one.cas").is_file(), "no prefix goes to A:");
+
+    emu.type_text("NEW\r");
+    run_frames(&mut emu, 100);
+    std::fs::remove_file(root.join("A/one.cas")).unwrap();
+    emu.type_text("LOAD \"B:TWO\"\r");
+    run_frames(&mut emu, 200);
+    let saved = std::fs::read(root.join("games/x/two.cas")).unwrap();
+    let payload = &saved[crate::cas::TVC_CAS_HEADER_LEN..];
+    assert_eq!(
+        emu.read_raw_bank("u0", 0x19EF, payload.len()).unwrap(),
+        payload
+    );
+    assert_eq!(emu.drive_root_path(1).as_deref(), Some("games/x"));
+    emu.set_host_file_dir(root.join("A"));
+    assert_eq!(emu.drive_root_path(0).as_deref(), Some("A"));
+    let _ = std::fs::remove_dir_all(root);
+}

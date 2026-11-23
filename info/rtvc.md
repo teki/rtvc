@@ -522,7 +522,8 @@ setup places cards through `MachineType::rom_uses` (HBF ROM files) and
 ### Host file card
 
 The host file card (`hostfile`, ID bits `11`) gives TVC software a `FILE`
-device backed by a host directory (native) or browser storage (web). Its
+device with two drives, A: and B:, each backed by a folder of the
+[rtvc root folder](#rtvc-root-folder) (native directory or browser storage). Its
 ROM, [RTVC-HOSTFILE.asm](../roms/RTVC-HOSTFILE.asm), is original rtvc code
 assembled with `rtvc-asm` and embedded with `include_bytes!`; a unit test
 reassembles the source and compares it with the checked-in
@@ -573,32 +574,67 @@ container block is stripped on read and rebuilt with
 bytes. A program saved through the card therefore loads through the tape path
 too.
 
+Drives: a name starting with `A:` or `B:` (either case, after leading
+spaces) selects that drive and the prefix is removed; any other name uses
+A:. The TVC OS passes the whole name, colon included, to the `FILE` device on
+BASIC 1.2 and 2.2, so the ROM has no drive logic. A drive without a store
+reports not found on open and a store failure on create. Each open file
+remembers its drive, also in the snapshot (card snapshot version 2; version 1
+files load as drive A:).
+
 Name mapping: the TVC name is trimmed, lowercased, and every character outside
 `a-z 0-9 - _ .` becomes `_` (a leading `.` too), so the result is always one
 safe path component; an empty name becomes `start`. Opening for input tries
 `<name>.cas`, then `<name>`, matched case-insensitively against the store's
 file list. Creating a file without an extension writes `<name>.cas`.
 
-Stores implement `HostFileStore` (`list`, `read`, `write`). `DirStore` serves
-one directory, created on first write, and rejects any name that is not a
-single normal path component. `MemoryStore` backs the browser builds and
-queues card writes. Open files, the name buffer and the parameter register are
-saved in the card's snapshot chunk; the store contents are not.
+Each drive is a flat `HostFileStore` (`list`, `read`, `write`). `Emu` builds
+them from the drive mounts: `files::DriveStore` presents one root folder, and
+on native an absolute mount uses `DirStore`, which serves one directory,
+created on first write, and rejects any name that is not a single normal path
+component. `MemoryStore` remains for the lightweight WASM player. Open files,
+the name buffer and the parameter register are saved in the card's snapshot
+chunk; the store contents and mounts are not, so a restored card uses the
+current mounts.
 
-When a host file card is fitted, Machine > Expansion shows a Host files section
-under the slot choices, with the default-device checkbox (applied at the next
-reset) and:
+When a host file card is fitted, the Disk menu lists **Host file drives**
+first: one `A:`/`B:` submenu each, showing the mounted folder, with the root's
+folders as nested entries to mount, **Other folder...** on native (outside
+the root it is stored as an absolute path), and **Reset to A**/**B**. Opening
+the submenu creates the root's `A` and `B` folders. With an HBF card fitted as
+well, the DSK drive entries move into a **VT-DOS Disks** submenu. Machine >
+Expansion keeps the default-device checkbox (applied at the next reset) and:
 
-- Native: the folder and a Choose folder button. The default is an existing
-  `files/` in the working directory, then one beside the executable, otherwise
-  a new `files/` beside the `roms/` directory in use, created on the first
-  save.
-- Full web: Upload file and Download. Files live in the `recent-media`
-  IndexedDB store with kind `hostfile` and no recent-list limit; card writes
-  are mirrored to IndexedDB each frame.
+- Native: the root folder and a Choose root folder button.
+- Full web: Upload file (into drive A:'s folder) and Download (any root
+  file).
 - Lightweight WASM: `attachCard(slot, "hostfile" | "vtdos12", rom)`,
   `putHostFile(name, bytes)`, `getHostFile(name)`, `listHostFiles()` and
   `loadSlotDisk(slot, drive, name, bytes)`; files are kept in memory.
+
+### rtvc root folder
+
+User files live under one root folder, a
+[`files::FileStore`](../src/emulator/files.rs) of `/`-separated paths relative
+to the root. Paths are normalized and `..`, absolute paths, and names with `:`
+are rejected, so nothing reaches outside the root. Listings show folders
+first, then files, case-insensitively sorted, without dot files.
+
+- Native: `RootDir` over a directory, `root_dir` in `rtvc.toml`, default
+  `~/Documents/rtvc` (`rtvc/` beside `roms/` without a home folder). Folders
+  are created on first write.
+- Full web: `MemoryRoot`, loaded whole at start and queueing every write,
+  delete, and rename as a `files::Change` for the UI to mirror. Writes are
+  stored, for now, as `recent-media` records of kind `hostfile` named by
+  path; records from before the root (flat names) load into `A/`, and a
+  path record of the same file wins. Deletes are not mirrored yet.
+
+Drive mounts (`drive_a`, `drive_b` in the settings, default `A` and `B`) are
+root-relative folders; native also accepts an absolute folder. Migration on
+native: without `drive_a`, a legacy `host_file_dir` setting, or else an
+existing `files/` folder beside `roms/`, is mounted on A: as an absolute
+folder, so programs saved before the root keep loading. Saving the settings
+writes `drive_a` and no longer writes `host_file_dir`.
 
 ### Gamebase
 
@@ -815,7 +851,7 @@ and then beside the executable. The versioned dock layout is stored separately
 as `rtvc-workspace.json`.
 
 Full web stores small preferences in `localStorage`, recent media bytes and
-host files in IndexedDB, and the workspace under `rtvc_workspace_v1`. Lightweight WASM has no
+root folder files in IndexedDB, and the workspace under `rtvc_workspace_v1`. Lightweight WASM has no
 egui workspace dependency.
 
 ## Debugger
@@ -1041,8 +1077,9 @@ adds a `+ex<slot>:<card>` part, with card names `vtdos12` and `hostfile`;
 naming a slot twice or an unknown card makes the id invalid.
 
 `rtvc.toml` also stores the host file card settings beside the machine id:
-`host_file_dir` (native folder) and `host_file_default` (claim channel 5 at
-boot; default `true`, applied after reset). A
+`host_file_default` (claim channel 5 at boot; default `true`, applied after
+reset), `root_dir` (native), and the drive mounts `drive_a` and `drive_b`.
+The legacy `host_file_dir` is read as the A: mount. A
 cartridge image is a 16 KiB `.crt` file in `roms/`. BASIC autostarts an image
 whose first four bytes are `MOPS`, which covers `pack_man.crt` and
 `VT-DOS12-CART.crt`. The HBF card and the VT-DOS cartridge are separate: the

@@ -262,3 +262,35 @@ fn rom_binary_matches_its_source() {
     let program = crate::asm::assemble_program(&source, 0xC000).unwrap();
     assert_eq!(program.bytes, HOST_FILE_ROM);
 }
+
+#[test]
+fn drive_prefix_selects_the_drive_store() {
+    assert_eq!(split_drive(b"B:GAME"), (1, &b"GAME"[..]));
+    assert_eq!(split_drive(b"  a:x"), (0, &b"x"[..]));
+    assert_eq!(split_drive(b"GAME"), (0, &b"GAME"[..]));
+    assert_eq!(split_drive(b"C:GAME"), (0, &b"C:GAME"[..]));
+
+    let a = Arc::new(MemoryStore::new());
+    let b = Arc::new(MemoryStore::new());
+    let mut card = HostFileCard::new(None, true);
+    card.set_drives([Some(a.clone()), Some(b.clone())]);
+    for name in ["b:out", "OUT2"] {
+        set_name(&mut card, name);
+        assert_eq!(command(&mut card, CMD_OPEN_OUT), STATUS_OK);
+        card.io_write(PORT_DATA as u16, 7);
+        assert_eq!(command(&mut card, CMD_CLOSE_OUT), STATUS_OK);
+    }
+    assert_eq!(b.names(), ["out.cas"]);
+    assert_eq!(a.names(), ["out2.cas"]);
+
+    set_name(&mut card, "B:OUT");
+    assert_eq!(command(&mut card, CMD_OPEN_IN), STATUS_OK);
+    assert_eq!(read_all(&mut card), [7]);
+    set_name(&mut card, "A:OUT");
+    assert_eq!(command(&mut card, CMD_OPEN_IN), STATUS_NOT_FOUND);
+
+    card.set_drives([Some(a), None]);
+    set_name(&mut card, "B:OUT");
+    assert_eq!(command(&mut card, CMD_OPEN_IN), STATUS_NOT_FOUND);
+    assert_eq!(command(&mut card, CMD_OPEN_OUT), STATUS_IO_ERROR);
+}

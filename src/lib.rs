@@ -21,6 +21,8 @@ pub mod disasm;
 pub mod expansion;
 #[path = "emulator/fd1793.rs"]
 pub mod fd1793;
+#[path = "emulator/files.rs"]
+pub mod files;
 #[path = "emulator/hbf.rs"]
 pub mod hbf;
 #[path = "emulator/host_file.rs"]
