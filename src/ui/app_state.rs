@@ -82,13 +82,6 @@ impl AppStateFile {
             }
         }
     }
-
-    pub fn media_cache_dir(&self) -> PathBuf {
-        self.path
-            .parent()
-            .unwrap_or_else(|| std::path::Path::new("."))
-            .join("rtvc-media")
-    }
 }
 
 #[cfg(target_arch = "wasm32")]

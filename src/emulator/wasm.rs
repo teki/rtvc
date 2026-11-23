@@ -360,21 +360,12 @@ impl WebHandle {
         emu.load_roms();
         let audio_error = startup_audio_error();
         let storage_error = startup_storage_error();
-        let (recent_tapes, recent_disks, host_files) = load_recent_media()?;
+        let (recent_tapes, recent_disks) = load_recent_media()?;
         emu.recent_tapes_wasm = recent_tapes;
         emu.recent_disks_wasm = recent_disks;
         emu.set_bundled_media(load_bundled_media()?);
-        // Records saved before the root folder have flat names and belong to
-        // A/; load them first so a newer record of the same path wins.
-        let (flat, paths): (Vec<_>, Vec<_>) = host_files
-            .into_iter()
-            .partition(|file| !file.name.contains('/'));
-        for file in flat {
-            let path = crate::files::join(crate::files::DRIVE_FOLDERS[0], &file.name);
-            let _ = emu.files_memory().insert(&path, file.bytes);
-        }
-        for file in paths {
-            let _ = emu.files_memory().insert(&file.name, file.bytes);
+        for (path, bytes) in load_root_files()? {
+            let _ = emu.files_memory().insert(&path, bytes);
         }
 
         let mut app = crate::ui::EmuApp::new(emu, app_state_file, None);
@@ -418,6 +409,9 @@ extern "C" {
 
     #[wasm_bindgen(js_namespace = globalThis, js_name = rtvcGetStartupRecentMedia)]
     fn web_startup_recent_media() -> JsValue;
+
+    #[wasm_bindgen(js_namespace = globalThis, js_name = rtvcGetStartupFiles)]
+    fn web_startup_files() -> JsValue;
 
     #[wasm_bindgen(js_namespace = globalThis, js_name = rtvcGetStartupBundledMedia)]
     fn web_startup_bundled_media() -> JsValue;
@@ -482,20 +476,37 @@ fn startup_storage_error() -> Option<String> {
 }
 
 #[cfg(feature = "wasm-full")]
-fn load_recent_media() -> Result<
-    (
-        Vec<crate::emu::WasmRecentFile>,
-        Vec<crate::emu::WasmRecentFile>,
-        Vec<crate::emu::WasmRecentFile>,
-    ),
-    JsValue,
-> {
+/// Root folder files saved in IndexedDB (`files` store, keyed by path).
+fn load_root_files() -> Result<Vec<(String, Vec<u8>)>, JsValue> {
+    let records = web_startup_files()
+        .dyn_into::<js_sys::Array>()
+        .map_err(|_| JsValue::from_str("root files result is not an array"))?;
+    let mut files = Vec::new();
+    for record in records.iter() {
+        let path = js_sys::Reflect::get(&record, &JsValue::from_str("path"))?
+            .as_string()
+            .unwrap_or_default();
+        let bytes =
+            js_sys::Uint8Array::new(&js_sys::Reflect::get(&record, &JsValue::from_str("bytes"))?)
+                .to_vec();
+        files.push((path, bytes));
+    }
+    Ok(files)
+}
+
+#[cfg(feature = "wasm-full")]
+type RecentLists = (
+    Vec<crate::emu::WasmRecentFile>,
+    Vec<crate::emu::WasmRecentFile>,
+);
+
+#[cfg(feature = "wasm-full")]
+fn load_recent_media() -> Result<RecentLists, JsValue> {
     let records = web_startup_recent_media()
         .dyn_into::<js_sys::Array>()
         .map_err(|_| JsValue::from_str("recent media result is not an array"))?;
     let mut tapes = Vec::new();
     let mut disks = Vec::new();
-    let mut host_files = Vec::new();
 
     for record in records.iter() {
         let kind = js_sys::Reflect::get(&record, &JsValue::from_str("kind"))?
@@ -511,11 +522,10 @@ fn load_recent_media() -> Result<
         match kind.as_str() {
             "tape" => tapes.push(recent),
             "disk" => disks.push(recent),
-            "hostfile" => host_files.push(recent),
             _ => {}
         }
     }
     tapes.truncate(5);
     disks.truncate(5);
-    Ok((tapes, disks, host_files))
+    Ok((tapes, disks))
 }

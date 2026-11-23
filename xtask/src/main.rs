@@ -1098,8 +1098,10 @@ const WEB_FULL_APP_JS: &str = r#"import init, { WebHandle } from "./rtvc.js?v=__
 import { installSoftKeyboard, isSoftKeyEvent } from "./soft-keyboard.js?v=__RTVC_BUILD__";
 
 const DB_NAME = "rtvc";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const MEDIA_STORE = "recent-media";
+// rtvc root folder: one record per file, keyed by its root-relative path.
+const FILES_STORE = "files";
 const MAX_RECENT_PER_KIND = 10;
 const keyboardEvents = [];
 const activeKeyCodes = new Map();
@@ -1110,6 +1112,8 @@ let audioInitPromise;
 globalThis.rtvcStartupAudioError = null;
 globalThis.rtvcStartupStorageError = null;
 globalThis.rtvcStartupRecentMedia = [];
+globalThis.rtvcStartupFiles = [];
+globalThis.rtvcGetStartupFiles = () => globalThis.rtvcStartupFiles;
 globalThis.rtvcGetStartupAudioError = () => globalThis.rtvcStartupAudioError;
 globalThis.rtvcGetStartupStorageError = () => globalThis.rtvcStartupStorageError;
 globalThis.rtvcGetStartupRecentMedia = () => globalThis.rtvcStartupRecentMedia;
@@ -1222,6 +1226,38 @@ globalThis.rtvcStoreRecentMedia = async (kind, name, bytes) => {
   }
 };
 
+globalThis.rtvcLoadFiles = async () => {
+  const db = await openDatabase();
+  const records = await requestResult(
+    db.transaction(FILES_STORE, "readonly").objectStore(FILES_STORE).getAll()
+  );
+  return records.map((record) => ({ path: record.path, bytes: new Uint8Array(record.bytes) }));
+};
+
+// Root folder changes are applied strictly in order, one transaction per batch.
+let filesQueue = Promise.resolve();
+globalThis.rtvcApplyFileChanges = (changes) => {
+  const batch = Array.from(changes, (change) => ({
+    path: change.path,
+    bytes: change.bytes ? Uint8Array.from(change.bytes).buffer : null,
+  }));
+  const run = filesQueue.then(async () => {
+    const db = await openDatabase();
+    const transaction = db.transaction(FILES_STORE, "readwrite");
+    const store = transaction.objectStore(FILES_STORE);
+    for (const change of batch) {
+      if (change.bytes) {
+        store.put({ path: change.path, bytes: change.bytes, modified: Date.now() });
+      } else {
+        store.delete(change.path);
+      }
+    }
+    await transactionDone(transaction);
+  });
+  filesQueue = run.catch(() => {});
+  return run;
+};
+
 globalThis.rtvcClearRecentMedia = async (kind) => {
   const db = await openDatabase();
   const records = await requestResult(
@@ -1295,10 +1331,31 @@ function openDatabase() {
       if (!db.objectStoreNames.contains(MEDIA_STORE)) {
         db.createObjectStore(MEDIA_STORE, { keyPath: "id" });
       }
+      if (!db.objectStoreNames.contains(FILES_STORE)) {
+        db.createObjectStore(FILES_STORE, { keyPath: "path" });
+        migrateHostFiles(request.transaction);
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Unable to open IndexedDB"));
   });
+}
+
+// Version 1 kept host file card files as `hostfile` media records with flat
+// names; they belong in drive A:'s folder.
+function migrateHostFiles(transaction) {
+  const media = transaction.objectStore(MEDIA_STORE);
+  const files = transaction.objectStore(FILES_STORE);
+  media.getAll().onsuccess = (event) => {
+    for (const record of event.target.result) {
+      if (record.kind !== "hostfile") {
+        continue;
+      }
+      const path = record.name.includes("/") ? record.name : `A/${record.name}`;
+      files.put({ path, bytes: record.bytes, modified: record.usedAt ?? Date.now() });
+      media.delete(record.id);
+    }
+  };
 }
 
 function requestResult(request) {
@@ -1513,9 +1570,11 @@ async function run() {
   globalThis.rtvcStartupAudioError = await globalThis.rtvcAudioInit(44100);
   try {
     globalThis.rtvcStartupRecentMedia = await globalThis.rtvcLoadRecentMedia();
+    globalThis.rtvcStartupFiles = await globalThis.rtvcLoadFiles();
     globalThis.rtvcStartupStorageError = null;
   } catch (error) {
     globalThis.rtvcStartupRecentMedia = [];
+    globalThis.rtvcStartupFiles = [];
     globalThis.rtvcStartupStorageError =
       error instanceof Error ? error.message : String(error);
   }

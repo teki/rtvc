@@ -34,6 +34,8 @@ Release notes start here. Older release history is intentionally not backfilled.
   root folder (`~/Documents/rtvc` by default; `A` and `B` unless another
   folder is mounted from the top of the Disk menu). An existing `files/`
   folder or `host_file_dir` setting stays mounted on A:.
+- Gamebase downloads are saved in the root folder under `gamebase/`, on the
+  desktop and in the browser, instead of `rtvc-media/`.
 - rtvc-asm and rtvc-c80 TOML quote symbol names that contain a dot
   (`"F1.LOOP" = 0x8002`). Local labels and struct fields wrote bare dotted
   keys before, which made the TOML invalid for `IMPORT` and other readers.

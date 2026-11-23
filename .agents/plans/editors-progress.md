@@ -4,9 +4,10 @@ Plan: [editors.md](editors.md). Branch: `editors`.
 
 ## Status
 
-Implementation order step 1 (spikes) is partly done; steps 2 and 3 (root
-folder and two-drive host file card with Disk menu folders) are done except
-the web `files` IndexedDB store. Nothing is committed yet.
+Implementation order steps 2 and 3 are done: root folder (native and web
+`files` IndexedDB store), two-drive host file card with Disk menu folders,
+and the Gamebase cache under `<root>/gamebase/`. Step 1 spikes are partly
+done. First step committed as `3fea791`.
 
 ## Done
 
@@ -29,32 +30,37 @@ the web `files` IndexedDB store. Nothing is committed yet.
   (nested root folders, Other folder..., Reset) when the card is fitted, DSK
   entries under VT-DOS Disks when an HBF is fitted too; Expansion submenu has
   the root folder chooser; web upload goes to A:'s folder.
-- Web: root files persist as `recent-media` `hostfile` records named by path;
-  flat legacy names load into `A/`.
+- Web: IndexedDB version 2 adds the `files` store keyed by path; the upgrade
+  moves version 1 `hostfile` records into `A/`. `rtvcApplyFileChanges`
+  applies each frame's writes and deletes in order. Verified in the browser
+  pane: seeded a version 1 database, loaded the app, checked migration, put,
+  delete, and reload.
+- Gamebase: archive members are written to `gamebase/<archive>/<file>` in
+  the root on native and web (`gamebase_media_path`); `media_cache_dir` and
+  `rtvc-media/` are gone.
 - Docs: [info/rtvc.md](../../info/rtvc.md) (host file card drives, rtvc root
   folder), README, CHANGES, development skill.
 
 ## Validation run
 
-- `cargo test --lib`: 301 passed.
+- `cargo test --lib`: 302 passed.
 - `cargo build`, `cargo check --bins --features cli-tools`, `cargo check --lib`
   for `wasm-full` and lightweight `wasm,web-vid-simple` on wasm32: clean.
 - `cargo clippy --lib`: no new warnings (80 before and after).
-- Not run: the app by hand (native or web).
+- Full web bundle built and booted in the browser pane.
+- Not run: the native app by hand; the Disk menu drive entries have not been
+  clicked through.
 
 ## Known gaps
 
-- Web deletes and renames in `MemoryRoot` are not mirrored to IndexedDB
-  (nothing issues them yet). Fix with the path-keyed `files` store
-  (`DB_VERSION` 2) before the file manager lands.
-- Gamebase still downloads to `rtvc-media/`; moving it to `<root>/gamebase/`
-  is part of the storage step.
+- Web root files are all held in memory; fine for TVC-sized files, but large
+  DSK collections in `gamebase/` will grow the startup load.
+- Folders made with `mkdir` on web are not stored; an empty folder disappears
+  after reload.
 
 ## Next
 
 1. Spikes still open: `TextEdit` speed on a large file; eframe text input in a
    dock pane on web.
-2. Web `files` IndexedDB store with delete, and the one-time migration.
-3. Gamebase cache under `<root>/gamebase/`.
-4. DSK library (`src/emulator/dsk.rs`) moved out of `rtvc-dsk`.
-5. File manager.
+2. DSK library (`src/emulator/dsk.rs`) moved out of `rtvc-dsk`.
+3. File manager.

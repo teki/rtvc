@@ -623,11 +623,13 @@ first, then files, case-insensitively sorted, without dot files.
 - Native: `RootDir` over a directory, `root_dir` in `rtvc.toml`, default
   `~/Documents/rtvc` (`rtvc/` beside `roms/` without a home folder). Folders
   are created on first write.
-- Full web: `MemoryRoot`, loaded whole at start and queueing every write,
-  delete, and rename as a `files::Change` for the UI to mirror. Writes are
-  stored, for now, as `recent-media` records of kind `hostfile` named by
-  path; records from before the root (flat names) load into `A/`, and a
-  path record of the same file wins. Deletes are not mirrored yet.
+- Full web: `MemoryRoot`, loaded whole at start from the IndexedDB `files`
+  store (`{ path, bytes, modified }`, keyed by path). Every write, delete,
+  and rename is queued as a `files::Change`; once per frame the UI sends the
+  frame's changes to `rtvcApplyFileChanges`, which applies each batch in one
+  transaction, strictly after the previous batch. Database version 2 added
+  the store and moved version 1 `recent-media` records of kind `hostfile`
+  into it under `A/`.
 
 Drive mounts (`drive_a`, `drive_b` in the settings, default `A` and `B`) are
 root-relative folders; native also accepts an absolute folder. Migration on
@@ -640,7 +642,12 @@ writes `drive_a` and no longer writes `host_file_dir`.
 
 Gamebase launches load the embedded clean VT-DOS boot snapshot, choose the
 matching TVC 1.2 VT-DOS machine, attach or inject media, start emulation, and
-type `RUN` for CAS or `LOAD "*"` for DSK.
+type `RUN` for CAS or `LOAD "*"` for DSK. The launched archive member is
+written to `gamebase/<archive stem>/<file>` in the root folder (names reduced
+to `A-Z a-z 0-9 - _ .`), on native and web; native then attaches that file,
+so DSK writes go to it. Older native downloads in `rtvc-media/` beside
+`rtvc.toml` are no longer used, but recent-list entries that point there
+still open.
 
 The Gamebase details pane shows a `Web:` link for loadable entries:
 `https://teki.one/rtvc/?run=<archive URL>`, which makes the hosted web build

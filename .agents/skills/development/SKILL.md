@@ -223,9 +223,14 @@ This skill provides step-by-step instructions and references for compiling, exec
   - Runs the bundler and builds the `wasm-full` feature with the complete egui/eframe emulator UI using the optimized Cargo release profile.
   - Emits a static application under `dist/rtvc-web-full/` by default.
   - Browser audio uses an `AudioWorklet`; the audio context resumes after user interaction.
-  - Recent tape and disk bytes are stored in IndexedDB. Small UI preferences
-    remain in `localStorage`; the developer workspace uses the
+  - Recent tape and disk bytes are stored in IndexedDB (`recent-media`), and
+    root folder files in the `files` store (database version 2). Small UI
+    preferences remain in `localStorage`; the developer workspace uses the
     `rtvc_workspace_v1` key.
+  - To test an IndexedDB upgrade, serve the bundle (`web-full` in
+    `.claude/launch.json`), open a 404 page on the same origin so the app
+    holds no connection, delete and reseed the `rtvc` database at the old
+    version from the console, then load the app.
   - Browser keyboard input uses DOM `KeyboardEvent.code` for key identity and `KeyboardEvent.key` for layout-aware character mapping, including AltGr.
   - Serve the output directory over HTTP; opening `index.html` directly with `file://` is not supported.
   - [.cargo/config.toml](../../../.cargo/config.toml) sets an 8 MiB stack for `wasm32-unknown-unknown`. Without it the page stays blank and `new WebHandle()` reports `memory access out of bounds`. A `RUSTFLAGS` environment variable replaces config rustflags, so include `-C link-arg=-zstack-size=8388608` when overriding it.

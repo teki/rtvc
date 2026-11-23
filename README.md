@@ -287,8 +287,9 @@ disk images are committed compressed. Add `?run=<file>` to the page URL to
 start a game straight away, for example `index.html?run=lasersqd_tvc.zip`;
 `<file>` can be a bundled name, a path relative to the page, or a URL on a
 server that allows cross-origin requests. Small web preferences use
-`localStorage`; recent tape and disk bytes use IndexedDB. Native Gamebase media
-is cached under `rtvc-media/` beside the active `rtvc.toml`. Loading a Gamebase
+`localStorage`; recent tape and disk bytes use IndexedDB. Gamebase media is
+saved under `gamebase/` in the rtvc root folder (`~/Documents/rtvc` on the
+desktop, browser storage on the web). Loading a Gamebase
 title automatically starts from the clean, embedded TVC 1.2 VT-DOS snapshot,
 attaches or injects its media, and types `RUN` for CAS or `LOAD "*"` for DSK.
 Dragging a CAS, DSK, or ZIP onto the emulator window starts it the same way;

@@ -1,4 +1,6 @@
-use super::{GameEntry, framebuffer_image, game_web_run_url, normalize_game_name};
+use super::{
+    GameEntry, framebuffer_image, game_web_run_url, gamebase_media_path, normalize_game_name,
+};
 use eframe::egui::Color32;
 
 #[test]
@@ -43,4 +45,15 @@ fn game_web_run_url_points_web_emulator_at_gamebase_archive() {
         game_web_run_url("a b&c.zip"),
         "https://teki.one/rtvc/?run=https://teki.one/tvc_games/Games/a%2520b%2526c.zip"
     );
+}
+
+#[test]
+fn gamebase_media_goes_under_the_root_gamebase_folder() {
+    let game: GameEntry = serde_json::from_str(
+        r#"{"Name":"Laser Squad","Filename":"Laser Squad.zip","FileToRun":"disks/LASER.DSK"}"#,
+    )
+    .unwrap();
+    let path = gamebase_media_path(&game);
+    assert_eq!(path, "gamebase/Laser_Squad/LASER.DSK");
+    assert_eq!(crate::files::normalize(&path).unwrap(), path);
 }

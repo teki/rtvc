@@ -221,6 +221,12 @@ extern "C" {
 
     #[wasm_bindgen::prelude::wasm_bindgen(
         js_namespace = globalThis,
+        js_name = rtvcApplyFileChanges
+    )]
+    fn web_apply_file_changes(changes: &js_sys::Array) -> js_sys::Promise;
+
+    #[wasm_bindgen::prelude::wasm_bindgen(
+        js_namespace = globalThis,
         js_name = rtvcClearRecentMedia
     )]
     fn web_clear_recent_media(kind: &str) -> js_sys::Promise;
@@ -1360,6 +1366,14 @@ impl EmuApp {
     }
 
     fn load_game_archive(&mut self, game: &GameEntry, bytes: &[u8]) -> Result<(), String> {
+        // The media is also kept in the root folder, under gamebase/.
+        let media = crate::emu::extract_game_archive_member(&game.file_to_run, bytes)
+            .map_err(|err| err.to_string())?;
+        let path = gamebase_media_path(game);
+        self.emu
+            .files()
+            .write(&path, &media)
+            .map_err(|err| format!("{path}: {err}"))?;
         #[cfg(target_arch = "wasm32")]
         {
             self.emu
@@ -1368,16 +1382,9 @@ impl EmuApp {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let media = crate::emu::extract_game_archive_member(&game.file_to_run, bytes)
-                .map_err(|err| err.to_string())?;
-            let path = native_game_media_path(&self.app_state_file, game);
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-            }
-            std::fs::write(&path, media).map_err(|err| err.to_string())?;
-
+            let host_path = self.emu.root_dir().join(&path);
             self.emu
-                .start_gamebase_media_file(&game.file_to_run, &path)
+                .start_gamebase_media_file(&game.file_to_run, &host_path)
                 .map_err(|err| err.to_string())
         }
     }
@@ -2467,6 +2474,39 @@ PI                           — π (3.141592654)
         });
     }
 
+    /// Mirrors this frame's root folder changes into IndexedDB as one batch.
+    #[cfg(target_arch = "wasm32")]
+    fn persist_wasm_file_changes(&self, ctx: &egui::Context) {
+        use wasm_bindgen::JsValue;
+        let changes = self.emu.files_memory().take_changes();
+        if changes.is_empty() {
+            return;
+        }
+        let batch = js_sys::Array::new();
+        for change in changes {
+            let record = js_sys::Object::new();
+            let (path, bytes) = match change {
+                crate::files::Change::Write(path, bytes) => (
+                    path,
+                    JsValue::from(js_sys::Uint8Array::from(bytes.as_slice())),
+                ),
+                crate::files::Change::Delete(path) => (path, JsValue::NULL),
+            };
+            let _ = js_sys::Reflect::set(&record, &"path".into(), &path.into());
+            let _ = js_sys::Reflect::set(&record, &"bytes".into(), &bytes);
+            batch.push(&record);
+        }
+        let promise = web_apply_file_changes(&batch);
+        let tx = self.file_tx.clone();
+        let ctx = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let result = wasm_bindgen_futures::JsFuture::from(promise).await;
+            let error = result.err().map(js_value_string);
+            let _ = tx.send(PendingFile::StorageResult { error });
+            ctx.request_repaint();
+        });
+    }
+
     #[cfg(target_arch = "wasm32")]
     fn draw_wasm_host_file_menu(&mut self, ui: &mut egui::Ui) {
         if ui.button("Upload file...").clicked() {
@@ -2650,13 +2690,8 @@ fn dedupe_recent_paths(paths: &[String]) -> Vec<String> {
         .collect()
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn native_game_media_path(app_state_file: &AppStateFile, game: &GameEntry) -> std::path::PathBuf {
-    let kind = if game.file_to_run.to_ascii_lowercase().ends_with(".cas") {
-        "tapes"
-    } else {
-        "disks"
-    };
+/// Root-relative path of a Gamebase title's media: `gamebase/<archive>/<file>`.
+fn gamebase_media_path(game: &GameEntry) -> String {
     let archive_name = std::path::Path::new(&game.filename)
         .file_stem()
         .and_then(|value| value.to_str())
@@ -2665,14 +2700,13 @@ fn native_game_media_path(app_state_file: &AppStateFile, game: &GameEntry) -> st
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or("media");
-    app_state_file
-        .media_cache_dir()
-        .join(kind)
-        .join(safe_path_component(archive_name))
-        .join(safe_path_component(media_name))
+    format!(
+        "gamebase/{}/{}",
+        safe_path_component(archive_name),
+        safe_path_component(media_name)
+    )
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn safe_path_component(value: &str) -> String {
     let sanitized: String = value
         .chars()
@@ -2985,17 +3019,7 @@ impl eframe::App for EmuApp {
         }
 
         #[cfg(target_arch = "wasm32")]
-        for change in self.emu.files_memory().take_changes() {
-            match change {
-                crate::files::Change::Write(name, bytes) => {
-                    let recent = crate::emu::WasmRecentFile { name, bytes };
-                    self.persist_wasm_recent("hostfile", recent, ctx.clone());
-                }
-                // Nothing deletes root files yet; the file manager step adds
-                // a browser-side delete together with the path-keyed store.
-                crate::files::Change::Delete(_) => {}
-            }
-        }
+        self.persist_wasm_file_changes(ctx);
 
         self.handle_game_events(ctx);
         self.run_pending_launch(ctx);
