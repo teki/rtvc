@@ -29,6 +29,17 @@ use crate::z80::Z80State;
 use crate::zx82::Zx82;
 
 const GAMEBASE_BOOT_SNAPSHOT: &[u8] = include_bytes!("../../snapshots/boot12dos.rtvcsnap.zip");
+/// The IDE's Run starting point: [`DEV_BOOT_MACHINE`] at the BASIC 1.2
+/// prompt. Regenerate with `cargo xtask dev-snapshot`.
+pub const DEV_BOOT_SNAPSHOT: &[u8] = include_bytes!("../../snapshots/dev12hostfile.rtvcsnap.zip");
+pub const DEV_BOOT_MACHINE: &str = "64k+tvc12+ex1:hostfile";
+/// ZIP member of the dev boot snapshot holding the host file card ROM it was
+/// booted with, so a test can tell when the snapshot is stale.
+pub const DEV_BOOT_ROM_MEMBER: &str = "RTVC-HOSTFILE.ROM";
+#[cfg(not(target_arch = "wasm32"))]
+const DEV_BOOT_MAX_FRAMES: usize = 3000;
+#[cfg(not(target_arch = "wasm32"))]
+const DEV_BOOT_SETTLE_FRAMES: usize = 100;
 /// Two drives for each of up to four HBF cards.
 pub const MAX_DISK_UNITS: usize = 8;
 /// Recent-list length per media kind. TVC, Zx82, and CPC tapes share one
@@ -1753,6 +1764,15 @@ impl Emu {
         Ok(())
     }
 
+    /// Restores the dev boot snapshot, stopped. The host file card gets the
+    /// current A: and B: mounts.
+    pub fn load_dev_boot(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.running = false;
+        let snapshot = unzip_snapshot(DEV_BOOT_SNAPSHOT)?;
+        self.load_snapshot(&snapshot)?;
+        Ok(())
+    }
+
     fn finish_gamebase_start(&mut self, command: &str) {
         self.queue_typed_text(command);
         self.running = true;
@@ -2080,6 +2100,42 @@ pub fn zip_snapshot(snapshot: &[u8]) -> std::io::Result<Vec<u8>> {
         .compression_method(zip::CompressionMethod::Deflated);
     archive.start_file("snapshot.rtvcsnap", options)?;
     archive.write_all(snapshot)?;
+    Ok(archive.finish()?.into_inner())
+}
+
+/// Boots [`DEV_BOOT_MACHINE`] to the BASIC prompt and returns the dev boot
+/// snapshot ZIP: the snapshot plus the host file card ROM it booted with.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn make_dev_boot_snapshot() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let machine = MachineType::from_id(DEV_BOOT_MACHINE).ok_or("bad dev boot machine id")?;
+    let mut emu = Box::new(Emu::new(machine));
+    // Nothing is saved during boot; keep the user's root folder out of it.
+    emu.set_root_dir(std::env::temp_dir().join("rtvc-dev-snapshot"));
+    emu.set_fast_boot(false);
+    emu.load_roms();
+    emu.running = true;
+    let registered = |emu: &Emu| emu.read_raw_bank("u0", 0x0070, 5).as_deref() == Some(b"\x04FILE");
+    let mut frames = 0;
+    while !registered(&emu) {
+        if frames == DEV_BOOT_MAX_FRAMES {
+            return Err("the host file card did not register its FILE device".into());
+        }
+        emu.tick();
+        frames += 1;
+    }
+    // Let BASIC print its banner and reach the prompt.
+    for _ in 0..DEV_BOOT_SETTLE_FRAMES {
+        emu.tick();
+    }
+    emu.running = false;
+    let cursor = std::io::Cursor::new(Vec::new());
+    let mut archive = zip::ZipWriter::new(cursor);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    archive.start_file("snapshot.rtvcsnap", options)?;
+    archive.write_all(&emu.save_snapshot())?;
+    archive.start_file(DEV_BOOT_ROM_MEMBER, options)?;
+    archive.write_all(crate::host_file::HOST_FILE_ROM)?;
     Ok(archive.finish()?.into_inner())
 }
 

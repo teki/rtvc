@@ -842,6 +842,17 @@ Native save/load accepts raw `.rtvcsnap` and ZIP-wrapped
 `.rtvcsnap.zip`. The checked-in
 [boot12dos.rtvcsnap.zip](../snapshots/boot12dos.rtvcsnap.zip) is a stable
 post-boot fixture and the Gamebase launch base.
+[dev12hostfile.rtvcsnap.zip](../snapshots/dev12hostfile.rtvcsnap.zip) is
+the IDE's dev boot snapshot (`Emu::load_dev_boot`): machine
+`64k+tvc12+ex1:hostfile` at the BASIC 1.2 prompt, slot 0 left free for an HBF
+card. It is embedded like the Gamebase one; loading it attaches the host file
+card to the current A: and B: mounts, because drive folders are settings, not
+snapshot state. The card ROM is read from the build, not from snapshots, but
+the booted RAM holds the ROM's device table entry, so the ZIP also stores the
+ROM it booted with (`RTVC-HOSTFILE.ROM`) and a unit test fails when it differs
+from the current build. `cargo xtask dev-snapshot` regenerates it: the hidden
+`rtvc --write-dev-snapshot <path>` boots without fast boot until the card's
+`FILE` device is registered, runs 100 more frames, and saves.
 
 `cargo bundle-web <snapshot>` creates a lightweight static snapshot player.
 `cargo xtask bundle-web-skeleton` builds the player without an embedded

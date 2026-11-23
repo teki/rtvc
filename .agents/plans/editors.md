@@ -334,7 +334,8 @@ target.
 
 ### Dev boot snapshot
 
-- `snapshots/dev12hostfile.rtvcsnap.zip`: machine `64k+tvc12+ex0:hostfile`,
+- `snapshots/dev12hostfile.rtvcsnap.zip`: machine `64k+tvc12+ex1:hostfile`
+  (slot 1, as the host file card tests use, leaving slot 0 for an HBF),
   booted to the BASIC 1.2 prompt, embedded with `include_bytes!` like
   `GAMEBASE_BOOT_SNAPSHOT`.
 - `cargo xtask dev-snapshot` regenerates it: boot headless with warp for a

@@ -30,6 +30,17 @@ This skill provides step-by-step instructions and references for compiling, exec
   - `snapshots/boot12dos.rtvcsnap.zip` is a clean, fully booted TVC 1.2 VT-DOS
     fixture. Use it for tests that do not need to exercise boot, avoiding the
     normal startup wait.
+  - `snapshots/dev12hostfile.rtvcsnap.zip` is the IDE's dev boot snapshot
+    (`64k+tvc12+ex1:hostfile` at the BASIC 1.2 prompt). Regenerate it after
+    changing the host file card ROM or anything that changes the booted state:
+    ```bash
+    cargo xtask dev-snapshot
+    cargo test --lib dev_boot
+    ```
+    `dev_boot_snapshot_matches_the_host_file_card_rom` fails when the ROM copy
+    stored in the ZIP differs from `roms/RTVC-HOSTFILE.ROM`. The xtask runs the
+    hidden `rtvc --write-dev-snapshot <path>`, which needs the snapshot file to
+    exist to compile; restore it with git if it is deleted.
   To mount a disk, mount a tape, or inject a tape directly on startup:
   ```bash
   cargo run --bin rtvc -- -d path/to/disk.dsk
@@ -358,6 +369,7 @@ This skill provides step-by-step instructions and references for compiling, exec
   cargo test --lib host_file
   ```
   - The binary is embedded with `include_bytes!`. `rom_binary_matches_its_source` fails when the checked-in `.ROM` is stale.
+  - The dev boot snapshot holds a copy of this ROM: rerun `cargo xtask dev-snapshot` after reassembling it.
   - `cargo test --lib host_file_card` runs the boot, BASIC `SAVE`/`LOAD`, and CAS-loading tests that drive the ROM through the emulated OS.
   - `cargo test --lib files::` covers the root folder stores (`RootDir` and `MemoryRoot` must behave alike) and `DriveStore`; `host_file_card_drives_are_root_folders` saves and loads through `A:`/`B:` mounts.
   - `cargo test --lib dsk::` covers the shared disk image library (format, 8.3 names, write/read/delete, full disk, reading `progs/VTDOS-SYSTEM.DSK` without changing it); `cargo test --lib file_manager` covers file manager operations on a `MemoryRoot`, including copies into and out of DSK images.

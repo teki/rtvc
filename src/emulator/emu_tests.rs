@@ -920,3 +920,42 @@ fn host_file_card_drives_are_root_folders() {
     assert_eq!(emu.drive_root_path(0).as_deref(), Some("A"));
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn dev_boot_snapshot_matches_the_host_file_card_rom() {
+    let mut archive = zip::ZipArchive::new(Cursor::new(DEV_BOOT_SNAPSHOT)).unwrap();
+    let mut rom = Vec::new();
+    archive
+        .by_name(DEV_BOOT_ROM_MEMBER)
+        .unwrap()
+        .read_to_end(&mut rom)
+        .unwrap();
+    assert!(
+        rom == crate::host_file::HOST_FILE_ROM,
+        "the dev boot snapshot was booted with an older host file card ROM; \
+         run `cargo xtask dev-snapshot`"
+    );
+}
+
+#[test]
+fn dev_boot_snapshot_runs_basic_with_the_current_drives() {
+    let root = std::env::temp_dir().join(format!("rtvc-devboot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut emu = Box::new(Emu::new(MachineType::standard(
+        false,
+        RomVersion::V2_2,
+        false,
+    )));
+    emu.set_root_dir(root.clone());
+    emu.set_drive_mount(1, "work".to_string());
+    emu.load_dev_boot().unwrap();
+    assert_eq!(emu.machine_type.id(), DEV_BOOT_MACHINE);
+    assert!(!emu.running);
+
+    // Typed straight away: the snapshot is at the BASIC prompt.
+    emu.type_text("10 PRINT 42\rSAVE \"B:DEV\"\r");
+    emu.running = true;
+    run_frames(&mut emu, 200);
+    assert!(root.join("work/dev.cas").is_file());
+    let _ = std::fs::remove_dir_all(root);
+}

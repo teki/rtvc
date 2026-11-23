@@ -7,7 +7,8 @@ Plan: [editors.md](editors.md). Branch: `editors`.
 Done: root folder (native and web `files` IndexedDB store), two-drive host
 file card with Disk menu folders, the Gamebase cache under
 `<root>/gamebase/` (`3fea791`, `30540cb`), and the shared DSK library with the
-file manager (uncommitted). Step 1 spikes are partly done.
+file manager (`eeccac4`), and the dev boot snapshot (uncommitted). Step 1
+spikes are partly done.
 
 ## Done
 
@@ -49,12 +50,20 @@ file manager (uncommitted). Step 1 spikes are partly done.
   JS map gained F3, F5 to F8, taken only while the window is open. Verified in
   the browser pane: New DSK, entering the image, keyboard navigation, F5 copy
   of `B/new.bas` into `A/new.dsk`, persistence after reload.
+- Dev boot snapshot: `snapshots/dev12hostfile.rtvcsnap.zip`, machine
+  `64k+tvc12+ex1:hostfile` (slot 1 instead of the planned slot 0: the tested
+  slot, and slot 0 stays free for an HBF). `DEV_BOOT_SNAPSHOT` and
+  `Emu::load_dev_boot` in [emu.rs](../../src/emulator/emu.rs);
+  `make_dev_boot_snapshot` behind the hidden `rtvc --write-dev-snapshot`;
+  `cargo xtask dev-snapshot`. The ZIP stores the card ROM; tests check it
+  against the build and that BASIC saves to B: right after loading. Not used
+  by the UI yet: the IDE Run is its first user.
 - Docs: [info/rtvc.md](../../info/rtvc.md) (host file card drives, rtvc root
-  folder, file manager, DSK library), README, CHANGES, development skill.
+  folder, file manager, DSK library), dev boot snapshot, README, CHANGES, development skill.
 
 ## Validation run
 
-- `cargo test --lib`: 315 passed (DSK library and file manager tests included).
+- `cargo test --lib`: 317 passed (DSK library, file manager and dev boot snapshot tests included).
 - `cargo build`, `cargo check --bins --features cli-tools`, `cargo check --lib`
   for `wasm-full` and lightweight `wasm,web-vid-simple` on wasm32: clean.
 - `cargo clippy --lib`: 78 warnings, none in new or changed code (80 before).
@@ -73,6 +82,6 @@ file manager (uncommitted). Step 1 spikes are partly done.
 
 1. Spikes still open: `TextEdit` speed on a large file; eframe text input in a
    dock pane on web.
-2. Dev boot snapshot (`cargo xtask dev-snapshot`, 64K+ BASIC 1.2 with the
-   host file card, plus a ROM-match test).
-3. IDE panes: `WorkspaceTab::Ide(Drive)` with a `TextEdit` editor.
+2. IDE panes: `WorkspaceTab::Ide(Drive)` with a `TextEdit` editor, Run
+   (from the dev boot snapshot) and Build.
+3. BASIC extras: character table and Renumber.

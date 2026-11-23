@@ -4,6 +4,18 @@ use rtvc_core::{app_state, emu, ui};
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/rtvc-app-icon.png");
 
 fn main() -> eframe::Result<()> {
+    if let [_, flag, path] = std::env::args().collect::<Vec<_>>().as_slice()
+        && flag == "--write-dev-snapshot"
+    {
+        // Used by `cargo xtask dev-snapshot`; needs no settings or window.
+        match emu::make_dev_boot_snapshot().and_then(|zip| Ok(std::fs::write(path, zip)?)) {
+            Ok(()) => std::process::exit(0),
+            Err(error) => {
+                eprintln!("Error: {error}");
+                std::process::exit(1);
+            }
+        }
+    }
     let app_state_file = app_state::AppStateFile::load();
     let machine_type = app_state_file
         .state
