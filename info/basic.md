@@ -77,7 +77,9 @@ be inserted later.
 ### Variables
 
 - Names may contain letters, digits, `?`, `[`, `\`, `]`, `_`, `.`
-  and must start with a letter.
+  and must start with a letter. Hungarian accented letters may follow the
+  first letter (`VÍZÁLLÁS`) but cannot start a name; case is ignored for
+  them as for `A`-`Z`.
 - **Numeric**: no suffix.
 - **String**: name ends with `$`.
 - Undimensioned string variables hold up to 18 characters; longer strings
@@ -753,6 +755,21 @@ literals, and the remainder of a `REM`, `!`, or `DATA` statement are stored as
 characters. An unquoted colon ends a `DATA` statement and resumes tokenization;
 `REM` and `!` preserve the rest of the line literally. Functions that are not keywords, including `USR`, `SIN`, and
 `CHR$`, remain ASCII identifiers.
+
+The Hungarian letters have their own character codes, the ones the keyboard
+produces and the character generator shows:
+
+```text
+80H-88H  Á É Í Ó Ö Ő Ú Ü Ű
+90H-98H  á é í ó ö ő ú ü ű
+```
+
+Strings and `REM`/`!`/`DATA` tails store these codes as they are. Outside
+them the tokenizer folds both cases to `00H`-`08H` (`FOLD_CASE` in SYS,
+`FBBFH`), as it folds `a`-`z` to `A`-`Z`. Codes `95H`-`98H` (ő ú ü ű) are also
+the `)`, `(`, `&` and `+` tokens, so a listing must track
+strings and `REM`/`DATA` tails to tell them apart. `rtvc-basic` and the IDE
+accept these letters in UTF-8 source and reject other non-ASCII characters.
 
 `rtvc-basic` compiles numbered source into this payload and wraps it in a CAS
 container. Programs exceeding 42,256 bytes (including the final `00H`) are rejected.

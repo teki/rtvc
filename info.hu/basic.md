@@ -78,7 +78,9 @@ lehessen sorokat beszúrni.
 ### Változók
 
 - A név tartalmazhat betűket, számjegyeket, `?`, `[`, `\`, `]`, `_`, `.`
-  karaktereket, és betűvel kell kezdődnie.
+  karaktereket, és betűvel kell kezdődnie. Ékezetes betű az első betű után
+  állhat (`VÍZÁLLÁS`), de nem kezdheti a nevet; a kis- és nagybetűt ezeknél
+  sem különbözteti meg.
 - **Numerikus**: nincs típusazonosító.
 - **String**: a név `$`-ra végződik.
 - A nem dimenzionált string változók maximum 18 karaktert tárolnak; a
@@ -754,6 +756,21 @@ betűk nagybetűsen tárolódnak. A szóközök, a string literálok és a `REM`
 kettőspont lezárja a `DATA` utasítást, és újraindítja a tokenizálást;
 a `REM` és a `!` a sor teljes hátralévő részét változatlanul hagyja. A kulcsszótáblában nem szereplő
 függvények, például `USR`, `SIN` és `CHR$`, ASCII azonosítók maradnak.
+
+Az ékezetes betűknek saját karakterkódjuk van; ezeket adja a billentyűzet, és
+ezeket rajzolja a karaktergenerátor:
+
+```text
+80H-88H  Á É Í Ó Ö Ő Ú Ü Ű
+90H-98H  á é í ó ö ő ú ü ű
+```
+
+A stringek és a `REM`/`!`/`DATA` farokrész ezeket a kódokat változatlanul
+tárolja. Ezeken kívül a tokenizáló mindkét alakot `00H`-`08H`-ra hajtja
+(`FOLD_CASE`, SYS `FBBFH`), ahogy az `a`-`z` betűket `A`-`Z`-re. A `95H`-`98H`
+kódok (ő ú ü ű) egyben a `)`, `(`, `&` és `+` tokenek is, ezért listázáskor a stringeket és a
+`REM`/`DATA` farokrészt külön kell követni. Az `rtvc-basic` és az IDE UTF-8
+forrásban elfogadja ezeket a betűket, más nem ASCII karaktert viszont nem.
 
 Az `rtvc-basic` számozott forrást fordít erre a payloadra, és CAS tárolóba
 csomagolja. A 42 256 bájtnál nagyobb programokat (a lezáró `00H` bájttal együtt)

@@ -118,10 +118,26 @@ impl Place {
     }
 }
 
+/// Renumber's start and step, shared by both panes.
+struct RenumberSettings {
+    start: u16,
+    step: u16,
+}
+
+impl Default for RenumberSettings {
+    fn default() -> Self {
+        Self {
+            start: 10,
+            step: 10,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Ide {
     panes: [Pane; 2],
     buffers: BTreeMap<String, Buffer>,
+    renumber: RenumberSettings,
     files_changed: bool,
 }
 
@@ -228,6 +244,29 @@ impl Ide {
             {
                 command = Some(Command::Build);
             }
+            let basic = has_text
+                && self.panes[drive.index()]
+                    .file
+                    .as_deref()
+                    .is_some_and(|path| SourceKind::of(path) == SourceKind::Basic);
+            ui.add_enabled_ui(basic, |ui| {
+                ui.menu_button("...", |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Start");
+                        ui.add(egui::DragValue::new(&mut self.renumber.start).range(1..=9999));
+                        ui.label("Step");
+                        ui.add(egui::DragValue::new(&mut self.renumber.step).range(1..=1000));
+                    });
+                    if ui
+                        .button("Renumber")
+                        .on_hover_text("Renumber the lines and fix GOTO, GOSUB, THEN, ELSE and RESTORE targets")
+                        .clicked()
+                    {
+                        self.renumber_current(drive, &place);
+                        ui.close();
+                    }
+                });
+            });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let pane = &self.panes[drive.index()];
                 let folder = if place.key.is_empty() {
@@ -405,6 +444,41 @@ impl Ide {
                 ui.memory_mut(|m| m.request_focus(drive.editor_id()));
             }
             Err(err) => pane.status = err,
+        }
+    }
+
+    /// Renumbers the pane's BASIC buffer in place; the file stays unsaved.
+    fn renumber_current(&mut self, drive: Drive, place: &Place) {
+        let pane = &mut self.panes[drive.index()];
+        let Some(path) = pane.file.clone() else {
+            return;
+        };
+        let Some(buffer) = self.buffers.get_mut(&place.buffer_key(&path)) else {
+            return;
+        };
+        let settings = &self.renumber;
+        match crate::basic::renumber(&buffer.text, settings.start, settings.step) {
+            Ok(out) => {
+                let lines = out.source.lines().count();
+                buffer.text = out.source;
+                pane.error = None;
+                pane.status = match out.missing.first() {
+                    None => format!("Renumbered {lines} lines"),
+                    Some((line, target)) => format!(
+                        "Renumbered {lines} lines; {} jump(s) to missing lines left as they were (first: {target} on line {line})",
+                        out.missing.len()
+                    ),
+                };
+            }
+            Err(err) => {
+                pane.status.clear();
+                pane.goto_line = err.line;
+                pane.error = Some(BuildError {
+                    file: path,
+                    line: err.line,
+                    message: err.message,
+                });
+            }
         }
     }
 

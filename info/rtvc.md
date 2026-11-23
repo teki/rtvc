@@ -714,6 +714,13 @@ View > Code Editor, or ``Ctrl+` `` is on.
   Run) injects into the current TVC instead; there is no check yet that it
   is at the BASIC prompt. Errors (`file:line: message`) appear under the tool
   row; clicking one moves the cursor to the line, which the gutter marks.
+- BASIC files have a `...` menu with **Renumber** (`basic::renumber`): a
+  start and step (10 and 10 by default), new numbers in line order, and the
+  targets after `GOTO`, `GOSUB` (with `ON ...` lists), `THEN`, `ELSE` and
+  `RESTORE` updated outside strings, `REM` and `DATA`. Blank lines are
+  dropped; jumps to missing lines are left as they were and counted in the
+  status. The buffer changes but is not saved. Hungarian letters in source
+  are tokenized to their TVC codes (see [basic.md](basic.md#tokenized-program-format)).
 - ``Ctrl+` `` flips the keyboard between the Screen and IDE A:'s editor. It is
   taken before the TVC sees the key; on the web egui gets the key even while
   the canvas has focus, so the canvas key queue only keeps it from the TVC.

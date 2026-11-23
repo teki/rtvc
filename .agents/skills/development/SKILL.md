@@ -373,6 +373,7 @@ This skill provides step-by-step instructions and references for compiling, exec
   - `cargo test --lib host_file_card` runs the boot, BASIC `SAVE`/`LOAD`, and CAS-loading tests that drive the ROM through the emulated OS.
   - `cargo test --lib files::` covers the root folder stores (`RootDir` and `MemoryRoot` must behave alike) and `DriveStore`; `host_file_card_drives_are_root_folders` saves and loads through `A:`/`B:` mounts.
   - `cargo test --lib studio` covers IDE builds (BASIC and ASM to CAS, includes through the root store, error locations); `cargo test --lib ide::` covers highlighting and cursor helpers; `run_program_starts_basic_and_asm_builds_from_the_dev_boot` runs both from the dev boot snapshot.
+  - `cargo test --lib basic` covers the tokenizer, the Hungarian character codes and `renumber`; `hungarian_letters_reach_basic_12_with_their_tvc_codes` runs accented names and strings on BASIC 1.2.
   - `cargo test --lib dsk::` covers the shared disk image library (format, 8.3 names, write/read/delete, full disk, reading `progs/VTDOS-SYSTEM.DSK` without changing it); `cargo test --lib file_manager` covers file manager operations on a `MemoryRoot`, including copies into and out of DSK images.
 
 ### Cross-Target Validation

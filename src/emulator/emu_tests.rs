@@ -996,3 +996,26 @@ fn run_program_starts_basic_and_asm_builds_from_the_dev_boot() {
         "Run resets to the dev boot"
     );
 }
+
+#[test]
+fn hungarian_letters_reach_basic_12_with_their_tvc_codes() {
+    // Accented letters fold to 00H-08H outside strings, as the ROM tokenizer
+    // does, so names ignore their case; strings keep the 80H-88H and
+    // 90H-98H codes. A name cannot start with one.
+    let files = crate::files::MemoryRoot::new();
+    let mut emu = Box::new(Emu::new(MachineType::standard(
+        false,
+        RomVersion::V2_2,
+        false,
+    )));
+    emu.set_root_dir(std::env::temp_dir().join(format!("rtvc-hu-{}", std::process::id())));
+    let source = "10 VÍZű=77:VÍZÉ=5:POKE 12288,víZŰ\n\
+                  20 A$=\"ő\":B$=\"Ű\":POKE 12289,ORD(A$):POKE 12290,ORD(B$)\n";
+    let basic = crate::studio::build(&files, "A/hu.bas", source).unwrap();
+    emu.run_program("hu.cas", &basic.cas, true).unwrap();
+    run_frames(&mut emu, 150);
+    assert_eq!(
+        emu.read_raw_bank("u0", 0x3000, 3).unwrap(),
+        [77, 0x95, 0x88]
+    );
+}

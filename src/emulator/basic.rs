@@ -334,6 +334,149 @@ pub fn detokenize_program(bytes: &[u8]) -> Result<String, BasicError> {
     Ok(out)
 }
 
+/// The result of [`renumber`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Renumbered {
+    /// The program with new line numbers, in line-number order. Blank lines
+    /// are dropped.
+    pub source: String,
+    /// `(line, target)` for each jump to a line that does not exist, with
+    /// `line` 1-based in `source`; those targets are left as they were.
+    pub missing: Vec<(usize, u16)>,
+}
+
+/// Renumbers `source` from `start` in steps of `step`, updating line
+/// numbers after `GOTO`, `GOSUB` (and their `ON ...` lists), `THEN`, `ELSE`
+/// and `RESTORE`. Spacing, case and everything else is kept.
+pub fn renumber(source: &str, start: u16, step: u16) -> Result<Renumbered, BasicError> {
+    if start == 0 || step == 0 {
+        return Err(BasicError::new(None, "start and step must be at least 1"));
+    }
+    let mut lines = parse_source(source)?;
+    lines.sort_by_key(|line| line.number);
+    let mut map = std::collections::HashMap::new();
+    for (index, line) in lines.iter().enumerate() {
+        let new = u32::from(start) + index as u32 * u32::from(step);
+        if new > u32::from(LINE_NUMBER_MAX) {
+            return Err(BasicError::new(
+                Some(line.source_line),
+                format!("new line numbers would pass {LINE_NUMBER_MAX}"),
+            ));
+        }
+        if map.insert(line.number, new as u16).is_some() {
+            return Err(BasicError::new(
+                Some(line.source_line),
+                format!("duplicate line number {}", line.number),
+            ));
+        }
+    }
+
+    let mut out = String::new();
+    let mut missing = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        out.push_str(&map[&line.number].to_string());
+        if !line.body.is_empty() {
+            out.push(' ');
+        }
+        let mut lookup = |target: u16| match map.get(&target) {
+            Some(&new) => new,
+            None => {
+                missing.push((index + 1, target));
+                target
+            }
+        };
+        out.push_str(&renumber_body(&line.body, &mut lookup));
+        out.push('\n');
+    }
+    Ok(Renumbered {
+        source: out,
+        missing,
+    })
+}
+
+/// `body` with the line numbers after jump keywords replaced through
+/// `lookup`, following the tokenizer's string, `REM` and `DATA` rules.
+fn renumber_body(body: &str, lookup: &mut dyn FnMut(u16) -> u16) -> String {
+    const GOTO: u8 = 0xEF;
+    const GOSUB: u8 = 0xF0;
+    const THEN: u8 = 0xB5;
+    const ELSE: u8 = 0xF4;
+    const RESTORE: u8 = 0xDA;
+    let src = body.as_bytes();
+    let mut out = String::with_capacity(body.len());
+    let mut index = 0;
+    let mut copy = CopyMode::Normal;
+    let flush = |out: &mut String, from: usize, to: usize| out.push_str(&body[from..to]);
+    let mut copied = 0;
+    while index < src.len() {
+        match copy {
+            CopyMode::Normal => {
+                if src[index] == b'"' {
+                    copy = CopyMode::String;
+                    index += 1;
+                    continue;
+                }
+                let Some((token, len)) = match_keyword(&src[index..]) else {
+                    index += 1;
+                    continue;
+                };
+                index += len;
+                match token {
+                    TOKEN_REM | TOKEN_BASE => copy = CopyMode::Literal,
+                    TOKEN_DATA => copy = CopyMode::Data { quoted: false },
+                    GOTO | GOSUB | THEN | ELSE | RESTORE => {
+                        let list = matches!(token, GOTO | GOSUB);
+                        loop {
+                            let mut at = index;
+                            while src.get(at) == Some(&b' ') {
+                                at += 1;
+                            }
+                            let digits =
+                                src[at..].iter().take_while(|b| b.is_ascii_digit()).count();
+                            if digits == 0 {
+                                break;
+                            }
+                            let end = at + digits;
+                            if let Ok(target) = body[at..end].parse::<u16>() {
+                                flush(&mut out, copied, at);
+                                out.push_str(&lookup(target).to_string());
+                                copied = end;
+                            }
+                            index = end;
+                            let mut next = end;
+                            while src.get(next) == Some(&b' ') {
+                                next += 1;
+                            }
+                            if !list || src.get(next) != Some(&b',') {
+                                break;
+                            }
+                            index = next + 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            CopyMode::String => {
+                if src[index] == b'"' {
+                    copy = CopyMode::Normal;
+                }
+                index += 1;
+            }
+            CopyMode::Data { quoted } => {
+                if src[index] == b':' && !quoted {
+                    copy = CopyMode::Normal;
+                } else if src[index] == b'"' {
+                    copy = CopyMode::Data { quoted: !quoted };
+                }
+                index += 1;
+            }
+            CopyMode::Literal => index = src.len(),
+        }
+    }
+    flush(&mut out, copied, src.len());
+    out
+}
+
 pub fn keyword_for_token(token: u8) -> Option<&'static str> {
     let index = TOKEN_BASE.checked_sub(token)? as usize;
     KEYWORDS.get(index).copied()
@@ -379,10 +522,10 @@ fn parse_line_number(line: &str) -> Result<(u16, &str), String> {
 }
 
 fn tokenize_body(body: &str) -> Result<Vec<u8>, String> {
-    if !body.is_ascii() {
-        return Err("non-ASCII characters are not supported".to_string());
-    }
-    let src = body.as_bytes();
+    let src = body
+        .chars()
+        .map(|ch| tvc_char_code(ch).ok_or_else(|| format!("'{ch}' has no TVC character code")))
+        .collect::<Result<Vec<u8>, String>>()?;
     let mut out = Vec::new();
     let mut index = 0;
     let mut copy = CopyMode::Normal;
@@ -406,11 +549,7 @@ fn tokenize_body(body: &str) -> Result<Vec<u8>, String> {
                     }
                     continue;
                 }
-                let mut ch = src[index];
-                if ch.is_ascii_lowercase() {
-                    ch = ch.to_ascii_uppercase();
-                }
-                out.push(ch);
+                out.push(fold_case(src[index]));
                 index += 1;
             }
             CopyMode::String => {
@@ -443,6 +582,48 @@ fn tokenize_body(body: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// The Hungarian letters of the TVC character set, in code order: upper
+/// case at `80H`-`88H`, lower case at `90H`-`98H`. The keyboard tables and
+/// the character matrices the extension ROM copies to `0740H` agree.
+const HUNGARIAN_UPPER: [char; 9] = ['Á', 'É', 'Í', 'Ó', 'Ö', 'Ő', 'Ú', 'Ü', 'Ű'];
+const HUNGARIAN_LOWER: [char; 9] = ['á', 'é', 'í', 'ó', 'ö', 'ő', 'ú', 'ü', 'ű'];
+
+/// The TVC code of a source character: ASCII and the Hungarian letters.
+/// `None` for anything the TVC cannot show.
+pub fn tvc_char_code(ch: char) -> Option<u8> {
+    if ch.is_ascii() {
+        return Some(ch as u8);
+    }
+    if let Some(index) = HUNGARIAN_UPPER.iter().position(|&c| c == ch) {
+        return Some(0x80 + index as u8);
+    }
+    HUNGARIAN_LOWER
+        .iter()
+        .position(|&c| c == ch)
+        .map(|index| 0x90 + index as u8)
+}
+
+/// The source character for a TVC code, the inverse of [`tvc_char_code`].
+pub fn tvc_char(code: u8) -> Option<char> {
+    match code {
+        0x20..=0x7E => Some(code as char),
+        0x80..=0x88 => Some(HUNGARIAN_UPPER[(code - 0x80) as usize]),
+        0x90..=0x98 => Some(HUNGARIAN_LOWER[(code - 0x90) as usize]),
+        _ => None,
+    }
+}
+
+/// The ROM tokenizer's case folding outside strings (`FOLD_CASE`): `a`-`z`
+/// become `A`-`Z`, and both cases of the accented letters become
+/// `00H`-`08H`.
+fn fold_case(code: u8) -> u8 {
+    match code {
+        b'a'..=b'z' => code - 0x20,
+        0x80..=0x88 | 0x90..=0x98 => code & 0x0F,
+        _ => code,
+    }
+}
+
 fn match_keyword(input: &[u8]) -> Option<(u8, usize)> {
     KEYWORDS.iter().enumerate().find_map(|(index, keyword)| {
         let needle = keyword.as_bytes();
@@ -463,11 +644,48 @@ fn canonical_token(token: u8) -> u8 {
 
 fn detokenize_body(bytes: &[u8]) -> Result<String, BasicError> {
     let mut out = String::new();
+    let mut copy = CopyMode::Normal;
     for &byte in bytes {
-        if let Some(keyword) = keyword_for_token(byte) {
+        // Inside strings, REM and DATA the bytes are characters, even
+        // those that are token values elsewhere (ő ú ü ű are 95H-98H, the
+        // `)`, `(`, `&` and `+` tokens).
+        let literal = match copy {
+            CopyMode::Normal => {
+                if byte == b'"' {
+                    copy = CopyMode::String;
+                } else if byte == TOKEN_REM || byte == TOKEN_BASE {
+                    copy = CopyMode::Literal;
+                } else if byte == TOKEN_DATA {
+                    copy = CopyMode::Data { quoted: false };
+                }
+                false
+            }
+            CopyMode::String => {
+                if byte == b'"' {
+                    copy = CopyMode::Normal;
+                }
+                true
+            }
+            CopyMode::Data { quoted } => {
+                if byte == 0xFD && !quoted {
+                    copy = CopyMode::Normal;
+                    false
+                } else {
+                    if byte == b'"' {
+                        copy = CopyMode::Data { quoted: !quoted };
+                    }
+                    true
+                }
+            }
+            CopyMode::Literal => true,
+        };
+        if let Some(keyword) = keyword_for_token(byte).filter(|_| !literal) {
             out.push_str(keyword);
-        } else if (0x20..=0x7E).contains(&byte) {
-            out.push(byte as char);
+        } else if let Some(ch) = tvc_char(byte) {
+            out.push(ch);
+        } else if byte <= 0x08 && !literal {
+            // Accented letters outside strings, folded by the tokenizer.
+            out.push(HUNGARIAN_UPPER[byte as usize]);
         } else {
             return Err(BasicError::new(
                 None,

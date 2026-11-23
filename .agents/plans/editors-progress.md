@@ -7,8 +7,9 @@ Plan: [editors.md](editors.md). Branch: `editors`.
 Done: root folder (native and web `files` IndexedDB store), two-drive host
 file card with Disk menu folders, the Gamebase cache under
 `<root>/gamebase/` (`3fea791`, `30540cb`), the shared DSK library with the
-file manager (`eeccac4`), the dev boot snapshot (`6ba544e`), and the IDE
-panes with Run and Build (uncommitted). Next: BASIC extras.
+file manager (`eeccac4`), the dev boot snapshot (`6ba544e`), the IDE
+panes with Run and Build (`e274af8`), and the BASIC extras (uncommitted).
+Next: editor extras.
 
 ## Done
 
@@ -74,6 +75,16 @@ panes with Run and Build (uncommitted). Next: BASIC extras.
   `demo.cas`, CAS info view, Ctrl+S, flip both ways, keys reach the TVC
   after Run, reopen after reload, Developer IDE Layout with Run capturing the
   Screen.
+- BASIC extras ([basic.rs](../../src/emulator/basic.rs)): Hungarian letters
+  map to the TVC codes `80H`-`88H` and `90H`-`98H` (checked against the
+  keyboard tables and the character matrices in the extension ROM);
+  outside strings they fold to `00H`-`08H` as the ROM's `FOLD_CASE` does.
+  The detokenizer tracks strings and `REM`/`DATA` because `95H`-`98H` are
+  also tokens. A BASIC 1.2 test runs accented names and strings: names may
+  not start with an accented letter. `renumber(source, start, step)`
+  updates `GOTO`/`GOSUB` lists, `THEN`, `ELSE`, `RESTORE`; the IDE's `...`
+  menu has Renumber with start and step. Verified in the browser pane:
+  Renumber of a program with `GOTO` and a Hungarian `REM`, then Run.
 - **Spikes, settled**: eframe text input works in a dock pane on web; the
   canvas key handler does not see keys while egui's text input has focus.
 - Docs: [info/rtvc.md](../../info/rtvc.md) (host file card drives, rtvc root
@@ -82,11 +93,12 @@ panes with Run and Build (uncommitted). Next: BASIC extras.
 
 ## Validation run
 
-- `cargo test --lib`: 327 passed (DSK library, file manager, dev boot, studio
-  and IDE tests included); `cargo test --bin rtvc-asm` 15 passed.
+- `cargo test --lib`: 330 passed (DSK library, file manager, dev boot, studio,
+  IDE, Hungarian and renumber tests included); `cargo test --bin rtvc-asm` 15 passed.
 - `cargo build`, `cargo check --bins --features cli-tools`, `cargo check --lib`
   for `wasm-full` and lightweight `wasm,web-vid-simple` on wasm32: clean.
-- `cargo clippy --lib`: 78 warnings, none in new or changed code (80 before).
+- `cargo clippy --lib`: the same 78 warnings as before the IDE step; none
+  in new or changed code.
 - Full web bundle built and booted in the browser pane.
 - Not run: the native app by hand (Disk menu drive entries, file manager
   with rfd dialogs and native keys, IDE panes with native keys and `Cmd`
@@ -100,8 +112,9 @@ panes with Run and Build (uncommitted). Next: BASIC extras.
   after reload.
 - IDE: no warning before quitting with unsaved buffers; Run without reset
   does not check that the machine is at the BASIC prompt; only the
-  assembler's first error is shown; find, go to line, comment toggle, tab
-  indent and Renumber are not done.
+  assembler's first error is shown; find, go to line, comment toggle and tab
+  indent are not done. Renumber replaces the buffer text from outside
+  `TextEdit`; whether `Ctrl+Z` undoes it is not checked.
 - Web: text inserted through composition (the browser automation's `type`,
   possibly IME input) can repeat in the next focused egui text field; plain
   key presses do not.
@@ -110,6 +123,5 @@ panes with Run and Build (uncommitted). Next: BASIC extras.
 
 ## Next
 
-1. BASIC extras: TVC character table for Hungarian letters, Renumber.
-2. Editor extras: find, go to line, comment toggle, unsaved-changes prompt.
-3. Measure `TextEdit` speed on a large file; cache the highlighted layout.
+1. Editor extras: find, go to line, comment toggle, unsaved-changes prompt.
+2. Measure `TextEdit` speed on a large file; cache the highlighted layout.

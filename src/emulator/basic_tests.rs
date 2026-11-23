@@ -189,3 +189,71 @@ fn parse_rom_keywords(table: &[u8]) -> Vec<String> {
     }
     keywords
 }
+
+#[test]
+fn hungarian_letters_use_the_tvc_codes() {
+    assert_eq!(tvc_char_code('Á'), Some(0x80));
+    assert_eq!(tvc_char_code('Ű'), Some(0x88));
+    assert_eq!(tvc_char_code('á'), Some(0x90));
+    assert_eq!(tvc_char_code('ű'), Some(0x98));
+    assert_eq!(tvc_char_code('ä'), None);
+    for code in (0x80..=0x88).chain(0x90..=0x98) {
+        assert_eq!(tvc_char_code(tvc_char(code).unwrap()), Some(code));
+    }
+
+    let payload = tokenize_program("10 ő=1:PRINT \"Ő ű\":REM éj\n").unwrap();
+    assert_eq!(
+        &payload[3..payload.len() - 1],
+        &[
+            0x05, 0x9A, 0x31, 0xFD, 0xDD, 0x20, 0x22, 0x85, 0x20, 0x98, 0x22, 0xFD, 0xFC, 0x20,
+            0x91, 0x6A, 0xFF
+        ]
+    );
+    assert_eq!(
+        detokenize_program(&payload).unwrap(),
+        "10 Ő=1:PRINT \"Ő ű\":REM éj\n"
+    );
+
+    let err = tokenize_program("10 PRINT \"€\"\n").unwrap_err();
+    assert_eq!(err.line, Some(1));
+    assert_eq!(err.message, "'€' has no TVC character code");
+}
+
+#[test]
+fn renumber_updates_jump_targets() {
+    let source = "\
+5 REM GOTO 30 stays
+30 IF A THEN 5 ELSE 40
+20 ON X GOTO 5, 30 ,40:GOSUB 40
+40 PRINT \"GOTO 30\":RESTORE 30:DATA 5,30:goto 99
+
+";
+    let out = renumber(source, 100, 10).unwrap();
+    assert_eq!(
+        out.source,
+        "\
+100 REM GOTO 30 stays
+110 ON X GOTO 100, 120 ,130:GOSUB 130
+120 IF A THEN 100 ELSE 130
+130 PRINT \"GOTO 30\":RESTORE 120:DATA 5,30:goto 99
+"
+    );
+    assert_eq!(out.missing, [(4, 99)]);
+    let renumbered = tokenize_program(&out.source).unwrap();
+    assert_eq!(
+        detokenize_program(&renumbered).unwrap(),
+        renumber(
+            &detokenize_program(&tokenize_program(source).unwrap()).unwrap(),
+            100,
+            10
+        )
+        .unwrap()
+        .source
+        .replace("goto", "GOTO")
+    );
+
+    assert!(renumber("10 END\n", 9990, 10).is_ok());
+    let err = renumber("10 END\n20 END\n", 9990, 10).unwrap_err();
+    assert_eq!(err.line, Some(2));
+    assert!(renumber("10 END\n", 10, 0).is_err());
+}

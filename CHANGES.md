@@ -38,7 +38,12 @@ Release notes start here. Older release history is intentionally not backfilled.
   ``Ctrl+` `` in Simple mode, IDE A:/IDE B: panes and View > IDE Layout in
   the Developer workspace. Syntax colours and line numbers for BASIC and Z80
   assembly; Run starts the program on a clean BASIC 1.2 machine, Build writes
-  the `.cas` (and `.toml` symbols for assembly) beside the source.
+  the `.cas` (and `.toml` symbols for assembly) beside the source. BASIC
+  files can be renumbered (`...` > Renumber), with `GOTO`, `GOSUB`, `THEN`,
+  `ELSE` and `RESTORE` targets updated.
+- BASIC source may contain the Hungarian letters (á, é, í, ó, ö, ő, ú, ü,
+  ű and capitals); `rtvc-basic`, `rtvc-tocas` and the editor store them with
+  the TVC's own character codes, and listings show them again.
 - File > File Manager...: a two-panel file manager for the root folder.
   It opens DSK images as folders, copies and moves files between folders
   and images, renames, deletes, makes folders and new DSK images, and
