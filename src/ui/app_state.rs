@@ -28,6 +28,8 @@ pub struct AppState {
     pub root_dir: Option<String>,
     /// Host file card drive folders: root-relative, or absolute on native.
     pub drive_mounts: [Option<String>; 2],
+    /// The file open in IDE A: and IDE B:, as a path in its drive's store.
+    pub ide_files: [Option<String>; 2],
 }
 
 pub struct AppStateFile {
@@ -284,6 +286,8 @@ fn parse_state(text: &str) -> AppState {
                 "root_dir" => state.root_dir = parse_string(value),
                 "drive_a" => state.drive_mounts[0] = parse_string(value),
                 "drive_b" => state.drive_mounts[1] = parse_string(value),
+                "ide_a_file" => state.ide_files[0] = parse_string(value),
+                "ide_b_file" => state.ide_files[1] = parse_string(value),
                 _ => {}
             },
             Section::Tape => match key {
@@ -318,6 +322,11 @@ fn host_file_lines(state: &AppState) -> String {
     for (key, mount) in ["drive_a", "drive_b"].iter().zip(&state.drive_mounts) {
         if let Some(mount) = mount {
             text.push_str(&format!("{key} = \"{}\"\n", escape_string(mount)));
+        }
+    }
+    for (key, file) in ["ide_a_file", "ide_b_file"].iter().zip(&state.ide_files) {
+        if let Some(file) = file {
+            text.push_str(&format!("{key} = \"{}\"\n", escape_string(file)));
         }
     }
     text

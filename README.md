@@ -213,6 +213,14 @@ The browser version stores the files in the browser and offers **Upload
 file...** and **Download** in the Expansion submenu. A changed default-device
 setting applies after reset.
 
+**Code** in the status bar (or ``Ctrl+` ``) swaps the screen for a code
+editor on drive A:. Pick or create a `.bas` or `.asm` file, then press
+**Run** (`Ctrl+R`, or `Ctrl+Enter` in the browser): it starts a clean
+BASIC 1.2 machine with the host file card, loads the program and types
+`RUN`. **Build** (`Ctrl+B`) writes `NAME.cas` next to the source, so
+`LOAD "NAME"` loads it at the TVC prompt. In the Developer workspace,
+**View > IDE Layout** shows the editors for A: and B: beside the screen.
+
 **File > File Manager...** shows the root folder in two panels. It opens
 `.dsk` images as folders, so you can copy files between drive folders and
 disk images (F5 copy, F6 move, F8 delete, Tab to switch panels).

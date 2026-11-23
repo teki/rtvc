@@ -3597,6 +3597,136 @@ fn form_error(mnemonic: &str, op: &[&str]) -> AsmError {
     AsmError::new(format!("unsupported instruction '{}{}'", mnemonic, suffix))
 }
 
+/// Render a program as `rtvc-asm-v1` TOML: symbols, source lines, `BREAK`
+/// marks, and segment bytes. `rtvc-asm --format toml` and the IDE's Build
+/// write it; [`parse_rtvc_asm_v1`] and `IMPORT` read it.
+pub fn render_rtvc_asm_v1(
+    source_name: &str,
+    requested_origin: u16,
+    assembled: &AssembledProgram,
+) -> String {
+    let mut out = Vec::new();
+    out.push(format!("format = {}", toml_string("rtvc-asm-v1")));
+    out.push(format!("source = {}", toml_string(source_name)));
+    out.push(format!(
+        "requested_origin = {}",
+        toml_hex16(requested_origin)
+    ));
+    out.push(format!("origin = {}", toml_hex16(assembled.origin)));
+    out.push(format!("next_addr = {}", toml_hex16(assembled.next_addr)));
+    if assembled.files.len() > 1 {
+        let files: Vec<_> = assembled
+            .files
+            .iter()
+            .map(|file| toml_string(file))
+            .collect();
+        out.push(format!("files = [{}]", files.join(", ")));
+    }
+
+    if !assembled.symbols.is_empty() {
+        out.push(String::new());
+        out.push("[symbols]".to_string());
+        for (name, value) in &assembled.symbols {
+            out.push(format!("{} = {}", toml_key(name), toml_hex16(*value)));
+        }
+    }
+
+    for mapping in &assembled.mappings {
+        out.push(String::new());
+        out.push("[[mappings]]".to_string());
+        out.push(format!("name = {}", toml_string(&mapping.name)));
+        out.push(format!("source_base = {}", toml_hex16(mapping.source_base)));
+        out.push(format!("mapped_base = {}", toml_hex16(mapping.mapped_base)));
+    }
+
+    for line in &assembled.lines {
+        out.push(String::new());
+        out.push("[[lines]]".to_string());
+        if line.file != 0 {
+            out.push(format!("file = {}", line.file));
+        }
+        out.push(format!("line = {}", line.line));
+        out.push(format!("addr = {}", toml_hex16(line.addr)));
+        if line.run_addr != line.addr {
+            out.push(format!("run_addr = {}", toml_hex16(line.run_addr)));
+        }
+        out.push(format!("len = {}", line.len));
+        out.push(format!("source = {}", toml_string(&line.source)));
+    }
+
+    for breakpoint in &assembled.breakpoints {
+        out.push(String::new());
+        out.push("[[breakpoints]]".to_string());
+        out.push(format!("addr = {}", toml_hex16(breakpoint.addr)));
+        if breakpoint.file != 0 {
+            out.push(format!("file = {}", breakpoint.file));
+        }
+        out.push(format!("line = {}", breakpoint.line));
+    }
+
+    for segment in &assembled.segments {
+        out.push(String::new());
+        out.push("[[segments]]".to_string());
+        out.push(format!("addr = {}", toml_hex16(segment.addr)));
+        out.push(format!("len = {}", segment.bytes.len()));
+        emit_bytes_toml(&mut out, "bytes", &segment.bytes);
+    }
+
+    out.join("\n") + "\n"
+}
+
+fn emit_bytes_toml(out: &mut Vec<String>, key: &str, bytes: &[u8]) {
+    out.push(format!("{key} = ["));
+    for row in bytes.chunks(16) {
+        let items = row
+            .iter()
+            .map(|byte| toml_hex8(*byte))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let ascii = row
+            .iter()
+            .map(|byte| {
+                if (0x20..=0x7E).contains(byte) {
+                    *byte as char
+                } else {
+                    '.'
+                }
+            })
+            .collect::<String>();
+        out.push(format!(
+            "  {items},{} # |{ascii}|",
+            " ".repeat(95usize.saturating_sub(items.len() + 1))
+        ));
+    }
+    out.push("]".to_string());
+}
+
+/// A TOML key: bare when it may be, quoted otherwise. A bare `.` would split
+/// the key into tables, so `F1.X` (a local label or struct field) is quoted.
+pub fn toml_key(name: &str) -> String {
+    let bare = !name.is_empty()
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
+    if bare {
+        name.to_string()
+    } else {
+        toml_string(name)
+    }
+}
+
+fn toml_string(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+fn toml_hex8(value: u8) -> String {
+    format!("0x{value:02X}")
+}
+
+fn toml_hex16(value: u16) -> String {
+    format!("0x{value:04X}")
+}
+
 /// Parse `rtvc-asm-v1` TOML produced by `rtvc-asm` or `rtvc-c80 --emit-segments`.
 #[cfg(feature = "asm-toml")]
 pub fn parse_rtvc_asm_v1(text: &str) -> Result<AssembledProgram, String> {

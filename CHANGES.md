@@ -34,6 +34,11 @@ Release notes start here. Older release history is intentionally not backfilled.
   root folder (`~/Documents/rtvc` by default; `A` and `B` unless another
   folder is mounted from the top of the Disk menu). An existing `files/`
   folder or `host_file_dir` setting stays mounted on A:.
+- Code editor for drive A: and B: files: **Code** in the status bar or
+  ``Ctrl+` `` in Simple mode, IDE A:/IDE B: panes and View > IDE Layout in
+  the Developer workspace. Syntax colours and line numbers for BASIC and Z80
+  assembly; Run starts the program on a clean BASIC 1.2 machine, Build writes
+  the `.cas` (and `.toml` symbols for assembly) beside the source.
 - File > File Manager...: a two-panel file manager for the root folder.
   It opens DSK images as folders, copies and moves files between folders
   and images, renames, deletes, makes folders and new DSK images, and

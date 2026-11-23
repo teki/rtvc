@@ -6,9 +6,9 @@ Plan: [editors.md](editors.md). Branch: `editors`.
 
 Done: root folder (native and web `files` IndexedDB store), two-drive host
 file card with Disk menu folders, the Gamebase cache under
-`<root>/gamebase/` (`3fea791`, `30540cb`), and the shared DSK library with the
-file manager (`eeccac4`), and the dev boot snapshot (uncommitted). Step 1
-spikes are partly done.
+`<root>/gamebase/` (`3fea791`, `30540cb`), the shared DSK library with the
+file manager (`eeccac4`), the dev boot snapshot (`6ba544e`), and the IDE
+panes with Run and Build (uncommitted). Next: BASIC extras.
 
 ## Done
 
@@ -56,20 +56,41 @@ spikes are partly done.
   `Emu::load_dev_boot` in [emu.rs](../../src/emulator/emu.rs);
   `make_dev_boot_snapshot` behind the hidden `rtvc --write-dev-snapshot`;
   `cargo xtask dev-snapshot`. The ZIP stores the card ROM; tests check it
-  against the build and that BASIC saves to B: right after loading. Not used
-  by the UI yet: the IDE Run is its first user.
+  against the build and that BASIC saves to B: right after loading. Fixed
+  in the IDE step: it is now booted with fast boot; without it the firmware
+  boot screen swallowed the first keys typed after loading.
+- [studio.rs](../../src/studio/studio.rs): `SourceKind`, `build` (BASIC and
+  ASM to CAS, ASM symbols as `rtvc-asm-v1`), includes through the root store
+  with `..` inside the root, `BuildError` with file and line.
+  `render_rtvc_asm_v1` moved from `rtvc-asm` into
+  [asm.rs](../../src/emulator/asm.rs). `Emu::run_program` restores the dev
+  boot (or not), injects and types `RUN`.
+- [ide.rs](../../src/ui/ide.rs): IDE A:/B: panes (`WorkspaceTab::Ide(Drive)`),
+  View > IDE Layout, Simple-mode Code flip (status bar, View menu,
+  ``Ctrl+` ``), shared buffers, file selector, New/Save/Run/Build, gutter
+  with error mark, BASIC/ASM highlighting, CAS info view, open files kept in
+  the settings. Verified in the browser pane: New, typing, Ctrl+Enter Run
+  (program output on the screen), error line and go-to-line, Build writes
+  `demo.cas`, CAS info view, Ctrl+S, flip both ways, keys reach the TVC
+  after Run, reopen after reload, Developer IDE Layout with Run capturing the
+  Screen.
+- **Spikes, settled**: eframe text input works in a dock pane on web; the
+  canvas key handler does not see keys while egui's text input has focus.
 - Docs: [info/rtvc.md](../../info/rtvc.md) (host file card drives, rtvc root
-  folder, file manager, DSK library), dev boot snapshot, README, CHANGES, development skill.
+  folder, file manager, DSK library, IDE panes), dev boot snapshot, README,
+  CHANGES, development skill.
 
 ## Validation run
 
-- `cargo test --lib`: 317 passed (DSK library, file manager and dev boot snapshot tests included).
+- `cargo test --lib`: 327 passed (DSK library, file manager, dev boot, studio
+  and IDE tests included); `cargo test --bin rtvc-asm` 15 passed.
 - `cargo build`, `cargo check --bins --features cli-tools`, `cargo check --lib`
   for `wasm-full` and lightweight `wasm,web-vid-simple` on wasm32: clean.
 - `cargo clippy --lib`: 78 warnings, none in new or changed code (80 before).
 - Full web bundle built and booted in the browser pane.
 - Not run: the native app by hand (Disk menu drive entries, file manager
-  with rfd dialogs and native keys).
+  with rfd dialogs and native keys, IDE panes with native keys and `Cmd`
+  shortcuts on macOS).
 
 ## Known gaps
 
@@ -77,11 +98,18 @@ spikes are partly done.
   DSK collections in `gamebase/` will grow the startup load.
 - Folders made with `mkdir` on web are not stored; an empty folder disappears
   after reload.
+- IDE: no warning before quitting with unsaved buffers; Run without reset
+  does not check that the machine is at the BASIC prompt; only the
+  assembler's first error is shown; find, go to line, comment toggle, tab
+  indent and Renumber are not done.
+- Web: text inserted through composition (the browser automation's `type`,
+  possibly IME input) can repeat in the next focused egui text field; plain
+  key presses do not.
+- `TextEdit` speed on large files is not measured; the highlighter runs on
+  the whole text every frame.
 
 ## Next
 
-1. Spikes still open: `TextEdit` speed on a large file; eframe text input in a
-   dock pane on web.
-2. IDE panes: `WorkspaceTab::Ide(Drive)` with a `TextEdit` editor, Run
-   (from the dev boot snapshot) and Build.
-3. BASIC extras: character table and Renumber.
+1. BASIC extras: TVC character table for Hungarian letters, Renumber.
+2. Editor extras: find, go to line, comment toggle, unsaved-changes prompt.
+3. Measure `TextEdit` speed on a large file; cache the highlighted layout.

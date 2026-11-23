@@ -85,14 +85,16 @@ fn root_and_drive_mounts_round_trip() {
     let state = AppState {
         root_dir: Some("/Users/x/Documents/rtvc".to_string()),
         drive_mounts: [Some("games/laser".to_string()), Some("B".to_string())],
+        ide_files: [Some("games/laser/main.asm".to_string()), None],
         ..AppState::default()
     };
     let text = host_file_lines(&state);
     assert_eq!(
         text,
-        "root_dir = \"/Users/x/Documents/rtvc\"\ndrive_a = \"games/laser\"\ndrive_b = \"B\"\n"
+        "root_dir = \"/Users/x/Documents/rtvc\"\ndrive_a = \"games/laser\"\ndrive_b = \"B\"\nide_a_file = \"games/laser/main.asm\"\n"
     );
     let parsed = parse_state(&text);
     assert_eq!(parsed.root_dir, state.root_dir);
     assert_eq!(parsed.drive_mounts, state.drive_mounts);
+    assert_eq!(parsed.ide_files, state.ide_files);
 }

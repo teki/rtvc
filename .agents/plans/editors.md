@@ -121,7 +121,9 @@ The top line of each pane:
   **Build**; the image editor will add its tools (pen, fill, mode) to the same
   row, as PICO-8's editors do.
 - Right side: cursor position, language, and the drive and folder.
-- Switching files with unsaved changes asks to save or discard.
+- Switching files keeps unsaved changes in memory (the selector marks them
+  with `*`); Run and Build save the file first. (Implemented this way instead
+  of a save-or-discard prompt.)
 - Both panes may show the same file; they share one buffer.
 
 ### Text editor

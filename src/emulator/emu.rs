@@ -1773,6 +1773,26 @@ impl Emu {
         Ok(())
     }
 
+    /// The IDE's Run: injects a built CAS image and types `RUN`. With
+    /// `reset`, starts from the dev boot snapshot first; without it the
+    /// program goes into the current machine, which must be a TVC at the
+    /// BASIC prompt.
+    pub fn run_program(
+        &mut self,
+        name: &str,
+        cas: &[u8],
+        reset: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if reset {
+            self.load_dev_boot()?;
+        } else if self.tvc().is_none() {
+            return Err("Run without reset needs a TVC machine".into());
+        }
+        self.inject_tape_bytes(name, cas)?;
+        self.finish_gamebase_start("RUN\r");
+        Ok(())
+    }
+
     fn finish_gamebase_start(&mut self, command: &str) {
         self.queue_typed_text(command);
         self.running = true;
@@ -2111,7 +2131,9 @@ pub fn make_dev_boot_snapshot() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut emu = Box::new(Emu::new(machine));
     // Nothing is saved during boot; keep the user's root folder out of it.
     emu.set_root_dir(std::env::temp_dir().join("rtvc-dev-snapshot"));
-    emu.set_fast_boot(false);
+    // Without fast boot the firmware boot screen waits for a key, and the
+    // snapshot would swallow the first keys typed after loading it.
+    emu.set_fast_boot(true);
     emu.load_roms();
     emu.running = true;
     let registered = |emu: &Emu| emu.read_raw_bank("u0", 0x0070, 5).as_deref() == Some(b"\x04FILE");

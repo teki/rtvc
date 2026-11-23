@@ -2,6 +2,7 @@ use std::path::Path;
 
 use crate::debug_ui::DebuggerUi;
 use crate::emu::Emu;
+use crate::ide::{Drive, Ide, IdeAction};
 use crate::log::LogCategory;
 use eframe::egui::{self, TextureHandle};
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
@@ -34,6 +35,8 @@ pub enum WorkspaceTab {
     Events,
     FrameHistory,
     InstructionTrace,
+    /// IDE A: or IDE B:, editing files of that host file drive.
+    Ide(Drive),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -159,6 +162,18 @@ impl Workspace {
         self.dirty = true;
     }
 
+    pub fn ide_layout(&mut self) {
+        self.dock_state = ide_dock_state();
+        self.dirty = true;
+    }
+
+    /// Brings the Screen tab to the front of its pane.
+    pub fn show_screen_tab(&mut self) {
+        if let Some(location) = self.dock_state.find_tab(&WorkspaceTab::Screen) {
+            self.dock_state.set_active_tab(location);
+        }
+    }
+
     pub fn mark_layout_changed(&mut self) {
         self.dirty = true;
     }
@@ -169,13 +184,16 @@ impl Workspace {
         screen_texture: Option<&TextureHandle>,
         emu: &mut Emu,
         debugger: &mut DebuggerUi,
+        ide: &mut Ide,
         screen_captured: &mut bool,
-    ) {
+    ) -> Option<IdeAction> {
         debugger.drain_trace_events(emu);
         let mut viewer = WorkspaceViewer {
             screen_texture,
             emu,
             debugger,
+            ide,
+            ide_action: None,
             screen_captured,
             screen_visible: false,
             screen_clicked: false,
@@ -192,6 +210,7 @@ impl Workspace {
         let screen_visible = viewer.screen_visible;
         let events_visible = viewer.events_visible;
         let io_log_filters_changed = viewer.io_log_filters_changed;
+        let ide_action = viewer.ide_action;
         drop(viewer);
         if io_log_filters_changed {
             self.dirty = true;
@@ -200,6 +219,11 @@ impl Workspace {
             *screen_captured = false;
         }
         debugger.update_tracing(emu, events_visible);
+        if ide_action == Some(IdeAction::Ran) {
+            self.show_screen_tab();
+            *screen_captured = true;
+        }
+        ide_action
     }
 
     pub fn save(&mut self, config_path: &Path) -> Result<(), String> {
@@ -325,6 +349,20 @@ fn default_dock_state() -> DockState<WorkspaceTab> {
     dock_state
         .main_surface_mut()
         .split_below(NodeIndex::root(), 0.72, vec![WorkspaceTab::IoLog]);
+    dock_state
+}
+
+/// IDE A: on the left, the Screen above IDE B: on the right.
+fn ide_dock_state() -> DockState<WorkspaceTab> {
+    let mut dock_state = DockState::new(vec![WorkspaceTab::Ide(Drive::A)]);
+    let [_ide_a, right] = dock_state.main_surface_mut().split_right(
+        NodeIndex::root(),
+        0.5,
+        vec![WorkspaceTab::Screen],
+    );
+    dock_state
+        .main_surface_mut()
+        .split_below(right, 0.6, vec![WorkspaceTab::Ide(Drive::B)]);
     dock_state
 }
 
@@ -470,6 +508,8 @@ struct WorkspaceViewer<'a> {
     screen_texture: Option<&'a TextureHandle>,
     emu: &'a mut Emu,
     debugger: &'a mut DebuggerUi,
+    ide: &'a mut Ide,
+    ide_action: Option<IdeAction>,
     screen_captured: &'a mut bool,
     screen_visible: bool,
     screen_clicked: bool,
@@ -493,6 +533,7 @@ impl TabViewer for WorkspaceViewer<'_> {
             WorkspaceTab::Events => "Events".into(),
             WorkspaceTab::FrameHistory => "Frame History".into(),
             WorkspaceTab::InstructionTrace => "Instruction Trace".into(),
+            WorkspaceTab::Ide(drive) => format!("IDE {}", drive.label()).into(),
         }
     }
 
@@ -517,6 +558,11 @@ impl TabViewer for WorkspaceViewer<'_> {
             }
             WorkspaceTab::FrameHistory => self.debugger.draw_frame_history(ui, self.emu),
             WorkspaceTab::InstructionTrace => self.debugger.draw_instruction_trace(ui, self.emu),
+            WorkspaceTab::Ide(drive) => {
+                if let Some(action) = self.ide.pane_ui(ui, *drive, self.emu) {
+                    self.ide_action = Some(action);
+                }
+            }
         }
     }
 

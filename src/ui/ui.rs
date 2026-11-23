@@ -18,6 +18,7 @@ use crate::emu::{
     is_tape_for_system, tape_extensions,
 };
 use crate::host_file::DRIVES;
+use crate::ide::Drive;
 use crate::machine::System;
 use crate::machine::VidModel;
 use crate::workspace::{self, Workspace, WorkspaceMode, WorkspaceTab};
@@ -229,6 +230,9 @@ extern "C" {
     )]
     fn web_set_file_manager_open(open: bool);
 
+    #[wasm_bindgen::prelude::wasm_bindgen(js_namespace = globalThis, js_name = rtvcFocusScreen)]
+    fn web_focus_screen();
+
     #[wasm_bindgen::prelude::wasm_bindgen(
         js_namespace = globalThis,
         js_name = rtvcApplyFileChanges
@@ -409,6 +413,13 @@ pub struct EmuApp {
     game_rx: std::sync::mpsc::Receiver<GameEvent>,
     game_library: Box<GameLibraryState>,
     file_manager: Box<crate::file_manager::FileManager>,
+    ide: Box<crate::ide::Ide>,
+    /// Simple mode shows IDE A: instead of the Screen (Ctrl+`).
+    simple_ide: bool,
+    /// Ctrl held, from the web key queue, so Ctrl+` (the editor flip, which
+    /// egui handles) is kept from the TVC.
+    #[cfg(target_arch = "wasm32")]
+    web_ctrl: bool,
     show_help: bool,
 }
 
@@ -424,6 +435,8 @@ impl EmuApp {
         let (file_tx, file_rx) = std::sync::mpsc::channel();
         let (game_tx, game_rx) = std::sync::mpsc::channel();
         let workspace = Workspace::load(&app_state_file.path);
+        let mut ide = Box::<crate::ide::Ide>::default();
+        ide.restore_files(app_state_file.state.ide_files.clone());
 
         emu.recent_tapes = dedupe_recent_paths(&app_state_file.state.recent_tapes);
         emu.recent_disks = dedupe_recent_paths(&app_state_file.state.recent_disks);
@@ -462,6 +475,10 @@ impl EmuApp {
             game_rx,
             game_library: Box::new(GameLibraryState::default()),
             file_manager: Box::default(),
+            ide,
+            simple_ide: false,
+            #[cfg(target_arch = "wasm32")]
+            web_ctrl: false,
             show_help: false,
         }
     }
@@ -2077,6 +2094,14 @@ impl EmuApp {
                 self.save_workspace();
             }
 
+            if !developer {
+                let mut editor = self.simple_ide;
+                if ui.checkbox(&mut editor, "Code Editor (Ctrl+`)").changed() {
+                    self.toggle_editor(ui.ctx());
+                    ui.close();
+                }
+            }
+
             ui.add_enabled_ui(developer, |ui| {
                 ui.menu_button("Panes", |ui| {
                     for (tab, label) in [
@@ -2089,6 +2114,8 @@ impl EmuApp {
                         (WorkspaceTab::Events, "Events"),
                         (WorkspaceTab::FrameHistory, "Frame History"),
                         (WorkspaceTab::InstructionTrace, "Instruction Trace"),
+                        (WorkspaceTab::Ide(Drive::A), "IDE A:"),
+                        (WorkspaceTab::Ide(Drive::B), "IDE B:"),
                     ] {
                         let is_open = self.workspace.has_tab(tab);
                         if ui.selectable_label(is_open, label).clicked() {
@@ -2102,6 +2129,13 @@ impl EmuApp {
                         }
                     }
                 });
+
+                if ui.button("IDE Layout").clicked() {
+                    self.release_screen_capture();
+                    self.workspace.ide_layout();
+                    self.save_workspace();
+                    ui.close();
+                }
 
                 if ui.button("Debugger Layout").clicked() {
                     self.release_screen_capture();
@@ -2301,6 +2335,18 @@ PI                           — π (3.141592654)
                     {
                         self.toggle_running();
                     }
+                    if !self.workspace.is_developer() {
+                        let label = if self.simple_ide { "Screen" } else { "Code" };
+                        if ui
+                            .small_button(label)
+                            .on_hover_text(
+                                "Switch between the TVC screen and the code editor (Ctrl+`)",
+                            )
+                            .clicked()
+                        {
+                            self.toggle_editor(ui.ctx());
+                        }
+                    }
                     ui.separator();
                     ui.label(format!(
                         "FPS: {} ({} Hz, {:.1} ms)",
@@ -2405,6 +2451,7 @@ PI                           — π (3.141592654)
             drive_mounts: std::array::from_fn(|drive| {
                 Some(self.emu.drive_mount(drive).to_string())
             }),
+            ide_files: self.ide.open_files(),
         }
     }
 
@@ -2431,7 +2478,46 @@ PI                           — π (3.141592654)
 
     /// Whether host keys go to the TVC: never while the file manager is open.
     fn machine_keys_enabled(&self) -> bool {
-        !self.file_manager.open && self.workspace.accepts_machine_input(self.screen_captured)
+        !self.file_manager.open
+            && !(self.simple_ide && !self.workspace.is_developer())
+            && self.workspace.accepts_machine_input(self.screen_captured)
+    }
+
+    /// Ctrl+`: flips between the Screen and IDE A:. Simple mode swaps the
+    /// whole window; the Developer workspace moves the keyboard between the
+    /// captured Screen and IDE A:'s editor.
+    fn toggle_editor(&mut self, ctx: &egui::Context) {
+        let to_editor = if self.workspace.is_developer() {
+            if self.screen_captured {
+                self.release_screen_capture();
+                true
+            } else {
+                self.workspace.show_screen_tab();
+                self.screen_captured = true;
+                false
+            }
+        } else {
+            self.release_machine_keys();
+            self.simple_ide = !self.simple_ide;
+            self.simple_ide
+        };
+        if to_editor {
+            if self.workspace.is_developer() && !self.workspace.has_tab(WorkspaceTab::Ide(Drive::A))
+            {
+                self.workspace.open_tab(WorkspaceTab::Ide(Drive::A));
+                self.save_workspace();
+            }
+            ctx.memory_mut(|m| m.request_focus(Drive::A.editor_id()));
+        } else {
+            surrender_focus(ctx);
+        }
+    }
+
+    /// After Run: the Screen gets the keyboard.
+    fn focus_screen_after_run(&mut self, ctx: &egui::Context) {
+        surrender_focus(ctx);
+        self.simple_ide = false;
+        self.release_machine_keys();
     }
 
     fn open_file_manager(&mut self) {
@@ -2581,6 +2667,13 @@ PI                           — π (3.141592654)
     }
 
     fn draw_workspace(&mut self, ctx: &egui::Context) {
+        self.draw_workspace_panes(ctx);
+        if self.ide.take_files_changed() {
+            self.save_app_state();
+        }
+    }
+
+    fn draw_workspace_panes(&mut self, ctx: &egui::Context) {
         if self.workspace.is_developer() {
             let was_captured = self.screen_captured;
             let workspace = &mut self.workspace;
@@ -2588,10 +2681,16 @@ PI                           — π (3.141592654)
             let emu = &mut self.emu;
             let debugger_ui = &mut self.debugger_ui;
             let screen_captured = &mut self.screen_captured;
-            egui::CentralPanel::default().show(ctx, |ui| {
-                workspace.show(ui, screen_texture, emu, debugger_ui, screen_captured);
-            });
-            if was_captured && !self.screen_captured {
+            let ide = &mut self.ide;
+            let action = egui::CentralPanel::default()
+                .show(ctx, |ui| {
+                    workspace.show(ui, screen_texture, emu, debugger_ui, ide, screen_captured)
+                })
+                .inner;
+            if action == Some(crate::ide::IdeAction::Ran) {
+                surrender_focus(ctx);
+                self.release_machine_keys();
+            } else if was_captured && !self.screen_captured {
                 self.release_machine_keys();
             }
             if self.debugger_ui.take_history_restored() {
@@ -2607,9 +2706,19 @@ PI                           — π (3.141592654)
             }
         } else {
             self.debugger_ui.update_tracing(&mut self.emu, false);
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let _ = workspace::draw_screen(ui, self.screen_texture.as_ref(), None);
-            });
+            let action = egui::CentralPanel::default()
+                .show(ctx, |ui| {
+                    if self.simple_ide {
+                        self.ide.pane_ui(ui, Drive::A, &mut self.emu)
+                    } else {
+                        let _ = workspace::draw_screen(ui, self.screen_texture.as_ref(), None);
+                        None
+                    }
+                })
+                .inner;
+            if action == Some(crate::ide::IdeAction::Ran) {
+                self.focus_screen_after_run(ctx);
+            }
         }
     }
 
@@ -2730,6 +2839,14 @@ PI                           — π (3.141592654)
             match event_type.as_str() {
                 "down" => {
                     let code = wasm_event_code(&event);
+                    if code == 17 {
+                        self.web_ctrl = true;
+                    }
+                    // Ctrl+`: egui sees it too and flips the editor (see
+                    // `update`); keep the key from the TVC.
+                    if code == 192 && self.web_ctrl {
+                        continue;
+                    }
                     if self.file_manager.open {
                         self.file_manager.web_key(code, true);
                         continue;
@@ -2757,6 +2874,9 @@ PI                           — π (3.141592654)
                 }
                 "up" => {
                     let code = wasm_event_code(&event);
+                    if code == 17 {
+                        self.web_ctrl = false;
+                    }
                     if self.file_manager.open {
                         self.file_manager.web_key(code, false);
                     }
@@ -2773,6 +2893,7 @@ PI                           — π (3.141592654)
                     }
                 }
                 "blur" => {
+                    self.web_ctrl = false;
                     self.release_screen_capture();
                 }
                 _ => {}
@@ -3219,6 +3340,15 @@ impl eframe::App for EmuApp {
             self.release_screen_capture();
         }
 
+        // Ctrl+` (the key left of 1) flips between the Screen and the code
+        // editor; taken before the TVC sees the key. On the web egui gets
+        // it as well while the canvas has focus.
+        if !self.file_manager.open
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Backtick))
+        {
+            self.toggle_editor(ctx);
+        }
+
         #[cfg(target_arch = "wasm32")]
         self.handle_wasm_keyboard_events();
 
@@ -3451,4 +3581,18 @@ fn draw_folder_choices(
         }
     }
     chosen
+}
+
+/// Takes keyboard focus away from whichever widget has it, so the Screen
+/// claims it on the next frame. On the web the canvas also takes the
+/// browser focus back from egui's text input, since the TVC's keys are read
+/// from the canvas.
+fn surrender_focus(ctx: &egui::Context) {
+    ctx.memory_mut(|memory| {
+        if let Some(id) = memory.focused() {
+            memory.surrender_focus(id);
+        }
+    });
+    #[cfg(target_arch = "wasm32")]
+    web_focus_screen();
 }

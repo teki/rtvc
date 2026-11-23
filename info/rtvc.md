@@ -676,6 +676,53 @@ keys for the emulator, so the window gets them through
 while the window is open (`rtvcSetFileManagerOpen`), so F5 still reloads the
 page otherwise.
 
+### IDE panes
+
+IDE A: and IDE B: edit the files of host file drive A: and B:
+([ide.rs](../src/ui/ide.rs)). In the Developer workspace they are dock tabs,
+`WorkspaceTab::Ide(Drive)`, opened from View > Panes or arranged by
+**View > IDE Layout** (IDE A: left, Screen above IDE B: right). Simple mode
+shows IDE A: instead of the Screen while **Code** in the status bar,
+View > Code Editor, or ``Ctrl+` `` is on.
+
+- The tool row has a file selector over the drive's folder (subfolders and
+  `..` open in place; files with unsaved changes show `*`), New, Save, Run,
+  and Build, and on the right the cursor position, language, and folder.
+  Both panes share one buffer per file, so the same file can be open twice.
+  Unsaved buffers stay in memory while the app runs; nothing asks before
+  quitting yet. A file is reloaded from the store when it is reopened without
+  unsaved changes, so files the TVC saved appear. The open file of each pane
+  is stored in the settings (`ide_a_file`, `ide_b_file`).
+- The editor is egui's `TextEdit` with a line-number gutter, no wrapping, and
+  a highlighting layouter: BASIC line numbers, keywords (from the tokenizer's
+  table), strings, `REM`/`!` comments; ASM labels in column 0, the first
+  word (mnemonic or directive), registers and conditions, numbers, strings,
+  and `;` comments. `.cas`, `.dsk` and other binaries show an info view: the
+  size, and for a CAS image its BASIC listing.
+- Build and Run ([studio.rs](../src/studio/studio.rs)) save the file first.
+  `.bas` is tokenized into a CAS image as `rtvc-tocas` does; `.asm` is
+  assembled at origin 0 and wrapped with `tvc_cas_payload`, so the source
+  needs an `ORG` in the CAS load range. `INCLUDE`, `INCBIN` and `IMPORT`
+  read the root folder relative to the including file (`..` may step up,
+  not out of the root; a leading `/` starts at the root). Build writes
+  `<stem>.cas` and, for ASM, `<stem>.toml` (`rtvc-asm-v1`, written by
+  `asm::render_rtvc_asm_v1`, shared with `rtvc-asm`) beside the source.
+- Run (`Ctrl+R`, `Ctrl+Enter`; web shows `Ctrl+Enter`) restores the dev boot
+  snapshot, injects the CAS, types `RUN` (`Emu::run_program`), and gives the
+  Screen the keyboard: the Developer workspace captures it, Simple mode flips
+  back to the Screen. **Run without reset** (`Ctrl+Shift+R`, or Shift-click
+  Run) injects into the current TVC instead; there is no check yet that it
+  is at the BASIC prompt. Errors (`file:line: message`) appear under the tool
+  row; clicking one moves the cursor to the line, which the gutter marks.
+- ``Ctrl+` `` flips the keyboard between the Screen and IDE A:'s editor. It is
+  taken before the TVC sees the key; on the web egui gets the key even while
+  the canvas has focus, so the canvas key queue only keeps it from the TVC.
+  When the Screen takes the keyboard back, `rtvcFocusScreen` refocuses the
+  canvas, because the TVC's web keys are read from the canvas element.
+- `Ctrl+S`, `Ctrl+R`, `Ctrl+Shift+R`, `Ctrl+Enter` and `Ctrl+B` (Cmd on macOS)
+  are taken while the pane's editor has focus, and run after the editor has
+  drawn, so text typed in the same frame is included.
+
 ### Gamebase
 
 Gamebase launches load the embedded clean VT-DOS boot snapshot, choose the
@@ -851,8 +898,10 @@ snapshot state. The card ROM is read from the build, not from snapshots, but
 the booted RAM holds the ROM's device table entry, so the ZIP also stores the
 ROM it booted with (`RTVC-HOSTFILE.ROM`) and a unit test fails when it differs
 from the current build. `cargo xtask dev-snapshot` regenerates it: the hidden
-`rtvc --write-dev-snapshot <path>` boots without fast boot until the card's
-`FILE` device is registered, runs 100 more frames, and saves.
+`rtvc --write-dev-snapshot <path>` boots with fast boot until the card's
+`FILE` device is registered, runs 100 more frames, and saves. Fast boot
+matters: without it the firmware boot screen waits for a key, and the first
+keys typed after loading the snapshot (the IDE's `RUN`) would be swallowed.
 
 `cargo bundle-web <snapshot>` creates a lightweight static snapshot player.
 `cargo xtask bundle-web-skeleton` builds the player without an embedded

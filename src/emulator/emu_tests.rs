@@ -956,6 +956,43 @@ fn dev_boot_snapshot_runs_basic_with_the_current_drives() {
     emu.type_text("10 PRINT 42\rSAVE \"B:DEV\"\r");
     emu.running = true;
     run_frames(&mut emu, 200);
-    assert!(root.join("work/dev.cas").is_file());
+    let saved = std::fs::read(root.join("work/dev.cas")).unwrap();
+    let payload = &saved[crate::cas::TVC_CAS_HEADER_LEN..];
+    assert_eq!(
+        payload[1..3],
+        [10, 0],
+        "line 10 was typed whole: no keys were lost"
+    );
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn run_program_starts_basic_and_asm_builds_from_the_dev_boot() {
+    let files = crate::files::MemoryRoot::new();
+    let mut emu = Box::new(Emu::new(MachineType::standard(
+        false,
+        RomVersion::V2_2,
+        false,
+    )));
+    emu.set_root_dir(std::env::temp_dir().join(format!("rtvc-run-{}", std::process::id())));
+
+    let basic = crate::studio::build(&files, "A/poke.bas", "10 POKE 12288,77\n").unwrap();
+    emu.run_program("poke.cas", &basic.cas, true).unwrap();
+    assert_eq!(emu.machine_type.id(), DEV_BOOT_MACHINE);
+    run_frames(&mut emu, 150);
+    assert_eq!(emu.read_raw_bank("u0", 0x3000, 1).unwrap(), [77]);
+
+    let asm = "  ORG 4000H\n  LD A,99\n  LD (3001H),A\n  RET\n";
+    let asm = crate::studio::build(&files, "A/poke.asm", asm).unwrap();
+    emu.run_program("poke.cas", &asm.cas, false).unwrap();
+    run_frames(&mut emu, 150);
+    assert_eq!(emu.read_raw_bank("u0", 0x3000, 2).unwrap(), [77, 99]);
+
+    emu.run_program("poke.cas", &basic.cas, true).unwrap();
+    run_frames(&mut emu, 150);
+    assert_eq!(
+        emu.read_raw_bank("u0", 0x3001, 1).unwrap(),
+        [0],
+        "Run resets to the dev boot"
+    );
 }

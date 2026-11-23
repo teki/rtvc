@@ -81,6 +81,14 @@ pub mod emu;
 pub mod file_manager;
 
 #[cfg(any(feature = "native", feature = "wasm-full"))]
+#[path = "ui/ide.rs"]
+pub mod ide;
+
+#[cfg(any(feature = "native", feature = "wasm-full"))]
+#[path = "studio/studio.rs"]
+pub mod studio;
+
+#[cfg(any(feature = "native", feature = "wasm-full"))]
 #[path = "ui/ui.rs"]
 pub mod ui;
 

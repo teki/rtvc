@@ -1418,6 +1418,14 @@ function installKeyboard(canvas) {
     target.addEventListener("keydown", onKeyDown);
     target.addEventListener("keyup", onKeyUp);
   }
+  // The TVC reads keys from the canvas; Rust calls this when the Screen
+  // takes the keyboard back from an egui text field (IDE Run, Ctrl+`).
+  globalThis.rtvcFocusScreen = () => {
+    if (document.activeElement !== softInput) {
+      // Let egui finish blurring its text input first.
+      setTimeout(() => canvas.focus(), 0);
+    }
+  };
   // Moving focus between the canvas and the soft keyboard releases held keys
   // but keeps Developer-mode screen capture, so typing still reaches the TVC.
   const onBlur = (event) => {
