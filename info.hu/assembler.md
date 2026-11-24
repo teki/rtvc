@@ -47,7 +47,7 @@ kimenet a szabványos kimenetre kerül.
 | `-d <NÉV=ÉRTÉK>`, `--define <NÉV=ÉRTÉK>` | Fordítás előtt lecseréli az assembly kódban lévő `%NÉV%` helyőrzőket. Többször is megadható; a hiányzó érték hiba. |
 | `--no-breakpoints` | Kihagyja a kimenetből a [`BREAK`](#töréspontok) jelöléseket. |
 | `--entry <szimbólum>` | `--format cas` esetén a címke, amelyre a másolórutin ugrik; alapértéke `START`, vagy az első bájt. |
-| `-I <könyvtár>`, `--include-dir <könyvtár>` | Az `INCLUDE`, `INCBIN` és `IMPORT` fájlokat a megnevező fájl könyvtára után ebben a könyvtárban is keresi. Többször is megadható. |
+| `-I <könyvtár>`, `--include-dir <könyvtár>` | Az `INCLUDE`, `INCBIN`, `INCGFX` és `IMPORT` fájlokat a megnevező fájl könyvtára után ebben a könyvtárban is keresi. Többször is megadható. |
 | `-o <útvonal>`, `--output <útvonal>` | Kimeneti fájl. |
 | `-` bemenetként | Olvasás a szabványos bemenetről. |
 
@@ -173,6 +173,7 @@ FILL:   LD B,C
 | `PHASE`, `DEPHASE` | `PHASE cím` … `DEPHASE` | A közrezárt kódot futási címre fordítja, a bájtok a betöltési címen maradnak. Lásd: [Fordítás futási címre](#fordítás-futási-címre). |
 | `INCLUDE` | `INCLUDE "útvonal"` | Másik forrásfájlt fordít le a helyén. Lásd: [Fájlok](#fájlok-include-incbin-és-import). |
 | `INCBIN` | `INCBIN "útvonal"[, eltolás[, hossz]]` | Egy fájl bájtjait írja ki. |
+| `INCGFX` | `INCGFX "kép.gfx"` | Egy `.gfx` kép sprite-jait TVC videóbájtokként írja ki, méretkonstansokkal. |
 | `IMPORT` | `IMPORT "modul.toml"[, ELŐTAG]` | Egy másik modul TOML kimenetének szimbólumait definiálja. |
 | `BREAK` | `BREAK` | A következő utasítást hibakereső-töréspontnak jelöli. Lásd: [Töréspontok](#töréspontok). |
 | `STRUCT`, `ENDS` | `STRUCT név[, bázis]` … `ENDS` | Méretet és mezőeltolásokat definiál; bájtot nem ír. Lásd: [Struktúrák](#struktúrák). |
@@ -403,6 +404,31 @@ GLYPH:  INCBIN "font.bin", 64*3, 64      ; 192-es eltolás, 64 bájt
   nevet ad. A szimbólumok az első menetben az `IMPORT` sor alatt, a
   másodikban mindenhol használhatók. A már definiált név hiba. Az importált
   szimbólumok nem kerülnek a modul saját `[symbols]` táblájába.
+- Az `INCGFX "kép.gfx"` egy `.gfx` kép sprite-jait írja ki. Ezt az egyszerű
+  szöveges formátumot írja az IDE képszerkesztője is:
+
+  ```text
+  ; ship.gfx
+  mode 4                      ; 2, 4 vagy 16 szín
+  palette SHIP_PAL 0 12 10 9  ; nem kötelező: indexenként 0-15 színszám
+  sprite SHIP 8x2             ; név és méret képpontban
+  ..1111..
+  .322221.
+  ```
+
+  A képpont `.` (0) vagy egy hexadecimális számjegy: 2 és 4 színű módban
+  palettaindex, 16 színű módban maga a színszám. A színszámok a BASIC
+  színszámai (3. bit fényesség, 2. zöld, 1. piros, 0. kék). A `;`
+  megjegyzést kezd. Minden sprite-hoz definiálja a `NÉV_W`, `NÉV_H`
+  (képpont) és `NÉV_BW` (bájt soronként) konstansokat, majd a `NÉV:`
+  címkét és soronként egy `DB` sort, a videóhardver bájtelrendezésében
+  ([tvc.md](tvc.md)). A névvel ellátott paletta `NÉV: DB` sor lesz a négy
+  palettaport-értékkel (`IxGxRxB`), amely közvetlenül kiírható a
+  `60H`-`63H` portokra. A teljes bájtot ki nem töltő szélesség (8, 4 vagy 2
+  képpont többszöröse kell), a tartományon kívüli képpont, a hibás
+  sorszám és az ismétlődő név hiba, amely a `.gfx` sorára mutat:
+  `ship.gfx:6: pixel 2 is out of range in 2-colour mode`. Az adatsorok a
+  TOML-ban a `.gfx` fájl alatt szerepelnek.
 - A relatív útvonalat a fordító az őt megnevező fájl mellett, majd sorban
   minden `-I` könyvtárban keresi. Az abszolút útvonal változatlanul
   használatos.

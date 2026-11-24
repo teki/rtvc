@@ -9,7 +9,9 @@ file card with Disk menu folders, the Gamebase cache under
 `<root>/gamebase/` (`3fea791`, `30540cb`), the shared DSK library with the
 file manager (`eeccac4`), the dev boot snapshot (`6ba544e`), the IDE
 panes with Run and Build (`e274af8`), the BASIC extras (`d0cdf77`), and
-the editor extras (uncommitted). Next: editor speed on large files.
+the editor extras (`d312923`), the editor speed check, and the image editor with `INCGFX` (uncommitted).
+Next: the rest of the image editor (select and move, grab from screen) or
+another later round.
 
 ## Done
 
@@ -93,6 +95,26 @@ the editor extras (uncommitted). Next: editor speed on large files.
   warning (`rtvcSetUnsaved`). Verified in the browser pane: find and F3,
   comment on and off, indent and unindent, go to line, Esc, and the
   `beforeunload` guard following the unsaved state.
+- Editor speed: measured with the ignored test `editor_speed_on_rom_listings`
+  and in the browser pane (frame callbacks timed from JS, emulator paused).
+  Each pane now reuses its highlighted `LayoutJob` and gutter job while the
+  text is unchanged, still passing them to egui so its per-line galley
+  cache stays warm (caching the galley instead would make every edit a
+  full relayout, since egui drops galleys unused for a frame). Numbers are
+  in [info/rtvc.md](../../info/rtvc.md#ide-panes): fine for TVC-sized
+  sources, sluggish past several thousand lines on the web; a custom widget
+  that draws only visible lines would be the fix.
+- Image editor: [gfx.rs](../../src/emulator/gfx.rs) parses, validates,
+  packs and writes `.gfx`; `INCGFX` in [asm.rs](../../src/emulator/asm.rs)
+  emits its lines with the `.gfx` line numbers (errors and the TOML point
+  into the image file); `SourceKind::Image` routes `.gfx` to
+  [gfx_editor.rs](../../src/ui/gfx_editor.rs) (sprites, mode, palette, pen,
+  line, rect, fill, pick, grid, zoom, undo) with a Text/Image toggle.
+  Packing checked against the docs and the emulator's serializer in
+  `tvc_vid.rs`. Verified in the browser pane: new 4-colour image, pen,
+  rectangle, fill, save, reopen after reload, the text view, and Build of
+  an `.asm` with `INCGFX`. The tool row's right-hand labels now give way in
+  narrow panes (they had covered and blocked the Text button).
 - **Spikes, settled**: eframe text input works in a dock pane on web; the
   canvas key handler does not see keys while egui's text input has focus.
 - Docs: [info/rtvc.md](../../info/rtvc.md) (host file card drives, rtvc root
@@ -101,8 +123,9 @@ the editor extras (uncommitted). Next: editor speed on large files.
 
 ## Validation run
 
-- `cargo test --lib`: 334 passed (DSK library, file manager, dev boot, studio,
-  IDE, Hungarian, renumber, find, comment and indent tests included); `cargo test --bin rtvc-asm` 15 passed.
+- `cargo test --lib`: 344 passed (DSK library, file manager, dev boot, studio,
+  IDE, Hungarian, renumber, find, comment, indent, gfx and INCGFX tests
+  included); `cargo test --bin rtvc-asm` 15 passed.
 - `cargo build`, `cargo check --bins --features cli-tools`, `cargo check --lib`
   for `wasm-full` and lightweight `wasm,web-vid-simple` on wasm32: clean.
 - `cargo clippy --lib`: the same 78 warnings as before the IDE step; none
@@ -127,11 +150,13 @@ the editor extras (uncommitted). Next: editor speed on large files.
 - Web: text inserted through composition (the browser automation's `type`,
   possibly IME input) can repeat in the next focused egui text field; plain
   key presses do not.
-- `TextEdit` speed on large files is not measured; the highlighter runs on
-  the whole text every frame.
+- Image editor: no select and move, no grab from screen; undo is per
+  session; comments in a `.gfx` are lost on the first edit; a sprite is not
+  shown on the TVC screen until a program draws it.
+- Web typing in files of several thousand lines is slow (80-100 ms per key
+  at 7,600 lines): TextEdit lays out and paints the whole text.
 
 ## Next
 
-1. Measure `TextEdit` speed on a large file; cache the highlighted layout.
-2. Later rounds from the plan: `INCGFX` and the image editor, the sound
-   editor, the debugger pane, C80.
+1. Image editor: select and move, grab from screen.
+2. Later rounds from the plan: the sound editor, the debugger pane, C80.

@@ -17,6 +17,8 @@ pub enum SourceKind {
     Asm,
     /// Edited as text, not built.
     Text,
+    /// `.gfx` image source, edited in the image editor and read by `INCGFX`.
+    Image,
     /// Shown as information only.
     Binary,
 }
@@ -30,6 +32,7 @@ impl SourceKind {
         match ext.as_str() {
             "bas" => Self::Basic,
             "asm" | "inc" | "z80" => Self::Asm,
+            "gfx" => Self::Image,
             "cas" | "dsk" | "bin" | "rom" | "zip" | "rtvcsnap" | "png" | "wav" => Self::Binary,
             _ => Self::Text,
         }
@@ -40,6 +43,7 @@ impl SourceKind {
             Self::Basic => "BASIC",
             Self::Asm => "ASM",
             Self::Text => "Text",
+            Self::Image => "Image",
             Self::Binary => "Binary",
         }
     }

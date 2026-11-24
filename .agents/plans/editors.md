@@ -477,6 +477,11 @@ tests), and an `editors-progress.md` record once work starts.
 - Pixels are `.` or one hex digit. Widths that do not fill whole bytes and
   out-of-range pixels are assembler errors with the `.gfx` line.
 - Grab from screen: capture TVC video memory into a new `.gfx`.
+- Settled when implemented: colour numbers are BASIC's (IGRB nibble), the
+  same as 16-colour pixel values; `palette` takes an optional name, which
+  makes `INCGFX` emit the four port values; `INCGFX` defines `NAME_W`,
+  `NAME_H` and `NAME_BW` (bytes per row). The editor rewrites the whole
+  file (comments are lost) and has a Text view for the source.
 
 ### Sound editor
 

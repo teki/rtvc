@@ -20,9 +20,11 @@ pub enum AsmFileKind {
     Binary,
     /// `IMPORT`: `rtvc-asm-v1` TOML.
     Symbols,
+    /// `INCGFX`: `.gfx` image source.
+    Graphics,
 }
 
-/// File access for `INCLUDE`, `INCBIN` and `IMPORT`.
+/// File access for `INCLUDE`, `INCBIN`, `IMPORT` and `INCGFX`.
 ///
 /// The assembler itself has no file system access, so it also runs in the
 /// debugger and in WebAssembly builds; callers that have files provide this.
@@ -212,6 +214,9 @@ enum Statement {
         offset: Option<String>,
         length: Option<String>,
     },
+    /// `INCGFX`, replaced by the image's data lines when the source is
+    /// loaded.
+    IncgfxFile(String),
     /// `IMPORT` before its file is read.
     ImportFile {
         path: String,
@@ -537,7 +542,10 @@ pub fn assemble_program_with(
                     imported.insert(name.clone());
                 }
             }
-            Statement::Include(_) | Statement::IncbinFile { .. } | Statement::ImportFile { .. } => {
+            Statement::Include(_)
+            | Statement::IncbinFile { .. }
+            | Statement::IncgfxFile(_)
+            | Statement::ImportFile { .. } => {
                 unreachable!("files are read when the source is loaded")
             }
             Statement::Assert { .. } | Statement::Break => {}
@@ -608,7 +616,10 @@ pub fn assemble_program_with(
                 });
                 Vec::new()
             }
-            Statement::Include(_) | Statement::IncbinFile { .. } | Statement::ImportFile { .. } => {
+            Statement::Include(_)
+            | Statement::IncbinFile { .. }
+            | Statement::IncgfxFile(_)
+            | Statement::ImportFile { .. } => {
                 unreachable!("files are read when the source is loaded")
             }
             Statement::Equ { .. } => Vec::new(),
@@ -753,7 +764,7 @@ impl ParsedLine {
     }
 }
 
-/// Reads `INCLUDE`, `INCBIN` and `IMPORT` files and expands macros while
+/// Reads `INCLUDE`, `INCBIN`, `IMPORT` and `INCGFX` files and expands macros while
 /// parsing the source.
 struct SourceLoader<'a> {
     files: Option<&'a dyn AsmFiles>,
@@ -902,6 +913,36 @@ impl SourceLoader<'_> {
                     length,
                 };
                 out.push(line);
+            }
+            Statement::IncgfxFile(path) => {
+                let (name, bytes) = self.read(&line, &path, AsmFileKind::Graphics)?;
+                let text = String::from_utf8(bytes).map_err(|_| {
+                    line.error(AsmError::new(format!("'{name}' is not UTF-8 text")))
+                })?;
+                let index = match self.names.iter().position(|known| *known == name) {
+                    Some(index) => index,
+                    None => {
+                        self.names.push(name.clone());
+                        self.names.len() - 1
+                    }
+                };
+                let file_name: Rc<str> = name.as_str().into();
+                let image = crate::gfx::parse(&text).map_err(|err| AsmError {
+                    message: err.message,
+                    line: Some(err.line),
+                    file: Some(name.clone()),
+                })?;
+                // The INCGFX line keeps its labels, which mark the image's
+                // first byte. The data lines carry the .gfx line numbers.
+                out.push(line);
+                for (line_no, text) in crate::gfx::asm_lines(&image) {
+                    out.push(parse_program_line(
+                        line_no,
+                        &text,
+                        index,
+                        Some(file_name.clone()),
+                    )?);
+                }
             }
             Statement::ImportFile { path, prefix } => {
                 let (name, bytes) = self.read(&line, &path, AsmFileKind::Symbols)?;
@@ -1053,6 +1094,7 @@ impl SourceLoader<'_> {
             AsmFileKind::Source => "INCLUDE",
             AsmFileKind::Binary => "INCBIN",
             AsmFileKind::Symbols => "IMPORT",
+            AsmFileKind::Graphics => "INCGFX",
         };
         let Some(files) = self.files else {
             return Err(line.error(AsmError::new(format!(
@@ -1196,6 +1238,7 @@ const RESERVED_WORDS: &[&str] = &[
     "DEPHASE",
     "INCLUDE",
     "INCBIN",
+    "INCGFX",
     "IMPORT",
     "BREAK",
     "STRUCT",
@@ -1289,8 +1332,8 @@ fn keep_loaded_files(original: &Statement, copy: &mut Statement) {
         (Statement::Import(entries), Statement::ImportFile { .. }) => {
             *copy = Statement::Import(entries.clone());
         }
-        // The included lines follow the INCLUDE line already.
-        (_, Statement::Include(_)) => *copy = Statement::Empty,
+        // The included lines follow the INCLUDE or INCGFX line already.
+        (_, Statement::Include(_) | Statement::IncgfxFile(_)) => *copy = Statement::Empty,
         _ => {}
     }
 }
@@ -1461,6 +1504,10 @@ fn parse_statement(source: &str, labels: &[String]) -> Result<Statement, AsmErro
             _ => Err(AsmError::new(
                 "INCBIN requires a quoted path, an optional offset and an optional length",
             )),
+        },
+        "INCGFX" => match split_operands(rest)?.as_slice() {
+            [path] => Ok(Statement::IncgfxFile(parse_path(path)?)),
+            _ => Err(AsmError::new("INCGFX requires one quoted path")),
         },
         "IMPORT" => match split_operands(rest)?.as_slice() {
             [path] => Ok(Statement::ImportFile {

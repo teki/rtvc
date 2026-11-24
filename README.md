@@ -220,6 +220,9 @@ BASIC 1.2 machine with the host file card, loads the program and types
 `RUN`. **Build** (`Ctrl+B`) writes `NAME.cas` next to the source, so
 `LOAD "NAME"` loads it at the TVC prompt. In the Developer workspace,
 **View > IDE Layout** shows the editors for A: and B: beside the screen.
+A `.gfx` file opens in an image editor (pen, line, rectangle, fill, the
+TVC palette and modes); assembly pulls its sprites in with
+`INCGFX "ship.gfx"` (see [info/assembler.md](info/assembler.md)).
 
 **File > File Manager...** shows the root folder in two panels. It opens
 `.dsk` images as folders, so you can copy files between drive folders and

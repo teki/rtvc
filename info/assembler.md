@@ -52,7 +52,7 @@ Options:
 | `-d <NAME=VALUE>`, `--define <NAME=VALUE>` | Replace `%NAME%` placeholders in assembly code before assembly. Repeat for multiple values; a missing placeholder value is an error. |
 | `--no-breakpoints` | Leave [`BREAK`](#breakpoints) marks out of the output. |
 | `--entry <symbol>` | With `--format cas`, the label the copy stub jumps to; defaults to `START`, or the first byte. |
-| `-I <dir>`, `--include-dir <dir>` | Also look for `INCLUDE`, `INCBIN`, and `IMPORT` files in `dir`, after the directory of the file that names them. Repeat for several directories. |
+| `-I <dir>`, `--include-dir <dir>` | Also look for `INCLUDE`, `INCBIN`, `INCGFX`, and `IMPORT` files in `dir`, after the directory of the file that names them. Repeat for several directories. |
 | `-o <path>`, `--output <path>` | Write output to a file; omitted means stdout. |
 | `-`, as input path | Read source from stdin. |
 
@@ -190,6 +190,7 @@ Supported directives:
 | `PHASE`, `DEPHASE` | `PHASE address` … `DEPHASE` | Assembles the enclosed code for a run address while its bytes stay at the load address. See [Assembling for a Run Address](#assembling-for-a-run-address). |
 | `INCLUDE` | `INCLUDE "path"` | Assembles another source file in place. See [Files](#files-include-incbin-and-import). |
 | `INCBIN` | `INCBIN "path"[, offset[, length]]` | Emits the bytes of a file. |
+| `INCGFX` | `INCGFX "image.gfx"` | Emits the sprites of a `.gfx` image as TVC video bytes, with size constants. |
 | `IMPORT` | `IMPORT "module.toml"[, PREFIX]` | Defines the symbols of another module's TOML output. |
 | `BREAK` | `BREAK` | Marks the next instruction as a debugger breakpoint. See [Breakpoints](#breakpoints). |
 | `STRUCT`, `ENDS` | `STRUCT name[, base]` … `ENDS` | Defines a size and field offsets; emits no bytes. See [Structures](#structures). |
@@ -412,6 +413,30 @@ GLYPH:  INCBIN "font.bin", 64*3, 64      ; offset 192, 64 bytes
   used below the `IMPORT` line in the first pass and everywhere in the
   second. A name that is already defined is an error. Imported symbols are
   not written to this module's `[symbols]`.
+- `INCGFX "image.gfx"` emits the sprites of a `.gfx` image, the plain-text
+  format the IDE's image editor writes:
+
+  ```text
+  ; ship.gfx
+  mode 4                      ; 2, 4 or 16 colours
+  palette SHIP_PAL 0 12 10 9  ; optional: colour numbers 0-15 per index
+  sprite SHIP 8x2             ; name and size in pixels
+  ..1111..
+  .322221.
+  ```
+
+  A pixel is `.` (0) or one hex digit: a palette index in 2- and 4-colour
+  modes, the colour number itself in 16-colour mode. Colour numbers are
+  BASIC's (bit 3 intensity, 2 green, 1 red, 0 blue). `;` starts a comment.
+  For each sprite `INCGFX` defines `NAME_W`, `NAME_H` (pixels) and
+  `NAME_BW` (bytes per row), then `NAME:` and one `DB` per row, packed as
+  the video hardware reads it ([tvc.md](tvc.md#video-mode-port-0x06-bits-0-1)).
+  A named palette becomes `NAME: DB` with the four palette port values
+  (`IxGxRxB`), ready for `OUT (60H)`-`(63H)`. A width that does not fill
+  whole bytes (multiples of 8, 4 or 2 pixels), a pixel out of range, a
+  wrong row count and a duplicate name are errors at the `.gfx` line:
+  `ship.gfx:6: pixel 2 is out of range in 2-colour mode`. The data lines
+  are listed under the `.gfx` file in the TOML.
 - A relative path is looked up next to the file that names it, then in
   each `-I` directory in order. An absolute path is used as it is.
 - Lines from included files are listed in the TOML `files` array and

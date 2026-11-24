@@ -701,6 +701,34 @@ View > Code Editor, or ``Ctrl+` `` is on.
   word (mnemonic or directive), registers and conditions, numbers, strings,
   and `;` comments. `.cas`, `.dsk` and other binaries show an info view: the
   size, and for a CAS image its BASIC listing.
+- `.gfx` files open in the image editor
+  ([gfx_editor.rs](../src/ui/gfx_editor.rs); the format and packing are in
+  [gfx.rs](../src/emulator/gfx.rs), shared with `INCGFX`). The `.gfx` text
+  stays the pane's buffer, so Save, the unsaved mark and the quit prompt
+  work as for code; every edit writes the whole file again, so comments
+  are not kept. **Text** in the tool row shows the source, **Image** goes
+  back. The editor has a sprite selector (add, delete, rename, width and
+  height; widths step by whole bytes), the mode (changing it rounds widths
+  up and clamps pixel values), Pen, Line, Rect, Fill and Pick tools (keys
+  P, L, R, F, I; the right button draws 0), a grid with a stronger line at
+  each byte, zoom (Ctrl+wheel), colour swatches (right-click a 2- or
+  4-colour entry to change the palette colour) and undo/redo (Ctrl+Z,
+  Ctrl+Shift+Z) for the session. Pixels are drawn with the mode's aspect
+  (2 colours 1:2, 4 colours 1:1, 16 colours 2:1). An empty file offers a
+  new 2-, 4- or 16-colour image with one 16x16 sprite; a file that does not
+  parse shows the error and opens as text. Not done yet: select and move,
+  and grabbing an image from the TVC screen.
+- Each pane keeps its last highlighted `LayoutJob` and gutter job and reuses
+  them while the text and colours are unchanged; the jobs still go to egui
+  every frame, because egui keeps only galleys used in the last frame and
+  caches each line separately, so an edit re-lays out one line plus the
+  join. Measured (`editor_speed_on_rom_listings`, native release): a
+  7,640-line file costs 1.0 ms per unchanged frame (2.2 ms without the
+  cache), 10 ms per edit, 28 ms to open. In the browser a 1,500-line file
+  took 6-8 ms per idle frame and 18-28 ms per typed key; 7,600 lines took
+  80-100 ms per key. TextEdit lays out and paints the whole text, so a
+  custom widget drawing only visible lines is the remaining step if TVC
+  sources ever grow that large.
 - Build and Run ([studio.rs](../src/studio/studio.rs)) save the file first.
   `.bas` is tokenized into a CAS image as `rtvc-tocas` does; `.asm` is
   assembled at origin 0 and wrapped with `tvc_cas_payload`, so the source

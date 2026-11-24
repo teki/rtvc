@@ -43,6 +43,10 @@ Release notes start here. Older release history is intentionally not backfilled.
   `ELSE` and `RESTORE` targets updated. Find (`Ctrl+F`, F3), go to line
   (`Ctrl+G`), comment toggle (`Ctrl+/`) and block indent (Tab, Shift+Tab);
   quitting or leaving the web page with unsaved files asks first.
+- Image editor for `.gfx` sprite files in the IDE panes, and `INCGFX` in
+  rtvc-asm: it packs the sprites into TVC video bytes in 2-, 4- or
+  16-colour mode and defines each sprite's label, width, height and bytes
+  per row.
 - BASIC source may contain the Hungarian letters (á, é, í, ó, ö, ő, ú, ü,
   ű and capitals); `rtvc-basic`, `rtvc-tocas` and the editor store them with
   the TVC's own character codes, and listings show them again.

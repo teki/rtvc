@@ -1456,3 +1456,57 @@ fn z80macros_match_their_documented_costs() {
     let (end, _, tstates, _) = run_macro("OUTI_N 4", [0, 0, 4, 0x60, 0, 0, 0x80, 0]);
     assert_eq!((end[2], pair(&end, 6), tstates), (0, 0x8004, 16 * 4));
 }
+
+#[test]
+fn incgfx_emits_packed_rows_and_size_symbols() {
+    let files = MemFiles::new(&[(
+        "ship.gfx",
+        b"mode 4\npalette PAL 0 15 10 9\nsprite ship 8x2\n..1111..\n.322221.\n",
+    )]);
+    let source = "GFX: INCGFX \"ship.gfx\"\n LD BC,SHIP_W*256+SHIP_H\n LD A,SHIP_BW\n";
+    let program = assemble_with(source, &files).unwrap();
+    assert_eq!(program.symbols["GFX"], 0x8000);
+    assert_eq!(program.symbols["PAL"], 0x8000);
+    assert_eq!(program.symbols["SHIP"], 0x8004);
+    assert_eq!(program.symbols["SHIP_W"], 8);
+    assert_eq!(program.symbols["SHIP_H"], 2);
+    assert_eq!(program.symbols["SHIP_BW"], 2);
+    assert_eq!(
+        program.bytes,
+        [
+            0x00, 0x55, 0x44, 0x41, // palette port values
+            0x30, 0xC0, 0x47, 0x2C, // two rows of two bytes
+            0x01, 0x02, 0x08, // LD BC,0802H
+            0x3E, 0x02, // LD A,2
+        ]
+    );
+    // Data lines map to the .gfx lines.
+    let lines: Vec<_> = program
+        .lines
+        .iter()
+        .filter(|line| line.file == 1)
+        .map(|line| line.line)
+        .collect();
+    assert_eq!(lines, [2, 4, 5]);
+    assert_eq!(program.files, ["main.asm", "ship.gfx"]);
+}
+
+#[test]
+fn incgfx_errors_point_into_the_gfx_file() {
+    let files = MemFiles::new(&[
+        ("bad.gfx", b"mode 2\nsprite A 8x1\n..2.....\n"),
+        ("twice.gfx", b"mode 2\nsprite A 8x1\n........\n"),
+    ]);
+    let err = assemble_with(" INCGFX \"bad.gfx\"\n", &files).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "bad.gfx:3: pixel 2 is out of range in 2-colour mode"
+    );
+    let err = assemble_with("A: NOP\n INCGFX \"twice.gfx\"\n", &files).unwrap_err();
+    assert_eq!(err.file(), Some("twice.gfx"));
+    assert_eq!(err.line(), Some(2));
+    let err = assemble_with(" INCGFX \"none.gfx\"\n", &files).unwrap_err();
+    assert_eq!(err.line(), Some(1));
+    assert!(err.to_string().contains("none.gfx"), "{err}");
+    assert!(assemble_with(" INCGFX\n", &files).is_err());
+}

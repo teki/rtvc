@@ -148,3 +148,64 @@ fn indent_and_unindent_lines() {
     let (back, _) = indent_lines("      x", (0, 0), true);
     assert_eq!(back, "  x");
 }
+
+/// Timing of a frame's highlight and layout work on large files; run with
+/// `cargo test --release --lib editor_speed -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn editor_speed_on_rom_listings() {
+    let ctx = egui::Context::default();
+    for path in ["roms/TVC12_D4.64K.asm", "roms/48.rom.asm"] {
+        let text = std::fs::read_to_string(path).unwrap();
+        let font = FontId::monospace(13.0);
+        let time = |label: &str, f: &mut dyn FnMut()| {
+            let start = std::time::Instant::now();
+            for _ in 0..10 {
+                f();
+            }
+            eprintln!(
+                "{path} {label}: {:.2} ms",
+                start.elapsed().as_secs_f64() * 100.0
+            );
+        };
+        time("highlight", &mut || {
+            std::hint::black_box(highlight(SourceKind::Asm, &text));
+        });
+        time("layout job", &mut || {
+            std::hint::black_box(layout_job(SourceKind::Asm, &text, &font, true));
+        });
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            let start = std::time::Instant::now();
+            let job = layout_job(SourceKind::Asm, &text, &font, true);
+            ctx.fonts_mut(|fonts| fonts.layout_job(job));
+            eprintln!(
+                "{path} first galley: {:.2} ms",
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+            let start = std::time::Instant::now();
+            let job = layout_job(SourceKind::Asm, &text, &font, true);
+            ctx.fonts_mut(|fonts| fonts.layout_job(job));
+            eprintln!(
+                "{path} cached galley: {:.2} ms",
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+            let job = layout_job(SourceKind::Asm, &text, &font, true);
+            let start = std::time::Instant::now();
+            ctx.fonts_mut(|fonts| fonts.layout_job(job.clone()));
+            eprintln!(
+                "{path} cached job, cached galley: {:.2} ms",
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+            let mut edited = text.clone();
+            let middle = edited[..edited.len() / 2].rfind('\n').unwrap() + 1;
+            edited.insert(middle, 'x');
+            let start = std::time::Instant::now();
+            let job = layout_job(SourceKind::Asm, &edited, &font, true);
+            ctx.fonts_mut(|fonts| fonts.layout_job(job));
+            eprintln!(
+                "{path} one-line edit: {:.2} ms",
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+        });
+    }
+}

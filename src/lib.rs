@@ -25,6 +25,8 @@ pub mod expansion;
 pub mod fd1793;
 #[path = "emulator/files.rs"]
 pub mod files;
+#[path = "emulator/gfx.rs"]
+pub mod gfx;
 #[path = "emulator/hbf.rs"]
 pub mod hbf;
 #[path = "emulator/host_file.rs"]
@@ -80,6 +82,9 @@ pub mod emu;
 #[path = "ui/file_manager.rs"]
 pub mod file_manager;
 
+#[cfg(any(feature = "native", feature = "wasm-full"))]
+#[path = "ui/gfx_editor.rs"]
+pub mod gfx_editor;
 #[cfg(any(feature = "native", feature = "wasm-full"))]
 #[path = "ui/ide.rs"]
 pub mod ide;

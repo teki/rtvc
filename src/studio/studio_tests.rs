@@ -81,3 +81,24 @@ fn text_files_are_not_built() {
     let err = build(&MemoryRoot::new(), "A/notes.txt", "hi").unwrap_err();
     assert!(err.message.contains("not built"));
 }
+
+#[test]
+fn asm_builds_read_incgfx_images_from_the_store() {
+    let files = MemoryRoot::new();
+    files
+        .insert(
+            "A/art/ship.gfx",
+            b"mode 2\nsprite SHIP 8x1\n1.......\n".to_vec(),
+        )
+        .unwrap();
+    let source = "  ORG 4000H\n  RET\n  INCGFX \"../art/ship.gfx\"\n";
+    let out = build(&files, "A/src/game.asm", source).unwrap();
+    let symbols = out.symbols.unwrap();
+    assert!(symbols.contains("SHIP = 0x4001"), "{symbols}");
+    assert!(symbols.contains("SHIP_W = 0x0008"), "{symbols}");
+    files
+        .insert("A/art/bad.gfx", b"mode 2\nsprite S 7x1\n".to_vec())
+        .unwrap();
+    let err = build(&files, "A/src/game.asm", "  INCGFX \"../art/bad.gfx\"\n").unwrap_err();
+    assert_eq!((err.file.as_str(), err.line), ("A/art/bad.gfx", Some(2)));
+}

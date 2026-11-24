@@ -92,6 +92,8 @@ struct Pane {
     bar: Option<Bar>,
     /// Focus the bar's field on the next frame.
     bar_focus: bool,
+    /// Show a `.gfx` file as text instead of in the image editor.
+    image_text: bool,
     cursor: (usize, usize),
     /// A file to open once the pane knows its drive (restored settings).
     pending_open: Option<String>,
@@ -153,11 +155,41 @@ impl Default for RenumberSettings {
     }
 }
 
+/// The editor's highlighted `LayoutJob` and the gutter's, reused while
+/// their inputs are unchanged. The jobs still go to egui every frame: its
+/// galley cache keeps only what was used in the last frame, and it lays
+/// out each line separately, so an edit re-lays out one line. Skipping the
+/// highlight pass halves a frame's cost (2.2 to 1.0 ms for a 7,600-line
+/// file, native release).
+#[derive(Default)]
+struct Layouts {
+    text: Option<(TextKey, String, LayoutJob)>,
+    gutter: Option<(GutterKey, LayoutJob)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct TextKey {
+    kind: SourceKind,
+    dark: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct GutterKey {
+    lines: usize,
+    error_line: Option<usize>,
+    weak: Color32,
+    error: Color32,
+}
+
 #[derive(Default)]
 pub struct Ide {
     panes: [Pane; 2],
     buffers: BTreeMap<String, Buffer>,
     renumber: RenumberSettings,
+    /// Each pane's last editor and gutter layouts.
+    layouts: [Layouts; 2],
+    /// Each pane's image editor for `.gfx` files.
+    images: [crate::gfx_editor::GfxEditor; 2],
     files_changed: bool,
 }
 
@@ -327,6 +359,22 @@ impl Ide {
                     }
                 });
             });
+            let image = has_text
+                && self.panes[drive.index()]
+                    .file
+                    .as_deref()
+                    .is_some_and(|path| SourceKind::of(path) == SourceKind::Image);
+            if image {
+                let pane = &mut self.panes[drive.index()];
+                let label = if pane.image_text { "Image" } else { "Text" };
+                if ui
+                    .button(label)
+                    .on_hover_text("Switch between the image editor and the .gfx text")
+                    .clicked()
+                {
+                    pane.image_text = !pane.image_text;
+                }
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let pane = &self.panes[drive.index()];
                 let folder = if place.key.is_empty() {
@@ -334,11 +382,27 @@ impl Ide {
                 } else {
                     format!("{}/{}", place.key, pane.dir)
                 };
-                ui.weak(format!("{} {folder}", drive.label()));
+                // Plain labels, each only where it fits: they would cover
+                // the buttons of a narrow pane.
+                let fit = |ui: &mut egui::Ui, text: String| {
+                    let width = text.chars().count() as f32 * 7.0 + 8.0;
+                    if ui.available_width() > width {
+                        ui.add(egui::Label::new(egui::RichText::new(text).weak()).selectable(false));
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if !fit(ui, format!("{} {folder}", drive.label())) {
+                    return;
+                }
                 if let Some(path) = &pane.file {
-                    ui.weak(SourceKind::of(path).label());
-                    if self.current_buffer(drive, &place).is_some() {
-                        ui.weak(format!("{}:{}", pane.cursor.0, pane.cursor.1));
+                    let kind = SourceKind::of(path);
+                    if fit(ui, kind.label().to_string())
+                        && kind != SourceKind::Image
+                        && self.current_buffer(drive, &place).is_some()
+                    {
+                        fit(ui, format!("{}:{}", pane.cursor.0, pane.cursor.1));
                     }
                 }
             });
@@ -598,6 +662,8 @@ impl Ide {
         pane.error = None;
         pane.status.clear();
         pane.cursor = (1, 1);
+        pane.image_text = false;
+        self.images[drive.index()] = Default::default();
         if SourceKind::of(&path) == SourceKind::Binary {
             let text = match place.store.read(&path) {
                 Ok(bytes) => binary_info(&path, &bytes),
@@ -635,7 +701,7 @@ impl Ide {
             ui.label("New file:");
             let response = ui.add(
                 egui::TextEdit::singleline(name)
-                    .hint_text("game.bas, game.asm")
+                    .hint_text("game.bas, game.asm, ship.gfx")
                     .desired_width(180.0),
             );
             if !response.has_focus() && !response.lost_focus() {
@@ -833,7 +899,17 @@ impl Ide {
         let Some(buffer) = self.buffers.get_mut(&place.buffer_key(&path)) else {
             return;
         };
+        let layouts = &mut self.layouts[drive.index()];
         let kind = SourceKind::of(&path);
+        if kind == SourceKind::Image && !pane.image_text {
+            let image = &mut self.images[drive.index()];
+            if let Some(crate::gfx_editor::GfxAction::ShowText) =
+                image.ui(ui, drive.editor_id(), &mut buffer.text)
+            {
+                pane.image_text = true;
+            }
+            return;
+        }
         let error_line = pane
             .error
             .as_ref()
@@ -883,31 +959,41 @@ impl Ide {
             .auto_shrink([false; 2])
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {
-                    let lines = buffer.text.split('\n').count().max(1);
-                    let digits = lines.to_string().len().max(3);
-                    let mut gutter = LayoutJob::default();
-                    for line in 1..=lines {
-                        let color = if Some(line) == error_line {
-                            error_color(ui)
-                        } else {
-                            ui.visuals().weak_text_color()
-                        };
-                        let text = if line < lines {
-                            format!("{line:>digits$}\n")
-                        } else {
-                            format!("{line:>digits$}")
-                        };
-                        gutter.append(&text, 0.0, egui::TextFormat::simple(font.clone(), color));
+                    let gutter_key = GutterKey {
+                        lines: buffer.text.split('\n').count().max(1),
+                        error_line,
+                        weak: ui.visuals().weak_text_color(),
+                        error: error_color(ui),
+                    };
+                    if layouts
+                        .gutter
+                        .as_ref()
+                        .is_none_or(|(key, _)| *key != gutter_key)
+                    {
+                        layouts.gutter = Some((gutter_key, gutter_job(gutter_key, &font)));
                     }
-                    let gutter = ui.fonts_mut(|fonts| fonts.layout_job(gutter));
+                    let gutter = layouts.gutter.as_ref().map(|(_, job)| job.clone());
+                    let gutter = ui.fonts_mut(|fonts| fonts.layout_job(gutter.unwrap_or_default()));
                     // The editor frame is inset by its margin; match it.
                     ui.vertical(|ui| {
                         ui.add_space(egui::Margin::symmetric(4, 2).top as f32);
                         ui.add(egui::Label::new(gutter).selectable(false));
                     });
 
+                    let text_key = TextKey { kind, dark };
+                    let cache = &mut layouts.text;
                     let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
-                        let job = layout_job(kind, text.as_str(), &font, dark);
+                        let text = text.as_str();
+                        let job = match cache {
+                            Some((key, cached, job)) if *key == text_key && cached == text => {
+                                job.clone()
+                            }
+                            _ => {
+                                let job = layout_job(kind, text, &font, dark);
+                                *cache = Some((text_key, text.to_string(), job.clone()));
+                                job
+                            }
+                        };
                         ui.fonts_mut(|fonts| fonts.layout_job(job))
                     };
                     let output = egui::TextEdit::multiline(&mut buffer.text)
@@ -1217,6 +1303,34 @@ fn color(token: Token, dark: bool) -> Color32 {
         ),
     };
     if dark { dark_color } else { light_color }
+}
+
+/// Right-aligned line numbers, the error line in the error colour.
+fn gutter_job(key: GutterKey, font: &FontId) -> LayoutJob {
+    let digits = key.lines.to_string().len().max(3);
+    let mut job = LayoutJob::default();
+    let mut text = String::new();
+    let flush = |job: &mut LayoutJob, text: &mut String, color| {
+        if !text.is_empty() {
+            job.append(text, 0.0, egui::TextFormat::simple(font.clone(), color));
+            text.clear();
+        }
+    };
+    for line in 1..=key.lines {
+        let is_error = Some(line) == key.error_line;
+        if is_error {
+            flush(&mut job, &mut text, key.weak);
+        }
+        text.push_str(&format!("{line:>digits$}"));
+        if line < key.lines {
+            text.push('\n');
+        }
+        if is_error {
+            flush(&mut job, &mut text, key.error);
+        }
+    }
+    flush(&mut job, &mut text, key.weak);
+    job
 }
 
 fn layout_job(kind: SourceKind, text: &str, font: &FontId, dark: bool) -> LayoutJob {
