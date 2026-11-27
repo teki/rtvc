@@ -4,6 +4,32 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+- The BASIC 1.2 ROM listing (`roms/TVC12_D3.64K.asm`) explains the
+  floating-point arithmetic and the expression evaluator instruction by
+  instruction: addition, multiplication, division, comparison, normalizing
+  and rounding; operator precedence, string concatenation and slicing, DEF
+  function calls, the symbol table and array subscripts; and the built-in
+  functions, with the series behind ATN, SIN, EXP, LOG and SQR and the
+  numbered constants they use (`TVC12_D4.64K.asm`). It records ROM
+  quirks: strings compare by length first (`"B"<"AA"` is true), a division
+  whose result would pass 1E+63 gives 0 instead of Overflow, and `XOR`
+  ORs the high bytes (`256 XOR 256` is 256). The statements (DEF to
+  VERIFY) are explained too, with more quirks: `ELSE` needs a `:` before it,
+  `INPUT PROMPT "Q",A` is an error (a `:` must follow the prompt), and in
+  `PLOT x1,y1,x2,y2` only the last point is drawn. The screen editor in
+  `TVC12_D4.64K.asm` is explained as well: the ASCII copy of the screen,
+  the row status bytes that join wrapped rows into one line, the cursor
+  keys, insert and delete, and the 2, 4 and 16 colour renderers. So are
+  the command loop and tokenizer, with the keyword table one entry per
+  line: a line number must be 1-9999 (`0.5 PRINT 7` runs at once, `12.7`
+  becomes line 12), keywords are found without word boundaries (`TOTAL`
+  is stored as `TO` + `TAL`), and any program edit makes `CONTINUE` fail.
+  The cassette file layer in `TVC12_D7.64K.asm` (OPEN, CREATE, CLOSE,
+  character and block I/O, VERIFY) is explained with its error codes: a
+  buffered file is written as one tape block per 256 bytes, names are
+  upper-cased (`LOAD "pong.cas"` finds `PONG.CAS`), and a protected file
+  cannot be opened for reading while another file is being written.
+
 ## v0.8.13 - 2026-11-27
 
 - Linux x64 and arm64 release archives (`rtvc-linux-<arch>.tar.gz`) with the

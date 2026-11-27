@@ -207,10 +207,10 @@
 ; =============================================================================
 ; 0E48H is the cursor blink counter; 0E49H is cursor Y and 0E4AH cursor X. 0E4BH-0E4CH points into
 ; the ASCII line buffer, while 0E4DH records the cursor/line position state.
-; 0E4EH-0E4FH saves the prior cursor position. 0E50H-0E67H contains 24 row descriptors used to
-; translate editor rows into video addresses and wrap rules.
-; 0E68H-0E6AH is a mode-dependent jump or dispatch value. 0E6BH is row length (40, 20, or 10);
-; 0E6CH is character width (1, 2, or 4) in the selected colour mode.
+; 0E4EH-0E4FH saves the CU_FIX input position. 0E50H-0E67H holds a status byte per row: the
+; number of characters in the row (bits 0-6) and bit 7 when the text continues on the next row.
+; 0E68H-0E6AH is JP to the colour mode's character renderer. 0E6BH is the row length (40H, 20H or
+; 10H: 64, 32 or 16 characters); 0E6CH is the character cell width (1, 2 or 4 bytes).
 ; 0E6DH-0E94H stores the saved cursor glyph/attributes (40 bytes). 0E95H and 0E96H are the ink and
 ; paper lines used when restoring the cursor cell.
 ; 0EACH-16ABH is the CPU stack area. The stack grows downward from its high end; paint/fill
@@ -421,22 +421,23 @@ KEY_DIFF_MASK      EQU 0BEEH              ; single changed matrix bit
 TONE_DURATION      EQU 0BEFH              ; remaining timed-tone duration
 CAS_OUT_NAME       EQU 0D15H              ; output file name
 CU_BLINK           EQU 0E48H              ; cursor blink counter
-CU_Y               EQU 0E49H              ; cursor row
-CU_X               EQU 0E4AH              ; cursor column
+CU_Y               EQU 0E49H              ; cursor row (1-24)
+CU_X               EQU 0E4AH              ; cursor column (1-ED_ROW_LEN)
 ED_LINE_PTR        EQU 0E4BH              ; pointer into the ASCII line buffer
-CU_STATE           EQU 0E4DH              ; cursor/line position state
-CU_SAVED_POS       EQU 0E4EH              ; saved cursor position
-ED_ROW_DESC        EQU 0E50H              ; editor row descriptors
-ED_MODE_VECTOR     EQU 0E68H              ; mode-dependent jump/dispatch value
-ED_ROW_LEN         EQU 0E6BH              ; characters per row: 40, 20 or 10
+CU_STATE           EQU 0E4DH              ; 00H, 80H CU_FIX set, 01H reading a line
+CU_SAVED_POS       EQU 0E4EH              ; CU_FIX position: row, column
+ED_ROW_DESC        EQU 0E50H              ; row status bytes (row r at 0E4FH + r)
+ED_MODE_VECTOR     EQU 0E68H              ; JP to the colour mode's renderer
+ED_ROW_LEN         EQU 0E6BH              ; characters per row: 64, 32 or 16
 ED_CHAR_WIDTH      EQU 0E6CH              ; bytes per character cell: 1, 2 or 4
 CU_SAVE_AREA       EQU 0E6DH              ; saved glyph/attributes under the cursor
-CU_INK_LINE        EQU 0E95H              ; ink line used when restoring the cursor cell
-CU_PAPER_LINE      EQU 0E96H              ; paper line used when restoring the cursor cell
+CU_INK_LINE        EQU 0E95H              ; ink XOR paper pattern for drawing text
+CU_PAPER_LINE      EQU 0E96H              ; paper pattern for drawing and clearing
 STACK_TOP          EQU 16ACH              ; initial Z80 stack pointer (stack grows down)
 BASIC_FLAGS        EQU 1700H              ; TRACE, suppress-OK, running, file-open bits
+NEW_PENDING        EQU 1703H              ; non-zero: clear the program at the prompt
 FUNC_CLASS         EQU 1705H              ; function class
-DEVICE_NUM         EQU 1706H              ; selected device number
+TRACE_CLASS        EQU 1706H              ; TRACE output class (TRACE #n)
 RND_STATE          EQU 1709H              ; RND generator state
 CUR_LINE           EQU 170CH              ; current program line pointer
 NEXT_LINE          EQU 170EH              ; next program line pointer
@@ -444,6 +445,7 @@ NEXT_STMT          EQU 1710H              ; next statement pointer
 DATA_LINE          EQU 1712H              ; DATA line pointer
 DATA_PTR           EQU 1714H              ; DATA byte pointer
 BASIC_SP           EQU 171AH              ; BASIC stack pointer snapshot
+TEMP_PTR           EQU 171CH              ; tokenizer match start; line insert source
 VLOMEM             EQU 1720H              ; low-memory/base boundary
 TEXT_START         EQU 1722H              ; start of the BASIC program
 SYMBOL_END         EQU 1724H              ; end of the chained symbol area
@@ -453,46 +455,48 @@ INPUT_BUFFER       EQU 1831H              ; INPUT buffer
 
 ; SYS ROM routines and tables defined in TVC12_D3.64K.asm; both halves of the SYS bank are
 ; visible together whenever SYS is mapped.
-LE002                          EQU E002H
-LE053                          EQU E053H
-LE104                          EQU E104H
-LE10E                          EQU E10EH
-LE117                          EQU E117H
+BASIC_DEF                      EQU E002H
+BASIC_DIM                      EQU E053H
+BASIC_ELSE                     EQU E104H
+BASIC_END                      EQU E10EH
+BASIC_EXT                      EQU E117H
 BASIC_FOR                      EQU E15CH
 BASIC_INPUT                    EQU E1CBH
-LE21B                          EQU E21BH
+BASIC_IMPLICIT_LET             EQU E3BCH
+BASIC_READ                     EQU E21BH
 BASIC_IF                       EQU E2EEH
-LE332                          EQU E332H
+BASIC_ON                       EQU E332H
 BASIC_GOSUB                    EQU E382H
 BASIC_GOTO                     EQU E3B2H
 BASIC_LET                      EQU E3C1H
-LE452                          EQU E452H
+BASIC_LOMEM                    EQU E452H
 BASIC_NEXT                     EQU E4B6H
 BASIC_OUT                      EQU E542H
 BASIC_POKE                     EQU E553H
-LE570                          EQU E570H
+BASIC_LPRINT                   EQU E570H
 BASIC_PRINT                    EQU E573H
-LE6C7                          EQU E6C7H
-LE6F4                          EQU E6F4H
+BASIC_RANDOMIZE                EQU E6C7H
+RND_STIR                       EQU E6D8H
+BASIC_RESTORE                  EQU E6F4H
 BASIC_RETURN                   EQU E70FH
 BASIC_GRAPHICS                 EQU E733H
 BASIC_PLOT                     EQU E754H
 BASIC_SET                      EQU E790H
 BASIC_SOUND                    EQU E833H
-LE89B                          EQU E89BH
+BASIC_CLOSE                    EQU E89BH
 BASIC_OPEN                     EQU E8C9H
-LE910                          EQU E910H
+BASIC_GET                      EQU E910H
 BASIC_LOAD                     EQU E951H
 BASIC_SAVE                     EQU E982H
-LE9D3                          EQU E9D3H
+BASIC_VERIFY                   EQU E9D3H
 EVAL_NUMERIC_ARGUMENT          EQU EA68H
-LEA82                          EQU EA82H
-LEA9A                          EQU EA9AH
-LEA9F                          EQU EA9FH
-LEABE                          EQU EABEH
-LEAC3                          EQU EAC3H
-LEACD                          EQU EACDH
-LEAD2                          EQU EAD2H
+RST18_CONST                    EQU EA82H
+RST18_PUSH_Y                   EQU EA9AH
+RST18_PUSH_X                   EQU EA9FH
+RST18_POP_Y                    EQU EABEH
+RST18_POP_X                    EQU EAC3H
+RST18_SET_Y                    EQU EACDH
+RST18_SET_X                    EQU EAD2H
 BASIC_FREE                     EQU EC4CH
 FN_REC_VERNUM                  EQU F094H
 FP_SUB                         EQU F48EH
@@ -502,9 +506,9 @@ FP_DIV                         EQU F5FBH
 FP_NEGATE                      EQU F726H
 ASCII_TO_FP                    EQU F914H
 DISCARD_NUMBER                 EQU FA1BH
-LFA92                          EQU FA92H
+DUP_NUMBER                     EQU FA92H
 STACK_NUMBER_TO_INTEGER        EQU FAC3H
-LFB28                          EQU FB28H
+STORE_NUMBER_VAR               EQU FB28H
 FOLD_CASE_DE                   EQU FBBFH
 POP_LINE_NUMBER_FIND           EQU FBDEH
 CHANNEL_ONLY                   EQU FBECH
@@ -593,16 +597,16 @@ BASIC_STATEMENT_JUMP_TABLE:
     DW BASIC_NEXT_STATEMENT               ; FDH :
     DW BASIC_REM_ENTRY                    ; FCH REM
     DW BASIC_DATA_ENTRY                   ; FBH DATA
-    DW LE89B                              ; FAH CLOSE
+    DW BASIC_CLOSE                              ; FAH CLOSE
     DW BASIC_CLS                          ; F9H CLS
     DW BASIC_CONTINUE                     ; F8H CONTINUE
-    DW LE002                              ; F7H DEF
-    DW LDD93                              ; F6H DELETE
-    DW LE053                              ; F5H DIM
-    DW LE104                              ; F4H ELSE
-    DW LE10E                              ; F3H END
+    DW BASIC_DEF                              ; F7H DEF
+    DW BASIC_DELETE                     ; F6H DELETE
+    DW BASIC_DIM                              ; F5H DIM
+    DW BASIC_ELSE                              ; F4H ELSE
+    DW BASIC_END                              ; F3H END
     DW BASIC_FOR                          ; F2H FOR
-    DW LE910                              ; F1H GET
+    DW BASIC_GET                              ; F1H GET
     DW BASIC_GOSUB                        ; F0H GOSUB
     DW BASIC_GOTO                         ; EFH GOTO
     DW BASIC_GRAPHICS                     ; EEH GRAPHICS
@@ -612,20 +616,20 @@ BASIC_STATEMENT_JUMP_TABLE:
     DW BASIC_LIST                         ; EAH LIST
     DW BASIC_LLIST_ENTRY                  ; E9H LLIST
     DW BASIC_LOAD                         ; E8H LOAD
-    DW LE452                              ; E7H LOMEM
+    DW BASIC_LOMEM                              ; E7H LOMEM
     DW BASIC_NEW                          ; E6H NEW
     DW BASIC_NEXT                         ; E5H NEXT
     DW BASIC_COMMAND_LOOP                 ; E4H OK
-    DW LE332                              ; E3H ON
+    DW BASIC_ON                              ; E3H ON
     DW BASIC_OPEN                         ; E2H OPEN
     DW BASIC_PRINT                        ; E1H OUTPUT
     DW BASIC_OUT                          ; E0H OUT
     DW BASIC_PLOT                         ; DFH PLOT
     DW BASIC_POKE                         ; DEH POKE
     DW BASIC_PRINT                        ; DDH PRINT
-    DW LE6C7                              ; DCH RANDOMIZE
-    DW LE21B                              ; DBH READ
-    DW LE6F4                              ; DAH RESTORE
+    DW BASIC_RANDOMIZE                              ; DCH RANDOMIZE
+    DW BASIC_READ                              ; DBH READ
+    DW BASIC_RESTORE                              ; DAH RESTORE
     DW BASIC_RETURN                       ; D9H RETURN
     DW BASIC_RUN                          ; D8H RUN
     DW BASIC_SAVE                         ; D7H SAVE
@@ -633,9 +637,9 @@ BASIC_STATEMENT_JUMP_TABLE:
     DW BASIC_SOUND                        ; D5H SOUND
     DW LFFA3                              ; D4H STOP
     DW BASIC_TRACE                        ; D3H TRACE
-    DW LE9D3                              ; D2H VERIFY
-    DW LE117                              ; D1H EXT
-    DW LE570                              ; D0H LPRINT
+    DW BASIC_VERIFY                              ; D2H VERIFY
+    DW BASIC_EXT                              ; D1H EXT
+    DW BASIC_LPRINT                              ; D0H LPRINT
 
 ; -----------------------------------------------------------------------------
 ; RST 18H ARITHMETIC DISPATCH TABLE
@@ -654,21 +658,21 @@ BASIC_STATEMENT_JUMP_TABLE:
 ;   function argument onto the stack.
 ; -----------------------------------------------------------------------------
 RST18_JUMP_TABLE:
-    DW FP_ADD                             ; op 00H
-    DW FP_DIV                             ; op 01H
-    DW FP_MUL                             ; op 02H
-    DW FP_SUB                             ; op 03H
-    DW FP_NEGATE                          ; op 04H
-    DW LEA82                              ; op 05H CONST: one extra byte, the constant number
-    DW LEA9F                              ; op 06H
-    DW LEA9A                              ; op 07H
-    DW LEAD2                              ; op 08H
-    DW LEACD                              ; op 09H
-    DW LEAC3                              ; op 0AH
-    DW LEABE                              ; op 0BH
-    DW LFA92                              ; op 0CH
-    DW LFB28                              ; op 0DH
-    DW EVAL_NUMERIC_ARGUMENT              ; op 0EH
+    DW FP_ADD                           ; op 00H ADD: x + y
+    DW FP_DIV                           ; op 01H DIV: x / y
+    DW FP_MUL                           ; op 02H MUL: x * y
+    DW FP_SUB                           ; op 03H SUB: x - y
+    DW FP_NEGATE                        ; op 04H NEG: -y
+    DW RST18_CONST                      ; op 05H CONST: push constant n (the next byte)
+    DW RST18_PUSH_X                     ; op 06H PUSH_X: push FP_X
+    DW RST18_PUSH_Y                     ; op 07H PUSH_Y: push FP_Y
+    DW RST18_SET_X                      ; op 08H SET_X: FP_X = y, kept
+    DW RST18_SET_Y                      ; op 09H SET_Y: FP_Y = y, kept
+    DW RST18_POP_X                      ; op 0AH POP_X: FP_X = y, dropped
+    DW RST18_POP_Y                      ; op 0BH POP_Y: FP_Y = y, dropped
+    DW DUP_NUMBER                       ; op 0CH DUP: push a copy of y
+    DW STORE_NUMBER_VAR                 ; op 0DH STORE: pop y into the variable at HL
+    DW EVAL_NUMERIC_ARGUMENT            ; op 0EH ARG: push a "(" expression ")"
 
 ; -----------------------------------------------------------------------------
 ; INTELLIGENT SOFTWARE COPYRIGHT
@@ -686,35 +690,57 @@ INTELLIGENT_SOFTWARE_COPYRIGHT:
 ; -----------------------------------------------------------------------------
 ; NUMBERED FLOATING-POINT CONSTANTS
 ; -----------------------------------------------------------------------------
-;
-; Forty constants stored in the BASIC arithmetic-stack number format.
-;
-; Each entry occupies seven bytes: a six-byte BCD mantissa followed by a characteristic byte. The
-; arithmetic stack normally adds overflow and bookkeeping bytes around this representation, so the
-; ROM table stores only the constant payload.
-;
-; The published listing identifies entry 0 as 0.5, entry 1 as 1.0, entry 34 as PI, and entry 35 as
-; PI/2. Other entries are addressed by number from the RST 18H constant-loading operation.
+; Forty constants for RST 18H CONST n (RST18_CONST in D3), 7 bytes each:
+; the guard byte, five mantissa bytes (lowest first) and the sign/exponent
+; byte, as a stack number without its type and overflow bytes. Entries 5-8,
+; 12-16 and 18-23 are the coefficients of the ATN, EXP and LOG
+; approximations (c5 .. c23 there); 25-29 are the SIN series coefficients,
+; tuned versions of -1/3!, 1/5!, -1/7!, 1/9!, -1/11!.
 ; -----------------------------------------------------------------------------
 NUMBERED_FP_CONSTANTS:
-    DB 00H, 00H, 00H, 00H, 00H, 50H, 3FH, 00H, 00H, 00H, 00H, 00H, 10H, 40H, 31H, 24H ; |.....P?......@1$|
-    DB 19H, 49H, 79H, 26H, 3FH, 57H, 07H, 08H, 05H, 32H, 17H, 40H, 69H, 75H, 80H, 50H ; |.Iy&?W...2.@iu.P|
-    DB 20H, 73H, 3FH, 74H, 48H, 34H, 08H, 40H, 14H, C0H, 98H, 88H, 84H, 26H, 00H, 72H ; | s?tH4.@.....&.r|
-    DB BFH, 19H, 89H, 03H, 25H, 20H, 43H, 40H, 99H, 45H, 58H, 22H, 52H, 47H, 40H, 07H ; |....% C@.EX"RG@.|
-    DB 38H, 96H, 88H, 85H, 86H, 3FH, 00H, 00H, 00H, 00H, 51H, 11H, 40H, 23H, 70H, 49H ; |8....?....Q.@#pI|
-    DB 46H, 25H, 29H, 3CH, 06H, 95H, 88H, 64H, 44H, 50H, 42H, 63H, 75H, 99H, 82H, 00H ; |F%)<...dDPBcu...|
-    DB 14H, 41H, 16H, 65H, 64H, 73H, 28H, 33H, 3EH, 01H, 79H, 97H, 92H, 08H, 10H, 43H ; |.A.eds(3>.y....C|
-    DB 97H, 10H, 08H, 94H, 20H, 11H, 42H, 99H, 92H, 50H, 58H, 02H, 23H, 40H, 90H, 37H ; |.... .B..PX.#@.7|
-    DB 14H, 68H, 15H, 29H, C0H, 57H, 15H, 49H, 03H, 63H, 31H, 40H, 78H, 14H, 60H, 81H ; |.h.).W.I.c1@x.`.|
-    DB 35H, 67H, BFH, 42H, 95H, 06H, 04H, 07H, 10H, C1H, 21H, 40H, 81H, 69H, 96H, 16H ; |5g.B......!@.i..|
-    DB 41H, 67H, 54H, 04H, 80H, 90H, 81H, C0H, 07H, 38H, 96H, 88H, 85H, 86H, 3FH, 88H ; |AgT......8....?.|
-    DB 60H, 66H, 66H, 66H, 16H, BFH, 56H, 20H, 07H, 33H, 33H, 83H, 3DH, 31H, 82H, 32H ; |`fff..V .33.=1.2|
-    DB 08H, 84H, 19H, BCH, 78H, 06H, 71H, 39H, 52H, 27H, 3AH, 60H, 40H, 46H, 83H, 86H ; |....x.q9R':`@F..|
-    DB 23H, B8H, 00H, 00H, 00H, 07H, 36H, 22H, 3FH, 00H, 00H, 00H, 27H, 44H, 89H, 3FH ; |#.....6"?...'D.?|
-    DB 17H, 60H, 76H, 27H, 62H, 31H, 3FH, 31H, 51H, 79H, 57H, 29H, 57H, 41H, 59H, 53H ; |.`v'b1?1QyW)WAYS|
-    DB 26H, 59H, 41H, 31H, 40H, 79H, 26H, 63H, 79H, 70H, 15H, 40H, 20H, 51H, 75H, 19H ; |&YA1@y&cyp.@ Qu.|
-    DB 47H, 10H, 40H, 98H, 55H, 77H, 98H, 35H, 52H, 3FH, 00H, 00H, 00H, 80H, 76H, 32H ; |G.@.Uw.5R?....v2|
-    DB 44H, 00H, 99H, 99H, 99H, 99H, 99H, 7EH                                         ; |D......~|
+    DB 00H, 00H, 00H, 00H, 00H, 50H, 3FH ;  0: 5.00000000000E-1 (.5)
+    DB 00H, 00H, 00H, 00H, 00H, 10H, 40H ;  1: 1.00000000000E+0 (1)
+    DB 31H, 24H, 19H, 49H, 79H, 26H, 3FH ;  2: 2.67949192431E-1 (TAN 15deg)
+    DB 57H, 07H, 08H, 05H, 32H, 17H, 40H ;  3: 1.73205080757E+0 (SQR 3)
+    DB 69H, 75H, 80H, 50H, 20H, 73H, 3FH ;  4: 7.32050807569E-1 (SQR 3 - 1)
+    DB 74H, 48H, 34H, 08H, 40H, 14H, C0H ;  5: -1.44008344874E+0 (ATN c5)
+    DB 98H, 88H, 84H, 26H, 00H, 72H, BFH ;  6: -7.20026848898E-1 (ATN c6)
+    DB 19H, 89H, 03H, 25H, 20H, 43H, 40H ;  7: 4.32025038919E+0 (ATN c7)
+    DB 99H, 45H, 58H, 22H, 52H, 47H, 40H ;  8: 4.75222584599E+0 (ATN c8)
+    DB 07H, 38H, 96H, 88H, 85H, 86H, 3FH ;  9: 8.68588963807E-1 (2/LN 10)
+    DB 00H, 00H, 00H, 00H, 51H, 11H, 40H ; 10: 1.15100000000E+0 (LN10/2 = #10 + #11)
+    DB 23H, 70H, 49H, 46H, 25H, 29H, 3CH ; 11: 2.92546497023E-4
+    DB 06H, 95H, 88H, 64H, 44H, 50H, 42H ; 12: 5.04464889506E+2 (EXP c12)
+    DB 63H, 75H, 99H, 82H, 00H, 14H, 41H ; 13: 1.40082997563E+1 (EXP c13)
+    DB 16H, 65H, 64H, 73H, 28H, 33H, 3EH ; 14: 3.32873646516E-2 (EXP c14)
+    DB 01H, 79H, 97H, 92H, 08H, 10H, 43H ; 15: 1.00892977901E+3 (EXP c15)
+    DB 97H, 10H, 08H, 94H, 20H, 11H, 42H ; 16: 1.12094081097E+2 (EXP c16)
+    DB 99H, 92H, 50H, 58H, 02H, 23H, 40H ; 17: 2.30258509299E+0 (LN 10)
+    DB 90H, 37H, 14H, 68H, 15H, 29H, C0H ; 18: -2.91568143790E+0 (LOG c18)
+    DB 57H, 15H, 49H, 03H, 63H, 31H, 40H ; 19: 3.16303491557E+0 (LOG c19)
+    DB 78H, 14H, 60H, 81H, 35H, 67H, BFH ; 20: -6.73581601478E-1 (LOG c20)
+    DB 42H, 95H, 06H, 04H, 07H, 10H, C1H ; 21: -1.00704069542E+1 (LOG c21)
+    DB 21H, 40H, 81H, 69H, 96H, 16H, 41H ; 22: 1.69669814021E+1 (LOG c22)
+    DB 67H, 54H, 04H, 80H, 90H, 81H, C0H ; 23: -8.19080045467E+0 (LOG c23)
+    DB 07H, 38H, 96H, 88H, 85H, 86H, 3FH ; 24: 8.68588963807E-1 (2/LN 10)
+    DB 88H, 60H, 66H, 66H, 66H, 16H, BFH ; 25: -1.66666666088E-1 (about -1/3!)
+    DB 56H, 20H, 07H, 33H, 33H, 83H, 3DH ; 26: 8.33333072056E-3 (about 1/5!)
+    DB 31H, 82H, 32H, 08H, 84H, 19H, BCH ; 27: -1.98408328231E-4 (about -1/7!)
+    DB 78H, 06H, 71H, 39H, 52H, 27H, 3AH ; 28: 2.75239710678E-6 (about 1/9!)
+    DB 60H, 40H, 46H, 83H, 86H, 23H, B8H ; 29: -2.38683464060E-8 (about -1/11!)
+    DB 00H, 00H, 00H, 07H, 36H, 22H, 3FH ; 30: 2.23607000000E-1 (SQR start value: #30 + #31 * m)
+    DB 00H, 00H, 00H, 27H, 44H, 89H, 3FH ; 31: 8.94427000000E-1
+    DB 17H, 60H, 76H, 27H, 62H, 31H, 3FH ; 32: 3.16227766017E-1 (1/SQR 10)
+    DB 31H, 51H, 79H, 57H, 29H, 57H, 41H ; 33: 5.72957795131E+1 (180/PI)
+    DB 59H, 53H, 26H, 59H, 41H, 31H, 40H ; 34: 3.14159265359E+0 (PI)
+FP_CONST_PI_2:
+    DB 79H, 26H, 63H, 79H, 70H, 15H, 40H ; 35: 1.57079632679E+0 (PI/2)
+FP_CONST_PI_3:
+    DB 20H, 51H, 75H, 19H, 47H, 10H, 40H ; 36: 1.04719755120E+0 (PI/3)
+FP_CONST_PI_6:
+    DB 98H, 55H, 77H, 98H, 35H, 52H, 3FH ; 37: 5.23598775598E-1 (PI/6)
+    DB 00H, 00H, 00H, 80H, 76H, 32H, 44H ; 38: 3.27680000000E+4 (32768)
+    DB 00H, 99H, 99H, 99H, 99H, 99H, 7EH ; 39: 9.99999999900E+62 (the largest number)
 
 ; -----------------------------------------------------------------------------
 ; SYSTEM INITIALIZATION
@@ -3419,31 +3445,33 @@ CH_POS_SET:
     RET C
     JP PIXEL_ADDRESS
 
-; EDITOR routine jump table; first byte is the routine count, followed by routine addresses.
-
+; =============================================================================
+; SCREEN EDITOR (device class 2)
+; =============================================================================
+; The editor keeps the text of the screen twice: as video pixels and as an
+; ASCII screen at 0100H-06FFH, 24 rows of 64 bytes (row r, column c at
+; 0100H + (r-1)*64 + c-1). Only the first ED_ROW_LEN bytes of a row are used:
+; 40H, 20H or 10H characters in the 2, 4 and 16 colour modes (64, 32 and 16;
+; 40 A's fit one row after GRAPHICS 2 in the emulator).
+;
+; CU_Y/CU_X hold the cursor's 1-based row and column, read together as
+; LD BC,(CU_Y): C = row, B = column. A row status byte per row at ED_ROW_DESC
+; (row r at 0E4FH + r) holds the number of characters typed in that row in
+; bits 0-6; bit 7 means the text continues on the next row. Rows linked this
+; way form a paragraph (one logical line); RETURN reads back a whole
+; paragraph, and typing past the end of a row links a new row below.
+;
+; Character output (ED_CHOUT) and keyboard input share EDITOR_CHAR_DISPATCH:
+; codes 20H-DFH are drawn, the others are looked up in EDITOR_COMMAND_TABLE.
+; CR only returns to column 1 and LF moves below the paragraph keeping the
+; column (PRINT "ABCD";CHR$(13);"X" shows XBCD; checked in the emulator).
+;
+; CU_STATE: 00H a fresh input; 80H CU_FIX saved the position to read from;
+; 01H a paragraph is being returned one character per call.
 ; -----------------------------------------------------------------------------
 ; EDITOR DEVICE JUMP TABLE
 ; -----------------------------------------------------------------------------
-;
-; Counted table of the five public editor functions.
-;
-; The count byte is 05H. Entries select ED_INT, ED_CHIN_OUT, ED_BKIN_OUT, CU_POS, and CU_FIX
-; respectively. The operating-system function dispatcher uses this table in the same way as the
-; VIDEO table, allowing callers to use function numbers instead of hard-coded implementation
-; addresses.
-;
-; Entry:
-;   Function number selected by the OS dispatcher.
-;
-; Exit:
-;   A routine address from the table.
-;
-; Effects:
-;   Read-only ROM data.
-;
-; Destroys:
-;   None.
-; -----------------------------------------------------------------------------
+
 EDITOR_JUMP_TABLE:
     DB 05H                                ; 5 functions
     DW ED_INT                             ; 0  interrupt: blink the cursor
@@ -3452,1209 +3480,872 @@ EDITOR_JUMP_TABLE:
     DW CU_POS                             ; 3  position the cursor
     DW CU_FIX                             ; 4  save the cursor position
 
-; Cursor blink phase at 0E48H: 00H..14H shows the saved cell and 80H..94H shows the cursor
-; overlay.
-
 ; -----------------------------------------------------------------------------
 ; EDITOR 00 - CURSOR INTERRUPT
 ; -----------------------------------------------------------------------------
-;
-; Times the cursor blink and temporarily overlays the cursor glyph without damaging the underlying
-; screen.
-;
-; The interrupt entry increments the cursor phase at 0E48H. Phases 00H..14H leave the saved
-; character visible; phases 80H..94H show a cursor glyph. When the cursor is shown, LOCK_KEY
-; selects the normal, inverse CTRL, inverse SHIFT, or inverse ALT cursor code (7FH, 9EH, 9FH, or
-; 8FH).
-;
-; At the transition points the routine jumps to CU_SAVE_SCREEN at D420H or CU_RESTORE_SCREEN at
-; D491H. Those helpers copy the complete character-shaped video area, not merely an ASCII code, so
-; the cursor can overlay arbitrary graphics and restore them exactly.
-;
-; Entry:
-;   No public arguments; invoked by the cursor/sound interrupt service.
-;
-; Exit:
-;   No public return value.
-;
-; Effects:
-;   May save, overwrite, and restore ten raster rows at the current cursor position; updates blink
-;   phase.
-;
-; Destroys:
-;   AF, BC, DE, HL, IY according to the save/restore path.
+; Called on every interrupt while INT_DES bit 2 is clear (only while
+; ED_CHIN waits for a key). CU_BLINK counts 00H-14H with the cell shown,
+; then 80H-94H with the cursor glyph drawn over it: 20 ticks (0.4 s) each.
+; The glyph shows the lock mode: 7FH none, 9EH CTRL, 9FH SHIFT, 8FH ALT.
 ; -----------------------------------------------------------------------------
+
 ED_INT:
-    LD A,50H
+    LD A,50H                            ; U0 U1 VID SYS: video RAM at 8000H
     OUT (02H),A
     LD HL,CU_BLINK
-    LD BC,(CU_Y)
+    LD BC,(CU_Y)                        ; C = row, B = column
     INC (HL)
     LD A,94H
-    SUB (HL)
-    JR Z,LCFD0
-    CP 80H
-    RET NZ
-    LD (HL),A
+    SUB (HL)                            ; 94H - counter
+    JR Z,ED_INT_RESTORE                 ; counter 94H: restore the cell (and set 00H)
+    CP 80H                              ; counter 14H?
+    RET NZ                              ; no: nothing to do
+    LD (HL),A                           ; counter = 80H
     LD A,(LOCK_KEY)
-    LD D,7FH
+    LD D,7FH                            ; no lock
     OR A
-    JR Z,LCFCC
-    LD D,9EH
+    JR Z,ED_INT_DRAW
+    LD D,9EH                            ; CTRL (bit 0)
     RRCA
-    JR C,LCFCC
-    LD D,9FH
+    JR C,ED_INT_DRAW
+    LD D,9FH                            ; SHIFT (bit 1)
     RRCA
-    JR C,LCFCC
-    LD D,8FH
+    JR C,ED_INT_DRAW
+    LD D,8FH                            ; ALT
 
-LCFCC:
+ED_INT_DRAW:
     LD A,D
-    JP CU_SAVE_SCREEN
+    JP EDITOR_DRAW_CHAR                 ; draw the cursor glyph at the cursor
 
-LCFD0:
+ED_INT_RESTORE:
     LD (HL),A
-    JP CU_RESTORE_SCREEN
-
-; EDITOR_INIT installs the RAM renderer dispatch at 0E68H, row width at 0E6BH, and character width
-; at 0E6CH.
+    JP CU_RESTORE_CELL
 
 ; -----------------------------------------------------------------------------
 ; EDITOR INITIALIZATION
 ; -----------------------------------------------------------------------------
-;
-; Clears the editor workspace, homes the cursor, initializes row metadata, and installs
-; mode-specific render parameters.
-;
-; The routine clears 0E48H..0E67H, which contains cursor state and one occupancy byte for each of
-; the 24 character rows. It sets the cursor to row 1, column 1 and fills the ASCII screen buffer
-; at 0100H with spaces.
-;
-; It then indexes EDITOR_MODE_TABLE at D007H using GR_MODE and copies the selected renderer entry,
-; row width, and bytes-per-character into the editor work area. The three descriptors are mode 2:
-; D3ADH/40 columns/1 byte, mode 4: D3BCH/20 columns/2 bytes, and mode 16: D3D9H/10 columns/4
-; bytes. Subsequent editor operations therefore avoid repeated mode tests.
-;
-; Entry:
-;   GR_MODE at 0B73H.
-;
-; Exit:
-;   Cursor and editor workspace reset; 0E68H renderer dispatch and 0E6BH row width are installed.
-;
-; Effects:
-;   Clears the editor ASCII buffer and internal row metadata; does not itself clear video RAM (CLS
-;   does that around this call).
-;
-; Destroys:
-;   AF, BC, DE, HL.
+; Clears 0E48H-0E67H (cursor state and the row status bytes), puts the
+; cursor at row 1, column 1, fills the ASCII screen with spaces and copies
+; the colour mode's EDITOR_MODE_TABLE entry to ED_MODE_VECTOR as
+; JP renderer, ED_ROW_LEN and ED_CHAR_WIDTH. Video RAM is not cleared.
 ; -----------------------------------------------------------------------------
+
 EDITOR_INIT:
     LD HL,CU_BLINK
-    LD B,20H
+    LD B,20H                            ; 32 bytes
     XOR A
 
-LCFDA:
+EDITOR_INIT_CLEAR:
     LD (HL),A
     INC HL
-    DJNZ LCFDA
-    LD HL,0101H
+    DJNZ EDITOR_INIT_CLEAR
+    LD HL,0101H                         ; row 1, column 1
     LD (CU_Y),HL
-    LD HL,0100H
+    LD HL,0100H                         ; the ASCII screen
     LD DE,0101H
-    LD BC,05FFH
-    LD (HL),20H
+    LD BC,05FFH                         ; 1536 bytes
+    LD (HL),20H                         ; of spaces
     LDIR
-    LD A,(COLOR_MODE)
-    ADD A,A
+    LD A,(COLOR_MODE)                   ; 0, 1 or 2
+    ADD A,A                             ; 4 bytes per entry
     ADD A,A
     LD HL,EDITOR_MODE_TABLE
     LD C,A
-    ADD HL,BC
+    ADD HL,BC                           ; (B = 0 after the LDIR)
     LD DE,ED_MODE_VECTOR
-    LD A,C3H
+    LD A,C3H                            ; JP
     LD (DE),A
     INC DE
-    LD C,04H
+    LD C,04H                            ; renderer, row length, cell width
     LDIR
     RET
 
-; Editor mode descriptor table; each four-byte entry holds routine address, row width, and bits
-; per pixel.
+; Per colour mode: renderer, characters per row, bytes per character cell.
 
-; -----------------------------------------------------------------------------
-; EDITOR MODE DESCRIPTORS
-; -----------------------------------------------------------------------------
-;
-; Three four-byte descriptors containing renderer address, row width, and video bytes per
-; character.
-;
-; Entries are D3ADH,40H,01H for mode 2; D3BCH,20H,02H for mode 4; and D3D9H,10H,04H for mode 16.
-; EDITOR_INIT copies the selected descriptor into RAM so the editor can render and move rows using
-; a mode-independent set of helpers.
-;
-; Entry:
-;   Index = GR_MODE (0..2).
-;
-; Exit:
-;   Renderer entry and geometry constants.
-;
-; Effects:
-;   Read-only ROM data.
-;
-; Destroys:
-;   None.
-; -----------------------------------------------------------------------------
 EDITOR_MODE_TABLE:
-    DB ADH, D3H, 40H, 01H, BCH, D3H, 20H, 02H, D9H, D3H, 10H, 04H                     ; |..@... .....|
+    DW EDITOR_RENDER_MODE2              ; 2 colours:
+    DB 40H, 01H                         ; 64 characters, 1 byte each
+    DW EDITOR_RENDER_MODE4              ; 4 colours:
+    DB 20H, 02H                         ; 32 characters, 2 bytes each
+    DW EDITOR_RENDER_MODE16             ; 16 colours:
+    DB 10H, 04H                         ; 16 characters, 4 bytes each
 
-; CFIX routine (EDITOR 04); notes the current cursor position.
-; Current and saved editor cursor positions are kept at 0E49H and 0E4EH as one-based column/row
-; pairs.
+; -----------------------------------------------------------------------------
+; EDITOR 04 - CU_FIX: FIX THE INPUT START
+; -----------------------------------------------------------------------------
+; Saves the cursor position in CU_SAVED_POS and sets CU_STATE = 80H, so that
+; the next RETURN returns the text from there instead of from the start of
+; the paragraph (INPUT does this after printing its prompt).
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; EDITOR 04 - SAVE CURSOR POSITION
-; -----------------------------------------------------------------------------
-;
-; Copies the current cursor position to the saved-position pair and marks it valid for the next
-; input operation.
-;
-; The current row/column pair at 0E49H is copied to 0E4EH. Writing 80H to 0E4DH tells ED_CHIN_OUT
-; and ED_BKIN_OUT to begin returning characters at this saved position rather than at the start of
-; the paragraph. This permits a caller to place a prompt or other prefix before a subsequent input
-; field.
-;
-; Entry:
-;   No public arguments.
-;
-; Exit:
-;   No public return value.
-;
-; Effects:
-;   Updates saved cursor position and input-start state.
-;
-; Destroys:
-;   AF, HL.
-; -----------------------------------------------------------------------------
 CU_FIX:
     LD HL,(CU_Y)
     LD (CU_SAVED_POS),HL
     LD A,80H
-    JR LD039
+    JR ED_SET_STATE
 
 ; -----------------------------------------------------------------------------
-; EDITOR 03 - POSITION CURSOR
+; EDITOR 03 - CU_POS: POSITION THE CURSOR
 ; -----------------------------------------------------------------------------
-;
-; Validates and installs a requested editor row and column.
-;
-; B is the one-based column and C the one-based row. A zero in either register leaves that
-; coordinate unchanged. The accepted column range is 1..16, 1..32, or 1..64 depending on mode;
-; rows range from 1 to 24. Invalid coordinates return F6H without changing the corresponding valid
-; position.
-;
-; Entry:
-;   B = column (mode-dependent); C = row; zero means retain the current coordinate.
-;
-; Exit:
-;   A = 00H on success; A = F6H for an impossible position.
-;
-; Effects:
-;   Updates 0E49H cursor coordinates and clears the cursor-positioning status.
-;
-; Destroys:
-;   AF, HL.
+; Entry:  B = column (1-ED_ROW_LEN), C = row (1-24); 0 keeps that coordinate.
+; Exit:   A = 00H, CU_STATE = 00H; A = F6H if a value is out of range (the
+;         cursor is unchanged).
 ; -----------------------------------------------------------------------------
+
 CU_POS:
-    LD HL,(CU_Y)
+    LD HL,(CU_Y)                        ; L = row, H = column
     LD A,B
     OR A
-    JR Z,LD02B
+    JR Z,CU_POS_ROW                     ; keep the column
     LD A,(ED_ROW_LEN)
     CP B
-    JR C,LD03E
+    JR C,CU_POS_ERROR                   ; past the row length
     LD H,B
 
-LD02B:
+CU_POS_ROW:
     LD A,C
     OR A
-    JR Z,LD035
-    LD A,18H
+    JR Z,CU_POS_SET                     ; keep the row
+    LD A,18H                            ; 24 rows
     CP C
-    JR C,LD03E
+    JR C,CU_POS_ERROR
     LD L,C
 
-LD035:
+CU_POS_SET:
     LD (CU_Y),HL
 
-LD038:
-    XOR A
+ED_CLEAR_STATE:
+    XOR A                               ; CU_STATE = 00H
 
-LD039:
-    LD (CU_STATE),A
-    XOR A
+ED_SET_STATE:
+    LD (CU_STATE),A                     ; CU_STATE = A
+    XOR A                               ; no error
     RET
 
-LD03E:
-    LD A,F6H
+CU_POS_ERROR:
+    LD A,F6H                            ; error F6H
     RET
 
 ; -----------------------------------------------------------------------------
 ; EDITOR 02 - BLOCK INPUT/OUTPUT
 ; -----------------------------------------------------------------------------
-;
-; Routes counted block transfers through the editor's character input or output path.
-;
-; The routine prepares INK and PAPER line bytes, selects the generic OUT-CHARS or IN-CHARS
-; wrapper, and supplies the editor-specific character routine as the per-byte operation. Output
-; stores characters into the editor screen at the cursor; input reads the paragraph represented by
-; the editor's ASCII buffer.
-;
-; The documented return codes are 00H for success and FAH when the transfer crosses the allowed
-; high-memory boundary. The reference notes a defect in the generic boundary-checking wrapper, so
-; callers should not assume every overrun is recovered cleanly.
-;
-; Entry:
-;   DE = transfer buffer; BC = byte count; OS direction selects input or output.
-;
-; Exit:
-;   A = 00H or FAH/error from the block transfer.
-;
-; Effects:
-;   Reads/writes caller memory and editor ASCII/video state.
-;
-; Destroys:
-;   AF, BC, DE, HL, alternate registers.
+; Repeats ED_CHOUT or ED_CHIN for a counted buffer through the generic
+; OUT_CHARS_SAFE / IN_CHARS_SAFE wrappers. The sign flag from the dispatcher
+; selects the direction (M: input).
 ; -----------------------------------------------------------------------------
+
 ED_BKIN_OUT:
     EXX
-    CALL EDITOR_COLOR_BYTES
+    CALL EDITOR_COLOR_BYTES             ; paper and ink patterns (flags kept)
     EXX
-    LD HL,LD0B7
-    JP P,OUT_CHARS_SAFE
-    LD HL,LD058
-    JP IN_CHARS_SAFE
-
-; Input-start state at 0E4DH: 00H starts a new edit, 01H requests the next character of a
-; completed paragraph, and 80H uses CU_FIX's saved position.
+    LD HL,ED_CHOUT
+    JP P,OUT_CHARS_SAFE                 ; output
+    LD HL,ED_CHIN
+    JP IN_CHARS_SAFE                    ; input
 
 ; -----------------------------------------------------------------------------
 ; EDITOR 01 - CHARACTER INPUT/OUTPUT
 ; -----------------------------------------------------------------------------
-;
-; Implements interactive editor input and programmatic character output, including repeat reads
-; from a completed paragraph.
-;
-; For output, the routine treats C as the character to insert and follows the same editor path as
-; keyboard input. For input, it validates the saved cursor position, saves the underlying screen
-; cell, enables the keyboard interrupt path, waits for a character, restores the screen cell, and
-; then dispatches ESC, RETURN, or an ordinary printable/control code.
-;
-; A completed paragraph can be read back through repeated calls without another key press: the
-; routine walks the editor ASCII buffer, returns each character, and finally emits RETURN while
-; resetting the input state. ESC invalidates the paragraph and returns 1BH; CTRL+ESC propagates
-; the STOP error.
-;
-; Entry:
-;   For output, C = character code. For input, no character argument; the editor and keyboard
-;   interrupt state provide it.
-;
-; Exit:
-;   Input returns C = character and A = 00H, or an error code; output returns A = 00H on success.
-;
-; Effects:
-;   Updates editor ASCII/video buffers, cursor state, and keyboard interrupt state.
-;
-; Destroys:
-;   AF, BC, DE, HL, alternate registers.
+; Output (P): C = the character; see ED_CHOUT.
+; Input (M): returns C = the next character and A = 00H. With CU_STATE bit 0
+; set it returns the next character of the paragraph being read. Otherwise it
+; shows the cursor and lets the user edit until RETURN or ESC: every other key
+; goes through EDITOR_CHAR_DISPATCH. RETURN starts reading back the paragraph
+; (from the CU_FIX position while CU_STATE is 80H, else from its first row);
+; the characters come one per call, then 0DH. ESC returns 1BH and forgets the
+; CU_FIX position. CTRL+ESC returns the keyboard's error (NZ).
 ; -----------------------------------------------------------------------------
-ED_CHIN_OUT:
-    CALL EDITOR_COLOR_BYTES
-    JP P,LD0B7
 
-LD058:
-    LD A,50H
+ED_CHIN_OUT:
+    CALL EDITOR_COLOR_BYTES             ; paper and ink patterns (flags kept)
+    JP P,ED_CHOUT                       ; output
+
+ED_CHIN:
+    LD A,50H                            ; U0 U1 VID SYS
     LD (P_SAVE),A
     OUT (02H),A
-    LD A,(CU_STATE)
+    LD A,(CU_STATE)                     ; reading back a paragraph?
     RRCA
-    JP C,LD0FA
+    JP C,ED_CHIN_NEXT_CHAR              ; yes: the next character
 
-LD066:
-    CALL ROW_STATUS_ADDRESS
+ED_CHIN_KEY:
+    CALL ROW_STATUS_ADDRESS             ; HL -> the cursor row's status
     LD BC,(CU_Y)
     PUSH BC
-    LD DE,(CU_SAVED_POS)
+    LD DE,(CU_SAVED_POS)                ; E = saved row, D = saved column
 
-LD072:
-    LD A,C
+ED_CHIN_CHECK_FIX:
+    LD A,C                              ; cursor row before the saved row?
     CP E
-    JR C,LD07C
-    JR NZ,LD081
-    LD A,B
+    JR C,ED_CHIN_DROP_FIX               ; yes: forget the CU_FIX position
+    JR NZ,ED_CHIN_ROW_UP                ; below it: look at the rows above
+    LD A,B                              ; same row: cursor before the saved column?
     CP D
-    JR NC,LD08B
+    JR NC,ED_CHIN_WAIT                  ; no: keep it
 
-LD07C:
-    CALL LD038
-    JR LD08B
+ED_CHIN_DROP_FIX:
+    CALL ED_CLEAR_STATE                 ; CU_STATE = 00H
+    JR ED_CHIN_WAIT
 
-LD081:
-    DEC C
-    JR Z,LD07C
-    DEC HL
-    BIT 7,(HL)
-    LD D,01H
-    JR NZ,LD072
+ED_CHIN_ROW_UP:
+    DEC C                               ; one row up
+    JR Z,ED_CHIN_DROP_FIX
+    DEC HL                              ; the row above
+    BIT 7,(HL)                          ; does it continue into this one?
+    LD D,01H                            ; then any column of the saved row will do
+    JR NZ,ED_CHIN_CHECK_FIX             ; yes: compare again (otherwise the position is kept)
 
-LD08B:
-    POP BC
-    CALL CU_SAVE_CELL
-    LD A,13H
+ED_CHIN_WAIT:
+    POP BC                              ; BC = cursor
+    CALL CU_SAVE_CELL                   ; save the cell under the cursor
+    LD A,13H                            ; the cursor appears on the next tick
     LD (CU_BLINK),A
     LD HL,INT_DES
-    RES 2,(HL)
-    RST 30H
+    RES 2,(HL)                          ; enable the cursor interrupt (ED_INT)
+    RST 30H                             ; wait for a key
     DB 91H                                ; RST 30H fn 91H: keyboard 1, input -> KB_CHIN
-    SET 2,(HL)
+    SET 2,(HL)                          ; disable it again
     PUSH AF
     PUSH BC
     LD BC,(CU_Y)
-    CALL CU_RESTORE_SCREEN
+    CALL CU_RESTORE_CELL                ; put the cell back
     POP BC
     POP AF
-    RET NZ
-    LD A,C
-    CP 1BH
-    JR Z,LD038
-    CP 0DH
-    JR Z,LD0EB
-    CALL EDITOR_CHAR_DISPATCH
-    JR LD066
+    RET NZ                              ; CTRL+ESC: return the error
+    LD A,C                              ; C = the key
+    CP 1BH                              ; ESC: return 1BH, forget the CU_FIX position
+    JR Z,ED_CLEAR_STATE
+    CP 0DH                              ; RETURN
+    JR Z,ED_CHIN_RETURN
+    CALL EDITOR_CHAR_DISPATCH           ; edit with the key
+    JR ED_CHIN_KEY                      ; and wait for the next one
 
-LD0B7:
-    LD A,50H
+; ED_CHOUT: write character C at the cursor. CR (0DH) moves to column 1 of
+; the same row; LF (0AH) moves to the row after the cursor's paragraph,
+; keeping the column (PRINT "AB";CHR$(10);"C" puts C under the space after
+; B in the emulator). Other codes go to EDITOR_CHAR_DISPATCH. Always ends
+; with CU_STATE = 00H and A = 00H.
+
+ED_CHOUT:
+    LD A,50H                            ; U0 U1 VID SYS
     LD (P_SAVE),A
     OUT (02H),A
-    LD HL,LD038
+    LD HL,ED_CLEAR_STATE                ; return through ED_CLEAR_STATE
     PUSH HL
     LD A,C
-    CP 0DH
-    JR NZ,LD0CD
-    LD A,01H
+    CP 0DH                              ; CR?
+    JR NZ,ED_CHOUT_LF
+    LD A,01H                            ; column 1
     LD (CU_X),A
     RET
 
-LD0CD:
-    CP 0AH
-    JR NZ,LD0E6
+ED_CHOUT_LF:
+    CP 0AH                              ; LF?
+    JR NZ,ED_CHOUT_CHAR
     LD BC,(CU_Y)
 
-LD0D5:
+ED_CHOUT_LF_LOOP:
     LD A,C
-    CALL LD39F
+    CALL ROW_STATUS_OF                  ; does the row continue?
     INC C
-    JR C,LD0D5
-    DEC C
-    PUSH BC
-    CALL EDITOR_NEXT_ROW
-    POP AF
+    JR C,ED_CHOUT_LF_LOOP               ; yes: the next row
+    DEC C                               ; C = the paragraph's last row
+    PUSH BC                             ; keep the column
+    CALL EDITOR_NEXT_ROW                ; column 1 of the next row (scrolls at row 24)
+    POP AF                              ; A = the column
     LD (CU_X),A
     RET
 
-LD0E6:
+ED_CHOUT_CHAR:
     CALL EDITOR_CHAR_DISPATCH
     XOR A
     RET
 
-LD0EB:
+ED_CHIN_RETURN:
     LD A,(CU_STATE)
-    RLCA
+    RLCA                                ; Cy = a CU_FIX position is set
     LD BC,(CU_SAVED_POS)
-    CALL NC,EDITOR_PARAGRAPH_START
-    LD (CU_Y),BC
+    CALL NC,EDITOR_PARAGRAPH_START      ; none: the start of the paragraph
+    LD (CU_Y),BC                        ; the cursor goes to the start of the text
 
-LD0FA:
+ED_CHIN_NEXT_CHAR:
     LD BC,(CU_Y)
     LD A,C
-    CALL LD39F
-    CP B
-    JR C,LD11C
-    CALL ASCII_CURSOR_ADDRESS
-    INC B
+    CALL ROW_STATUS_OF                  ; A = characters in the row
+    CP B                                ; past the last one?
+    JR C,ED_CHIN_END                    ; yes: the end of the text
+    CALL ASCII_CURSOR_ADDRESS           ; HL -> the character
+    INC B                               ; next column
     LD A,(ED_ROW_LEN)
     CP B
-    JR NC,LD112
-    LD B,01H
+    JR NC,ED_CHIN_GIVE_CHAR
+    LD B,01H                            ; past the row: column 1 of the next row
     INC C
 
-LD112:
+ED_CHIN_GIVE_CHAR:
     LD (CU_Y),BC
-    LD C,(HL)
-    LD A,01H
-    JP LD039
+    LD C,(HL)                           ; C = the character
+    LD A,01H                            ; CU_STATE = 01H: more to come
+    JP ED_SET_STATE
 
-LD11C:
-    CALL EDITOR_NEXT_ROW
-    LD C,0DH
-    JP LD038
-
-; Editor state: 0E50H..0E67H contains 24 row occupancy bytes; low seven bits hold character count
-; and bit 7 marks a full row. The ASCII screen itself is 24 rows of 40 bytes at 0100H.
+ED_CHIN_END:
+    CALL EDITOR_NEXT_ROW                ; the cursor goes below the text
+    LD C,0DH                            ; C = RETURN
+    JP ED_CLEAR_STATE                   ; CU_STATE = 00H
 
 ; -----------------------------------------------------------------------------
-; EDITOR CHARACTER AND COMMAND DISPATCH
+; EDITOR CHARACTER DISPATCH
 ; -----------------------------------------------------------------------------
-;
-; Stores printable characters in the ASCII screen, renders them, advances the cursor, and
-; dispatches eleven editor commands.
-;
-; Codes 20H..DFH are written to the current ASCII-buffer position, rendered through the
-; mode-specific routine at 0E68H, and followed by cursor advancement. When a row becomes full, the
-; routine creates or shifts an editor row and preserves the row occupancy metadata.
-;
-; Control codes and codes above DFH are looked up in the table at D170H. The table maps LEFT,
-; RIGHT, UP, DOWN, INS, DC, DEL, DL, IL, CEL, and TAB to their shared entry points. Each command
-; maintains the paragraph model: row bytes at 0E50H..0E67H hold character counts, with bit 7
-; marking a full row.
-;
-; Entry:
-;   A = character or editor command code; 0E49H = current cursor position.
-;
-; Exit:
-;   Editor buffers, display, and cursor reflect the character or command; flags indicate
-;   command-specific outcomes.
-;
-; Effects:
-;   Can move large portions of both the 0100H ASCII screen and video display; may insert/delete
-;   rows and alter saved cursor state.
-;
-; Destroys:
-;   AF, BC, DE, HL, alternate registers, and stack temporaries.
-;
-; Note:
-;   This is the main editor engine. D157H is its command-table search continuation; D191H-D1A3H
-;   share the four cursor-arrow entry points.
+; A = 20H-DFH: store the character in the ASCII screen, draw it at the cursor
+; and move right. At the end of a row the cursor goes to column 1 of the next
+; row, which is linked to the paragraph (EDITOR_INSERT_ROW) unless it already
+; belongs to it. Other codes run the matching EDITOR_COMMAND_TABLE routine
+; with BC = cursor and A = ED_ROW_LEN; codes not in the table are ignored.
 ; -----------------------------------------------------------------------------
+
 EDITOR_CHAR_DISPATCH:
     CP 20H
-    JR C,LD157
+    JR C,EDITOR_COMMAND                 ; control code
     CP E0H
-    JR NC,LD157
+    JR NC,EDITOR_COMMAND                ; E0H-FFH
     EX AF,AF'
-    CALL ASCII_CURSOR_ADDRESS
+    CALL ASCII_CURSOR_ADDRESS           ; HL -> the character in the ASCII screen
     EX AF,AF'
-    LD (HL),A
+    LD (HL),A                           ; store it
     LD BC,(CU_Y)
     PUSH BC
-    CALL CU_SAVE_SCREEN
+    CALL EDITOR_DRAW_CHAR               ; draw it
     POP BC
     LD A,C
-    CALL LD39F
+    CALL ROW_STATUS_OF                  ; A = characters in the row
     CP B
-    JR NC,LD143
-    LD (HL),B
+    JR NC,ED_CHAR_ADVANCE
+    LD (HL),B                           ; the row now reaches the cursor
 
-LD143:
-    INC B
+ED_CHAR_ADVANCE:
+    INC B                               ; next column
     LD A,(ED_ROW_LEN)
-    CP B
-    JR NC,LD152
-    LD B,01H
-    INC C
-    BIT 7,(HL)
-    CALL Z,EDITOR_INSERT_ROW
+    CP B                                ; past the row?
+    JR NC,ED_CHAR_SET_CURSOR
+    LD B,01H                            ; column 1
+    INC C                               ; of the next row
+    BIT 7,(HL)                          ; did the row continue already?
+    CALL Z,EDITOR_INSERT_ROW            ; no: link a row (B, C may become row 24)
 
-LD152:
+ED_CHAR_SET_CURSOR:
     LD (CU_Y),BC
     RET
 
-LD157:
+EDITOR_COMMAND:
     LD HL,EDITOR_COMMAND_TABLE
-    LD B,0BH
+    LD B,0BH                            ; 11 commands
 
-LD15C:
+EDITOR_COMMAND_SEARCH:
     CP (HL)
     INC HL
     LD E,(HL)
     INC HL
-    LD D,(HL)
+    LD D,(HL)                           ; DE = routine
     INC HL
-    JR Z,LD167
-    DJNZ LD15C
-    RET
+    JR Z,EDITOR_COMMAND_RUN
+    DJNZ EDITOR_COMMAND_SEARCH
+    RET                                 ; not a command: ignored
 
-LD167:
-    LD BC,(CU_Y)
-    LD A,(ED_ROW_LEN)
+EDITOR_COMMAND_RUN:
+    LD BC,(CU_Y)                        ; BC = cursor
+    LD A,(ED_ROW_LEN)                   ; A = row length
     EX DE,HL
     JP (HL)
 
-; Built-in editor function jump table; entries contain control character and routine address.
-; Control-code table: LEFT=13H, RIGHT=04H, UP=05H, DOWN=18H, INS=16H, DC=07H, DEL=08H, DL=19H,
-; IL=0EH, CEL=0BH, TAB=09H.
+; Editor commands: code, routine.
 
-; -----------------------------------------------------------------------------
-; EDITOR COMMAND TABLE
-; -----------------------------------------------------------------------------
-;
-; Eleven control-code/address pairs used by EDITOR_CHAR_DISPATCH.
-;
-; The entries select LEFT (13H), RIGHT (04H), UP (05H), DOWN (18H), INS (16H), DC (07H), DEL
-; (08H), DL (19H), IL (0EH), CEL (0BH), and TAB (09H). Each pair stores the control code followed
-; by a little-endian routine address.
-;
-; Entry:
-;   A = editor control code.
-;
-; Exit:
-;   Matching command entry address, or no action if the code is absent.
-;
-; Effects:
-;   Read-only ROM data.
-;
-; Destroys:
-;   None.
-; -----------------------------------------------------------------------------
 EDITOR_COMMAND_TABLE:
-    DB 13H                                ; cursor left
+    DB 13H                              ; CURSOR LEFT
     DW EDITOR_CURSOR_ARROWS
-    DB 04H                                ; cursor right
-    DW LD198
-    DB 05H                                ; cursor up
-    DW LD195
-    DB 18H                                ; cursor down
-    DW LD19E
-    DB 16H                                ; INS
+    DB 04H                              ; CURSOR RIGHT
+    DW EDITOR_CURSOR_RIGHT
+    DB 05H                              ; CURSOR UP
+    DW EDITOR_CURSOR_UP
+    DB 18H                              ; CURSOR DOWN
+    DW EDITOR_CURSOR_DOWN
+    DB 16H                              ; INS: insert a space
     DW EDITOR_INSERT_CHAR
-    DB 07H                                ; SHIFT+DEL
+    DB 07H                              ; SHIFT+DEL: delete at the cursor
     DW EDITOR_DELETE_AT
-    DB 08H                                ; DEL
+    DB 08H                              ; DEL: delete before the cursor
     DW EDITOR_DELETE_BEFORE
-    DB 19H                                ; CTRL+Y
-    DW LD1FD
-    DB 0EH                                ; CTRL+N
-    DW LD1F7
-    DB 0BH                                ; CTRL+K
+    DB 19H                              ; CTRL+Y: delete the line
+    DW EDITOR_DELETE_LINE
+    DB 0EH                              ; CTRL+N: insert a line
+    DW EDITOR_INSERT_LINE
+    DB 0BH                              ; CTRL+K: clear to the end of the line
     DW EDITOR_CLEAR_TO_END
-    DB 09H                                ; CTRL+I (TAB)
+    DB 09H                              ; TAB
     DW EDITOR_TAB
 
 ; -----------------------------------------------------------------------------
-; EDITOR CURSOR ARROW HANDLER
+; CURSOR MOVES
 ; -----------------------------------------------------------------------------
-;
-; Shared four-entry handler for LEFT, UP, RIGHT, and DOWN cursor movement.
-;
-; The four command-table targets are arranged to fall through one another. LEFT decrements the
-; column and, at column zero, falls through to UP; UP decrements the row; RIGHT increments the
-; column and, at the row end, falls through to DOWN; DOWN increments the row but refuses to pass
-; row 24. The resulting coordinates are stored at 0E49H.
-;
-; Entry:
-;   BC = current one-based column/row; entry point identifies direction; 0E6BH = active row width.
-;
-; Exit:
-;   BC and 0E49H contain the accepted cursor position.
-;
-; Effects:
-;   Updates cursor coordinates only; boundary moves are ignored.
-;
-; Destroys:
-;   AF, BC.
+; LEFT from column 1 and RIGHT past the row length move to the end or start of
+; the row above or below. No move happens past row 1 or row 24; the screen
+; does not scroll.
 ; -----------------------------------------------------------------------------
+
 EDITOR_CURSOR_ARROWS:
-    DEC B
-    JR NZ,LD1A3
-    LD B,A
+    DEC B                               ; left
+    JR NZ,EDITOR_CURSOR_SET
+    LD B,A                              ; column 1: the last column of the row above
 
-LD195:
-    DEC C
-    JR LD1A2
+EDITOR_CURSOR_UP:
+    DEC C                               ; up
+    JR EDITOR_CURSOR_CHECK
 
-LD198:
-    INC B
+EDITOR_CURSOR_RIGHT:
+    INC B                               ; right
     CP B
-    JR NC,LD1A3
-    LD B,01H
+    JR NC,EDITOR_CURSOR_SET
+    LD B,01H                            ; past the row: column 1 of the row below
 
-LD19E:
-    INC C
+EDITOR_CURSOR_DOWN:
+    INC C                               ; down
     LD A,C
-    CP 19H
+    CP 19H                              ; row 25?
 
-LD1A2:
-    RET Z
+EDITOR_CURSOR_CHECK:
+    RET Z                               ; row 0 or 25: no move
 
-LD1A3:
+EDITOR_CURSOR_SET:
     LD (CU_Y),BC
     RET
 
 ; -----------------------------------------------------------------------------
-; CEL - CLEAR TO PARAGRAPH END
+; CTRL+K: CLEAR TO THE END OF THE LINE
 ; -----------------------------------------------------------------------------
-;
-; Deletes the text from the cursor through the end of its paragraph, including any now-empty rows.
-;
-; The current row is cleared from the cursor to its recorded end, the matching ASCII-buffer bytes
-; are blanked, and the row occupancy byte is corrected. Following rows are removed with the
-; row-delete helper until a non-full row marks the paragraph boundary.
-;
-; Entry:
-;   Current cursor at 0E49H; row metadata at 0E50H..0E67H.
-;
-; Exit:
-;   Paragraph tail is blank; cursor remains at its original position.
-;
-; Effects:
-;   Writes video RAM and ASCII buffer; may delete multiple rows.
-;
-; Destroys:
-;   AF, BC, DE, HL, stack temporaries.
+; Clears from the cursor to the end of the row (screen and ASCII screen),
+; ends the paragraph at the cursor and deletes its continuation rows
+; (PRINT "HELLO";CHR$(19);CHR$(19);CHR$(11);"!" shows HEL! in the emulator).
+; DELETE_ROWS_LOOP is shared with CTRL+Y.
 ; -----------------------------------------------------------------------------
+
 EDITOR_CLEAR_TO_END:
     PUSH BC
-    CALL CU_CLEAR_ROW_TAIL
+    CALL CU_CLEAR_ROW_TAIL              ; clear the video row from the cursor
     POP BC
-    CALL ASCII_CURSOR_ADDRESS
-    DEC B
+    CALL ASCII_CURSOR_ADDRESS           ; HL -> the cursor in the ASCII screen
+    DEC B                               ; B = characters left in the row
     LD A,(ED_ROW_LEN)
-    SUB B
+    SUB B                               ; A = cells to the end of the row
 
-LD1B5:
-    LD (HL),20H
+CLEAR_TO_END_ASCII:
+    LD (HL),20H                         ; spaces
     INC HL
     DEC A
-    JR NZ,LD1B5
-    CALL ROW_STATUS_ADDRESS
-    LD (HL),B
-    INC C
+    JR NZ,CLEAR_TO_END_ASCII
+    CALL ROW_STATUS_ADDRESS             ; Cy = the row continued
+    LD (HL),B                           ; the row now ends before the cursor
+    INC C                               ; the next row
     INC HL
 
-LD1C1:
-    RET NC
+DELETE_ROWS_NEXT:
+    RET NC                              ; the paragraph has ended
 
-LD1C2:
-    LD B,(HL)
-    LD A,C
+DELETE_ROWS_LOOP:
+    LD B,(HL)                           ; B = this row's status
+    LD A,C                              ; delete row C (the rows below move up)
     EXX
     CALL EDITOR_DELETE_ROW
     EXX
-    RLC B
-    JR LD1C1
+    RLC B                               ; Cy = it continued
+    JR DELETE_ROWS_NEXT
 
 ; -----------------------------------------------------------------------------
-; TAB - ADVANCE TO NEXT TAB STOP
+; TAB: to the next column 9, 17, 25 ...
 ; -----------------------------------------------------------------------------
-;
-; Moves the cursor to the next tab position or starts a new row when the current row has no room.
-;
-; The current column is rounded up to the next multiple-of-eight tab stop in zero-based
-; coordinates. If that position exceeds the active row width, the row is marked full and the
-; cursor advances to the next row; otherwise the row occupancy metadata is extended when necessary
-; and the new position is stored.
-;
-; Entry:
-;   Current cursor and row occupancy metadata.
-;
-; Exit:
-;   Cursor moves to the next tab stop; row state is updated.
-;
-; Effects:
-;   May create a new editor row and alter ASCII/video buffers through row helpers.
-;
-; Destroys:
-;   AF, BC, DE, HL.
+; Past the end of the row the cursor goes to column 1 of the next row, which
+; is linked to the paragraph. The row length grows to the cursor, so the
+; skipped cells (spaces) become part of the text (PRINT "AB";CHR$(9);"C"
+; puts C in column 9 in the emulator).
 ; -----------------------------------------------------------------------------
+
 EDITOR_TAB:
-    CALL ROW_STATUS_ADDRESS
-    EX AF,AF'
+    CALL ROW_STATUS_ADDRESS             ; HL -> the cursor row's status
+    EX AF,AF'                           ; keep Cy: the row continues
     LD A,B
     DEC A
     AND F8H
-    ADD A,09H
+    ADD A,09H                           ; the next multiple of 8, plus 1
     LD B,A
     LD A,(ED_ROW_LEN)
     CP B
-    JR NC,LD1E8
-    OR 80H
+    JR NC,EDITOR_TAB_LENGTH             ; fits in the row
+    OR 80H                              ; past it: the row is full and continues
     LD (HL),A
-    LD B,01H
-    INC C
+    LD B,01H                            ; column 1
+    INC C                               ; of the next row
     EX AF,AF'
-    CALL NC,EDITOR_INSERT_ROW
+    CALL NC,EDITOR_INSERT_ROW           ; link a row unless it was linked already
 
-LD1E8:
+EDITOR_TAB_LENGTH:
     LD A,C
-    CALL LD39F
+    CALL ROW_STATUS_OF
     DEC B
-    CP B
-    JR NC,LD1F1
-    LD (HL),B
+    CP B                                ; row shorter than the cursor?
+    JR NC,EDITOR_TAB_SET
+    LD (HL),B                           ; then it reaches the cursor
 
-LD1F1:
+EDITOR_TAB_SET:
     INC B
     LD (CU_Y),BC
     RET
 
-LD1F7:
-    CALL EDITOR_PARAGRAPH_START
-    JP LD2D6
+; CTRL+N: insert an empty row above the cursor's paragraph and put the
+; cursor there.
 
-LD1FD:
+EDITOR_INSERT_LINE:
     CALL EDITOR_PARAGRAPH_START
-    CALL ROW_STATUS_ADDRESS
-    JR LD1C2
+    JP EDITOR_OPEN_ROW
+
+; CTRL+Y: delete every row of the cursor's paragraph; the cursor stays at
+; column 1 of its first row.
+
+EDITOR_DELETE_LINE:
+    CALL EDITOR_PARAGRAPH_START
+    CALL ROW_STATUS_ADDRESS             ; Cy = the row continues
+    JR DELETE_ROWS_LOOP
 
 ; -----------------------------------------------------------------------------
-; INS - INSERT CHARACTER SPACE
+; INS: INSERT A SPACE AT THE CURSOR
 ; -----------------------------------------------------------------------------
-;
-; Inserts one character position at the cursor and carries overflow through the rest of the
-; paragraph.
-;
-; INS scans row occupancy to find the paragraph end, computes how many rows must shift, and
-; inserts space by moving ASCII and video content from the bottom upward. The last row may be
-; discarded only when the paragraph already occupies the full screen; carry reports that loss
-; condition.
-;
-; On the final inserted row the cursor column is used as the insertion point; earlier rows begin
-; at column one. Full-row markers, row counts, and the saved cursor position are adjusted while
-; the character data propagates.
-;
-; Entry:
-;   Current cursor position and row metadata.
-;
-; Exit:
-;   A new blank character position exists at the cursor; carry signals a full-screen overflow.
-;
-; Effects:
-;   Moves large ASCII and video ranges and may insert a display row.
-;
-; Destroys:
-;   AF, BC, DE, HL, alternate registers, stack temporaries.
+; Moves the rest of the paragraph one cell right, row by row from its last
+; row up, carrying the last character of each row to the start of the next
+; (PRINT "HELLO";CHR$(19);CHR$(19);CHR$(22);"*" shows HEL*LO in the
+; emulator). When the last row fills up a row is linked below it; only when
+; the cursor is in row 1 of a paragraph filling all 24 rows (C + E = 49
+; below) is its last character dropped instead. Nothing happens past the end
+; of the text.
 ; -----------------------------------------------------------------------------
+
 EDITOR_INSERT_CHAR:
-    CALL ROW_STATUS_ADDRESS
+    CALL ROW_STATUS_ADDRESS             ; A = characters in the cursor row
     CP B
-    RET C
-    LD E,01H
-    JR LD210
+    RET C                               ; past the text: nothing to do
+    LD E,01H                            ; E counts the rows to shift
+    JR INS_FIND_END
 
-LD20E:
+INS_FIND_END_NEXT:
     INC HL
     INC E
 
-LD210:
+INS_FIND_END:
     LD A,(HL)
-    RLCA
-    INC C
-    JR C,LD20E
-    INC (HL)
+    RLCA                                ; Cy = the row continues
+    INC C                               ; C = the row after it
+    JR C,INS_FIND_END_NEXT
+    INC (HL)                            ; the last row gets one character more
     LD A,(ED_ROW_LEN)
-    CP (HL)
-    JR NZ,LD233
+    CP (HL)                             ; is it full now?
+    JR NZ,INS_ROOM                      ; no
     LD A,E
     ADD A,C
-    CP 31H
-    JR NZ,LD226
-    DEC (HL)
+    CP 31H                              ; cursor in row 1, paragraph rows 1-24?
+    JR NZ,INS_ADD_ROW
+    DEC (HL)                            ; yes: no new row, the last character is lost
     SCF
-    JR LD234
+    JR INS_SHIFT_ROW
 
-LD226:
+INS_ADD_ROW:
     PUSH DE
     PUSH BC
-    CALL EDITOR_INSERT_ROW
-    POP AF
+    CALL EDITOR_INSERT_ROW              ; link a row below
+    POP AF                              ; B = column, C = row
     POP DE
     LD B,A
     LD A,C
     DEC A
-    CALL LD39F
+    CALL ROW_STATUS_OF                  ; HL -> the last row's status
 
-LD233:
-    OR A
+INS_ROOM:
+    OR A                                ; Cy' clear: keep the last character
 
-LD234:
+INS_SHIFT_ROW:
     EX AF,AF'
     OR A
-    DEC C
-    DEC E
+    DEC C                               ; the row to shift
+    DEC E                               ; Z: it is the cursor row
     PUSH DE
     PUSH BC
     PUSH HL
     PUSH AF
-    JR Z,LD240
-    LD B,01H
+    JR Z,INS_SHIFT_VIDEO
+    LD B,01H                            ; other rows shift from column 1
 
-LD240:
+INS_SHIFT_VIDEO:
     PUSH BC
-    CALL EDITOR_SHIFT_RIGHT
+    CALL EDITOR_SHIFT_RIGHT             ; move the cells right on the screen
     POP BC
     LD DE,ED_ROW_LEN
     LD A,(DE)
     LD H,A
     LD L,C
-    CALL LD387
+    CALL ASCII_ADDRESS_HL               ; HL -> the row's last cell in the ASCII screen
     PUSH HL
 
     EX AF,AF'
-    JR NC,LD254
-    DEC HL
+    JR NC,INS_SHIFT_ASCII
+    DEC HL                              ; the dropped character's cell is not moved
     INC B
 
-LD254:
+INS_SHIFT_ASCII:
     LD A,(DE)
     SUB B
-    LD C,A
+    LD C,A                              ; BC = characters to move
     LD B,00H
     LD D,H
     LD E,L
     DEC HL
-    JR Z,LD260
-    LDDR
+    JR Z,INS_CARRY
+    LDDR                                ; move them right
 
-LD260:
+INS_CARRY:
     POP HL
     LD BC,FFC0H
-    ADD HL,BC
-    LD B,(HL)
+    ADD HL,BC                           ; HL -> the last cell of the row above
+    LD B,(HL)                           ; its character moves here
     POP AF
-    JR NZ,LD26B
-    LD B,20H
+    JR NZ,INS_STORE_CARRY
+    LD B,20H                            ; the cursor row: a space
 
-LD26B:
+INS_STORE_CARRY:
     LD A,B
-    LD (DE),A
-    POP HL
+    LD (DE),A                           ; store it at the start of the shifted part
+    POP HL                              ; HL -> the status of the row above
     POP BC
     POP DE
     DEC HL
-    JR NZ,LD234
+    JR NZ,INS_SHIFT_ROW                 ; until the cursor row is done
     LD (CU_Y),BC
     RET
 
-; -----------------------------------------------------------------------------
-; DEL - DELETE BEFORE CURSOR
-; -----------------------------------------------------------------------------
-;
-; Moves the cursor left, then removes the character now under it.
-;
-; The compact entry decrements the column; at column zero it moves to the previous row's last
-; occupied position when that row belongs to the paragraph. It then falls through to
-; EDITOR_DELETE_AT, so DEL and DC share the same shift-left implementation.
-;
-; Entry:
-;   Current cursor position and row occupancy metadata.
-;
-; Exit:
-;   Cursor is moved left when possible and the character at the resulting position is removed.
-;
-; Effects:
-;   May shift paragraph text and video contents left.
-;
-; Destroys:
-;   AF, BC, DE, HL.
-; -----------------------------------------------------------------------------
+; DEL: move the cursor left (to the end of the row above when that row
+; continues into this one), then delete there as SHIFT+DEL. Nothing happens
+; at the start of a paragraph.
+
 EDITOR_DELETE_BEFORE:
     DEC B
-    JR NZ,LD283
-    DEC C
-    RET Z
+    JR NZ,DEL_SET_CURSOR
+    DEC C                               ; the row above
+    RET Z                               ; row 0: nothing
     LD A,C
-    CALL LD39F
-    RET NC
-    LD B,A
+    CALL ROW_STATUS_OF
+    RET NC                              ; not the same paragraph: nothing
+    LD B,A                              ; its last column
 
-LD283:
+DEL_SET_CURSOR:
     LD (CU_Y),BC
 
 ; -----------------------------------------------------------------------------
-; DC - DELETE AT CURSOR
+; SHIFT+DEL: DELETE THE CHARACTER AT THE CURSOR
 ; -----------------------------------------------------------------------------
-;
-; Deletes the character at the cursor and shifts the remainder of the paragraph left across row
-; boundaries.
-;
-; If the cursor is already at paragraph end there is no work. Otherwise the routine computes the
-; number of bytes from the deletion point to the row end, shifts the following characters left,
-; and pulls the first character from the next full row into the vacated last position. It
-; continues until a non-full row is reached, then clears the final spare character and updates row
-; metadata.
-;
-; Entry:
-;   Current cursor, row metadata, and editor buffers.
-;
-; Exit:
-;   The character at the cursor is gone; the remaining paragraph is contiguous.
-;
-; Effects:
-;   Writes video RAM and ASCII buffer; may delete a row.
-;
-; Destroys:
-;   AF, BC, DE, HL, stack temporaries.
+; Moves the rest of the paragraph one cell left, pulling the first character
+; of each continuation row up to the end of the row above (PRINT "HELLO";
+; CHR$(19);CHR$(19);CHR$(7) shows HELO in the emulator). A continuation row
+; that becomes empty is deleted and the row above ends the paragraph.
 ; -----------------------------------------------------------------------------
-EDITOR_DELETE_AT:
-    CALL ROW_STATUS_ADDRESS
-    CP B
-    RET C
 
-LD28C:
-    EX AF,AF'
+EDITOR_DELETE_AT:
+    CALL ROW_STATUS_ADDRESS             ; A = characters in the cursor row
+    CP B
+    RET C                               ; past the text: nothing to do
+
+DC_SHIFT_ROW:
+    EX AF,AF'                           ; keep Cy: pull a character up
     LD A,(HL)
     AND 7FH
-    SUB B
-    JR C,LD2C3
+    SUB B                               ; characters after the cursor
+    JR C,DC_DROP_ROW                    ; an empty continuation row
     PUSH HL
     PUSH AF
-    PUSH DE
+    PUSH DE                             ; DE -> the last cell of the row above
     PUSH BC
-    CALL EDITOR_SHIFT_LEFT
+    CALL EDITOR_SHIFT_LEFT              ; move the cells left on the screen
     POP BC
     POP DE
     LD H,B
     LD L,C
-    CALL LD387
+    CALL ASCII_ADDRESS_HL               ; HL -> the cursor in the ASCII screen
     EX AF,AF'
-    LD A,(HL)
-    JR NC,LD2A6
-    LD (DE),A
+    LD A,(HL)                           ; the character here
+    JR NC,DC_SHIFT_ASCII
+    LD (DE),A                           ; goes to the end of the row above
 
-LD2A6:
+DC_SHIFT_ASCII:
     LD D,H
     LD E,L
     INC HL
     POP AF
     PUSH BC
-    JR Z,LD2B2
+    JR Z,DC_BLANK_END
     LD C,A
     LD B,00H
-    LDIR
+    LDIR                                ; move the rest left
 
-LD2B2:
-    LD A,20H
+DC_BLANK_END:
+    LD A,20H                            ; a space at the end of the row
     LD (DE),A
     POP BC
-    INC C
-    LD B,01H
+    INC C                               ; the next row
+    LD B,01H                            ; from column 1
     POP HL
-    BIT 7,(HL)
+    BIT 7,(HL)                          ; does the row continue?
     INC HL
     SCF
-    JR NZ,LD28C
+    JR NZ,DC_SHIFT_ROW                  ; yes: shift it too
     DEC HL
-    DEC (HL)
+    DEC (HL)                            ; the last row is one shorter
     RET
 
-LD2C3:
+DC_DROP_ROW:
     DEC HL
-    DEC (HL)
-    RES 7,(HL)
-    LD A,C
+    DEC (HL)                            ; the row above is one shorter
+    RES 7,(HL)                          ; and ends the paragraph
+    LD A,C                              ; delete the empty row
     JP EDITOR_DELETE_ROW
 
 ; -----------------------------------------------------------------------------
-; INSERT EDITOR ROW
+; LINK A NEW ROW TO THE PARAGRAPH
 ; -----------------------------------------------------------------------------
-;
-; Makes a blank row at the requested position and rolls lower rows down when necessary.
-;
-; The requested row is marked occupied, then the next row is inspected. If the display bottom is
-; reached, the routine performs a screen roll; otherwise it shifts lower video rows, row metadata,
-; and the corresponding 40H-byte ASCII rows downward. The new row is cleared to spaces and any
-; saved cursor row below the insertion is incremented.
-;
-; Entry:
-;   HL = row-metadata address; C = one-based row number to make available.
-;
-; Exit:
-;   A blank row exists at row C; metadata and saved cursor state are consistent.
-;
-; Effects:
-;   Moves screen and ASCII-buffer rows; may discard the bottom row.
-;
-; Destroys:
-;   AF, BC, DE, HL, stack temporaries.
+; HL -> the status of the row before C. Marks it as continued. Row C is used
+; as it is when empty; otherwise an empty row is opened at C (EDITOR_OPEN_ROW,
+; also CTRL+N): the screen, ASCII rows and status bytes from C down move one
+; row lower (row 24 is lost) and a saved CU_FIX row moves with them. Past
+; row 24 the screen scrolls up instead (EDITOR_ROLL_SCREEN, cursor to row 24,
+; column 1).
 ; -----------------------------------------------------------------------------
-EDITOR_INSERT_ROW:
-    SET 7,(HL)
-    LD A,C
-    CP 19H
-    JR Z,EDITOR_ROLL_SCREEN
-    INC HL
-    LD A,(HL)
-    OR A
-    RET Z
 
-LD2D6:
+EDITOR_INSERT_ROW:
+    SET 7,(HL)                          ; continues on the next row
+    LD A,C
+    CP 19H                              ; past row 24?
+    JR Z,EDITOR_ROLL_SCREEN             ; scroll
+    INC HL
+    LD A,(HL)                           ; row C's status
+    OR A
+    RET Z                               ; empty: use it
+
+EDITOR_OPEN_ROW:
     PUSH BC
-    CALL EDITOR_INSERT_ROW_VIDEO
+    CALL EDITOR_INSERT_ROW_VIDEO        ; open the row on the screen
     POP BC
     PUSH BC
     LD A,19H
-    SUB C
+    SUB C                               ; A = rows to move (25 - C)
     LD HL,ED_ROW_DESC+22
     LD DE,ED_ROW_DESC+23
     PUSH DE
     LD B,00H
     LD C,A
-    LDDR
-    INC DE
+    LDDR                                ; move the status bytes down
+    INC DE                              ; HL -> row C's status
     EX DE,HL
-    LD (HL),C
+    LD (HL),C                           ; = 0 (C is 00H after LDDR)
     POP HL
-    RES 7,(HL)
+    RES 7,(HL)                          ; row 24 ends the screen's last paragraph
     RRA
     RR C
     RRA
-    RR C
+    RR C                                ; BC = (25-C)*64: rows C-1..23 move
     LD B,A
-    LD HL,06BFH
-    LD DE,06FFH
-    LDDR
+    LD HL,06BFH                         ; from the end of row 23 ...
+    LD DE,06FFH                         ; ... and the end of the ASCII screen
+    LDDR                                ; ... down one row (row C is blanked next)
     LD B,40H
-    LD A,20H
+    LD A,20H                            ; then fill row C with spaces
 
-LD304:
+OPEN_ROW_BLANK:
     INC DE
     LD (DE),A
-    DJNZ LD304
+    DJNZ OPEN_ROW_BLANK
     POP BC
-    LD HL,CU_SAVED_POS
+    LD HL,CU_SAVED_POS                  ; the saved CU_FIX row
     LD A,(HL)
-    SUB C
-    RET C
-    INC (HL)
+    SUB C                               ; before row C?
+    RET C                               ; yes: keep it
+    INC (HL)                            ; no: it moved down
     RET
 
-; -----------------------------------------------------------------------------
-; ROLL EDITOR SCREEN UP
-; -----------------------------------------------------------------------------
-;
-; Deletes the first display row, shifts all following rows upward, and homes the cursor on the
-; last row.
-;
-; This is the full-screen form of row deletion. It delegates to EDITOR_DELETE_ROW with row 1, then
-; places the cursor at row 24, column 1. It is used when insertion reaches the bottom of a full
-; display.
-;
-; Entry:
-;   Editor row state.
-;
-; Exit:
-;   Rows have moved up; cursor is at the first column of row 24.
-;
-; Effects:
-;   Moves video and ASCII rows and discards the old top row.
-;
-; Destroys:
-;   AF, BC, DE, HL.
-; -----------------------------------------------------------------------------
+; Scroll the whole screen up one row; the cursor goes to row 24, column 1.
+
 EDITOR_ROLL_SCREEN:
-    LD A,01H
+    LD A,01H                            ; delete row 1
     CALL EDITOR_DELETE_ROW
-    LD BC,0118H
+    LD BC,0118H                         ; row 24, column 1
     LD (CU_Y),BC
     RET
 
 ; -----------------------------------------------------------------------------
-; DELETE EDITOR ROW
+; DELETE ROW A
 ; -----------------------------------------------------------------------------
-;
-; Removes the selected row and shifts all lower rows upward in both representations of the screen.
-;
-; The routine adjusts or invalidates the saved cursor row, moves video rows and 40H-byte ASCII
-; rows upward, clears the final row to spaces, and shifts row occupancy bytes. It can begin at any
-; row, making it the common primitive for CEL, DC, insert overflow handling, and screen roll.
-;
-; Entry:
-;   A = one-based row number to delete.
-;
-; Exit:
-;   Rows below A occupy their preceding positions; the final row is blank.
-;
-; Effects:
-;   Writes video RAM, ASCII buffer, row metadata, and saved cursor state.
-;
-; Destroys:
-;   AF, BC, DE, HL.
+; The rows below move up on the screen, in the ASCII screen and in the
+; status bytes; row 24 becomes empty. A CU_FIX position on the deleted row is
+; dropped (CU_STATE = 00H); one below it moves up.
 ; -----------------------------------------------------------------------------
+
 EDITOR_DELETE_ROW:
     PUSH AF
     LD C,A
     LD HL,CU_SAVED_POS
-    SUB (HL)
-    CALL Z,LD039
-    JR NC,LD32A
-    DEC (HL)
+    SUB (HL)                            ; the saved row?
+    CALL Z,ED_SET_STATE                 ; yes: CU_STATE = 00H (and NC)
+    JR NC,DELETE_ROW_MOVE               ; above it: keep
+    DEC (HL)                            ; below it: one row up
 
-LD32A:
-    CALL EDITOR_DELETE_ROW_VIDEO
-    POP BC
+DELETE_ROW_MOVE:
+    CALL EDITOR_DELETE_ROW_VIDEO        ; move the video rows up
+    POP BC                              ; B = row
     LD A,B
-    CALL LD39F
+    CALL ROW_STATUS_OF                  ; HL -> its status
     PUSH HL
     LD L,B
     LD H,01H
-    CALL LD387
+    CALL ASCII_ADDRESS_HL               ; HL -> the row in the ASCII screen
     EX DE,HL
     LD HL,0040H
-    ADD HL,DE
+    ADD HL,DE                           ; HL -> the row below
     LD A,18H
-    SUB B
+    SUB B                               ; rows below it
     PUSH AF
-    JR Z,LD34F
+    JR Z,DELETE_ROW_BLANK_SETUP         ; row 24: nothing to move
     LD C,00H
     RRA
     RR C
     RRA
     RR C
-    LD B,A
-    LDIR
+    LD B,A                              ; BC = rows * 64
+    LDIR                                ; move the ASCII rows up
 
-LD34F:
+DELETE_ROW_BLANK_SETUP:
     LD B,40H
 
-LD351:
-    DEC HL
+DELETE_ROW_BLANK:
+    DEC HL                              ; fill row 24 with spaces
     LD (HL),20H
-    DJNZ LD351
+    DJNZ DELETE_ROW_BLANK
     POP AF
-    LD C,A
+    LD C,A                              ; C = rows below
     POP HL
     LD D,H
     LD E,L
     INC HL
-    JR Z,LD360
-    LDIR
+    JR Z,DELETE_ROW_STATUS_END
+    LDIR                                ; move the status bytes up
 
-LD360:
+DELETE_ROW_STATUS_END:
     XOR A
-    LD (DE),A
+    LD (DE),A                           ; row 24 is empty
     RET
 
-; -----------------------------------------------------------------------------
-; MOVE CURSOR TO NEXT ROW
-; -----------------------------------------------------------------------------
-;
-; Advances the cursor to column one of the next row, inserting a row if the display is full.
-;
-; At ordinary rows it increments C, sets B=1, and stores the position. At row 24 it falls through
-; to the screen-roll path so typing can continue while preserving the editor's bottom-of-screen
-; behavior.
-;
-; Entry:
-;   Current cursor row in C.
-;
-; Exit:
-;   Cursor is at column one of the following row.
-;
-; Effects:
-;   May roll the screen and update buffers.
-;
-; Destroys:
-;   AF, BC.
-; -----------------------------------------------------------------------------
+; Column 1 of the next row; from row 24 the screen scrolls.
+
 EDITOR_NEXT_ROW:
     LD A,C
     CP 18H
@@ -4664,160 +4355,90 @@ EDITOR_NEXT_ROW:
     LD (CU_Y),BC
     RET
 
-; -----------------------------------------------------------------------------
-; FIND PARAGRAPH START
-; -----------------------------------------------------------------------------
-;
-; Moves the cursor to the first row of the paragraph containing it.
-;
-; The routine walks upward through row occupancy bytes until it finds an empty row or the top of
-; the display. It then stores column one of the first occupied row as the cursor position.
-; Paragraph boundaries are therefore defined by blank rows, not by explicit delimiters.
-;
-; Entry:
-;   Current cursor position and row occupancy metadata.
-;
-; Exit:
-;   0E49H points to column one of the containing paragraph's first row.
-;
-; Effects:
-;   Updates cursor position only.
-;
-; Destroys:
-;   AF, BC, HL.
-; -----------------------------------------------------------------------------
+; Move the cursor to column 1 of the first row of its paragraph.
+
 EDITOR_PARAGRAPH_START:
     LD BC,(CU_Y)
 
-LD374:
+PARAGRAPH_START_LOOP:
     OR A
-    DEC C
+    DEC C                               ; the row above
     LD A,C
-    CALL NZ,LD39F
-    JR C,LD374
+    CALL NZ,ROW_STATUS_OF               ; does it continue into this one?
+    JR C,PARAGRAPH_START_LOOP           ; yes: go on up
     INC C
     LD B,01H
     LD (CU_Y),BC
     RET
 
-; -----------------------------------------------------------------------------
-; CURSOR TO ASCII BUFFER ADDRESS
-; -----------------------------------------------------------------------------
-;
-; Converts the one-based editor cursor position into an address in the 0100H ASCII screen.
-;
-; The row is multiplied by 40H and the column is added after converting both coordinates to
-; zero-based values. The resulting address is stored in 0E4BH-0E4CH and returned in HL. This is
-; the central bridge between cursor operations and the editor's logical screen.
-;
-; Entry:
-;   0E49H = one-based cursor row/column.
-;
-; Exit:
-;   HL and 0E4BH-0E4CH = address of the cursor's ASCII byte.
-;
-; Effects:
-;   Updates the cached ASCII address.
-;
-; Destroys:
-;   AF, HL.
-; -----------------------------------------------------------------------------
+; HL = ED_LINE_PTR = the ASCII screen address of the cursor, or of column H,
+; row L (ASCII_ADDRESS_HL): 0100H + (row-1)*64 + column-1.
+
 ASCII_CURSOR_ADDRESS:
     LD HL,(CU_Y)
 
-LD387:
+ASCII_ADDRESS_HL:
     DEC H
     DEC L
     LD A,H
     ADD A,A
-    ADD A,A
+    ADD A,A                             ; A = (column-1)*4
     LD H,L
     RR H
     RRA
     RR H
     RRA
-    LD L,A
+    LD L,A                              ; L = (row-1)*64 + column-1, low byte
     LD A,H
     ADD A,01H
-    LD H,A
+    LD H,A                              ; high byte + 01H
     LD (ED_LINE_PTR),HL
     RET
 
-; -----------------------------------------------------------------------------
-; ROW STATUS LOOKUP
-; -----------------------------------------------------------------------------
-;
-; Returns the occupancy byte and its address for the cursor's current row.
-;
-; The row number in 0E49H is converted to an address in 0E50H..0E67H. The returned A value has bit
-; 7 normalized away as the character count; carry preserves whether the row was full.
-;
-; Entry:
-;   A or 0E49H = current one-based row.
-;
-; Exit:
-;   HL = row-status byte; A = count with bit 7 clear; carry = row-full flag.
-;
-; Effects:
-;   No writes.
-;
-; Destroys:
-;   AF, HL.
-; -----------------------------------------------------------------------------
+; Row status of the cursor row, or of row A (ROW_STATUS_OF): HL -> the status
+; byte, A = characters in the row (bits 0-6), Cy = the row continues.
+
 ROW_STATUS_ADDRESS:
     LD A,(CU_Y)
 
-LD39F:
-    ADD A,4FH
+ROW_STATUS_OF:
+    ADD A,4FH                           ; 0E4FH + row
     LD L,A
     LD A,0EH
     ADC A,00H
     LD H,A
     LD A,(HL)
     RLCA
-    OR A
-    RR A
+    OR A                                ; Cy clear
+    RR A                                ; A = bits 0-6, Cy = bit 7
     RET
 
-; Editor renderers write ten raster rows. Their widths are one, two, and four video bytes for
-; modes 2, 4, and 16.
+; -----------------------------------------------------------------------------
+; CHARACTER RENDERERS
+; -----------------------------------------------------------------------------
+; Entered through ED_MODE_VECTOR from EDITOR_DRAW_CHAR with HL' -> the glyph
+; (10 rows of 8 pixels), HL -> the cell in video RAM, B = the paper pattern,
+; C = ink XOR paper, B' = 10. Each video byte = (pixels AND C) XOR B: glyph
+; pixels in ink, the rest in paper. Video rows are 64 bytes apart. The 2
+; colour mode uses one byte per glyph row, the 4 colour mode two (four pixels
+; each, as low/high nibble bit pairs) and the 16 colour mode four (two pixels
+; each, masks 55H/AAH).
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; EDITOR GLYPH RENDERER - MODE 2
-; -----------------------------------------------------------------------------
-;
-; Renders one ten-row glyph using one video byte per character row.
-;
-; The renderer reads each glyph byte, combines it with the INK/PAPER line bytes, and writes one
-; byte at each of ten video rows separated by 40H. Its geometry is 40 characters per row and one
-; packed video byte per character.
-;
-; Entry:
-;   HL = glyph source; DE/HL and B/C = editor-selected destination and colors.
-;
-; Exit:
-;   One glyph is present in video RAM.
-;
-; Effects:
-;   Writes ten video bytes.
-;
-; Destroys:
-;   AF, BC, DE, HL, alternate registers.
-; -----------------------------------------------------------------------------
 EDITOR_RENDER_MODE2:
     LD DE,0040H
     EXX
 
-LD3B1:
-    LD A,(HL)
+RENDER2_LOOP:
+    LD A,(HL)                           ; a glyph row
     EXX
     AND C
     XOR B
     LD (HL),A
-    ADD HL,DE
+    ADD HL,DE                           ; next video row
     EXX
     INC HL
-    DJNZ LD3B1
+    DJNZ RENDER2_LOOP
     RET
 
 ; -----------------------------------------------------------------------------
@@ -4845,8 +4466,8 @@ LD3B1:
 EDITOR_RENDER_MODE4:
     EXX
 
-LD3BD:
-    LD A,(HL)
+RENDER4_LOOP:
+    LD A,(HL)                           ; a glyph row
     EXX
     LD D,A
     RRCA
@@ -4856,19 +4477,19 @@ LD3BD:
     XOR D
     AND C
     LD E,A
-    AND 0FH
+    AND 0FH                             ; left four pixels
     XOR D
     AND C
     XOR B
     LD (HL),A
     INC L
-    XOR E
+    XOR E                               ; right four pixels
     LD (HL),A
     LD DE,003FH
-    ADD HL,DE
+    ADD HL,DE                           ; next video row
     EXX
     INC HL
-    DJNZ LD3BD
+    DJNZ RENDER4_LOOP
     RET
 
 ; -----------------------------------------------------------------------------
@@ -4897,10 +4518,10 @@ LD3BD:
 EDITOR_RENDER_MODE16:
     EXX
 
-LD3DA:
-    LD A,(HL)
+RENDER16_LOOP:
+    LD A,(HL)                           ; a glyph row
     EXX
-    RLA
+    RLA                                 ; two pixels per byte: each bit to a pixel mask
     LD E,A
     SBC A,A
     LD D,A
@@ -4911,7 +4532,7 @@ LD3DA:
     XOR D
     AND C
     XOR B
-    LD (HL),A
+    LD (HL),A                           ; pixels 0-1
     INC L
     RL E
     SBC A,A
@@ -4923,7 +4544,7 @@ LD3DA:
     XOR D
     AND C
     XOR B
-    LD (HL),A
+    LD (HL),A                           ; pixels 2-3
     INC L
     RL E
     SBC A,A
@@ -4935,7 +4556,7 @@ LD3DA:
     XOR D
     AND C
     XOR B
-    LD (HL),A
+    LD (HL),A                           ; pixels 4-5
     INC L
     RL E
     SBC A,A
@@ -4947,92 +4568,56 @@ LD3DA:
     XOR D
     AND C
     XOR B
-    LD (HL),A
+    LD (HL),A                           ; pixels 6-7
     LD DE,003DH
-    ADD HL,DE
+    ADD HL,DE                           ; next video row
     EXX
     INC HL
-    DJNZ LD3DA
+    DJNZ RENDER16_LOOP
     RET
 
-; The cursor backup buffer at 0E6DH..0E94H holds the raw video cell under the cursor.
+; -----------------------------------------------------------------------------
+; DRAW CHARACTER A AT ROW C, COLUMN B
+; -----------------------------------------------------------------------------
+; Glyphs are 10 bytes: codes below 80H from FIXED_CHARACTER_GLYPHS (20H at
+; C5B4H), codes 80H-FFH from RAM at 0740H (80H) on. Also draws the cursor
+; glyphs (ED_INT).
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; SAVE CHARACTER CELL UNDER CURSOR
-; -----------------------------------------------------------------------------
-;
-; Copies the complete video character cell under the cursor to the cursor backup buffer.
-;
-; The routine derives the cursor's video address, selects the active character width (1, 2, or 4
-; bytes), and copies ten raster rows into 0E6DH..0E94H. Saving raw video bytes preserves graphics
-; or unusual colors that would be lost if the cursor remembered only an ASCII code.
-;
-; Entry:
-;   A = cursor glyph code for subsequent rendering; BC = cursor position.
-;
-; Exit:
-;   0E6DH..0E94H contains the original ten-row cell.
-;
-; Effects:
-;   Reads video RAM and writes the cursor backup buffer.
-;
-; Destroys:
-;   AF, BC, DE, HL, alternate registers.
-; -----------------------------------------------------------------------------
-CU_SAVE_SCREEN:
+EDITOR_DRAW_CHAR:
     EX AF,AF'
     CALL EDITOR_VIDEO_ADDRESS
     PUSH HL
     EX AF,AF'
     LD C,A
-    LD B,00H
+    LD B,00H                            ; BC = code
     LD L,C
     LD H,B
     ADD HL,HL
     ADD HL,HL
     ADD HL,BC
-    ADD HL,HL
+    ADD HL,HL                           ; HL = code * 10
     BIT 7,C
-    LD BC,C474H
-    JR Z,LD439
-    LD BC,0240H
+    LD BC,FIXED_CHARACTER_GLYPHS-140H
+    JR Z,DRAW_CHAR_GLYPH
+    LD BC,0740H-0500H
 
-LD439:
-    ADD HL,BC
-    LD B,0AH
+DRAW_CHAR_GLYPH:
+    ADD HL,BC                           ; HL -> the glyph
+    LD B,0AH                            ; 10 rows
     EXX
     LD A,(CU_PAPER_LINE)
-    LD B,A
+    LD B,A                              ; B = paper
     LD A,(CU_INK_LINE)
-    LD C,A
-    POP HL
-    JP ED_MODE_VECTOR
+    LD C,A                              ; C = ink XOR paper
+    POP HL                              ; HL -> video
+    JP ED_MODE_VECTOR                   ; the mode's renderer
 
-; -----------------------------------------------------------------------------
-; EDITOR INK/PAPER BYTE PREPARATION
-; -----------------------------------------------------------------------------
-;
-; Derives the mode-specific INK and PAPER line bytes used by the editor renderers.
-;
-; The helper calls the video color conversion routines, stores PAPER at 0E96H, and stores INK XOR
-; PAPER at 0E95H. The XOR form makes the renderer's pairwise pixel operations compact while
-; retaining the displayed INK/PAPER colors.
-;
-; Entry:
-;   Current video color variables and GR_MODE.
-;
-; Exit:
-;   0E95H = transformed INK byte; 0E96H = PAPER byte.
-;
-; Effects:
-;   Updates editor color work variables.
-;
-; Destroys:
-;   AF, BC.
-; -----------------------------------------------------------------------------
+; Paper pattern to CU_PAPER_LINE, ink XOR paper to CU_INK_LINE; AF is kept.
+
 EDITOR_COLOR_BYTES:
     EX AF,AF'
-    CALL PAPER_BYTE
+    CALL PAPER_BYTE                     ; A = B = paper pattern
     LD (CU_PAPER_LINE),A
     CALL INK_BYTE
     XOR B
@@ -5040,99 +4625,58 @@ EDITOR_COLOR_BYTES:
     EX AF,AF'
     RET
 
-; Video cell address formula: 8000H + (row*10)*40H + column*character_width.
+; Video address of the cell at row C, column B (both 1-based): HL = 8000H +
+; (row-1)*640 + (column-1)*cell width. Row 24 starts at B980H.
 
-; -----------------------------------------------------------------------------
-; EDITOR CURSOR TO VIDEO ADDRESS
-; -----------------------------------------------------------------------------
-;
-; Converts an editor row/column pair into the first video byte of its character cell.
-;
-; The column is zero-based and scaled by one, two, or four according to mode. The row is
-; multiplied by ten raster lines and by 40H bytes per raster line; the base 8000H is folded in
-; through the carry before the final address is assembled. The result is the cell's first video
-; byte.
-;
-; Entry:
-;   BC = one-based editor column/row; 0B73H = graphics mode.
-;
-; Exit:
-;   HL = first video byte of the character cell.
-;
-; Effects:
-;   No writes.
-;
-; Destroys:
-;   AF, DE, HL.
-; -----------------------------------------------------------------------------
 EDITOR_VIDEO_ADDRESS:
     DEC B
     LD A,(COLOR_MODE)
     OR A
-    JR Z,LD465
+    JR Z,VIDEO_ADDRESS_ROW              ; 2 colours: 1 byte per cell
 
-LD460:
-    SLA B
+VIDEO_ADDRESS_SHIFT:
+    SLA B                               ; * 2 per mode step
     DEC A
-    JR NZ,LD460
+    JR NZ,VIDEO_ADDRESS_SHIFT
 
-LD465:
+VIDEO_ADDRESS_ROW:
     DEC C
     LD A,C
     ADD A,A
     ADD A,A
     ADD A,C
-    ADD A,A
+    ADD A,A                             ; A = (row-1)*10
     LD H,A
     XOR A
     SRL H
     RRA
     SCF
-    RR H
+    RR H                                ; H = 80H + (row-1)*10/4
     RRA
     OR B
-    LD L,A
+    LD L,A                              ; L = rest * 64 + column offset
     RET
 
-; -----------------------------------------------------------------------------
-; SAVE CURSOR CELL
-; -----------------------------------------------------------------------------
-;
-; Copies the ten-raster-row cell at the cursor into the editor backup area.
-;
-; CU_SAVE_CELL calls EDITOR_VIDEO_ADDRESS, then copies the active character width from each of ten
-; raster rows to 0E6DH. Its raw-cell strategy keeps the cursor overlay reversible even when the
-; underlying cell is not text.
-;
-; Entry:
-;   BC = cursor position; editor mode descriptor active.
-;
-; Exit:
-;   Backup buffer contains the original cell.
-;
-; Effects:
-;   Reads video RAM and writes 0E6DH..0E94H.
-;
-; Destroys:
-;   AF, BC, DE, HL.
-; -----------------------------------------------------------------------------
+; Save the cell under the cursor (row C, column B) in CU_SAVE_AREA;
+; CU_RESTORE_CELL puts it back.
+
 CU_SAVE_CELL:
     CALL EDITOR_VIDEO_ADDRESS
     LD DE,CU_SAVE_AREA
     LD A,(ED_CHAR_WIDTH)
-    LD C,A
-    LD B,0AH
+    LD C,A                              ; C = bytes per glyph row
+    LD B,0AH                            ; 10 rows
 
-LD483:
+SAVE_CELL_LOOP:
     PUSH BC
     PUSH HL
     LD B,00H
     LDIR
     POP HL
-    LD C,40H
+    LD C,40H                            ; next video row
     ADD HL,BC
     POP BC
-    DJNZ LD483
+    DJNZ SAVE_CELL_LOOP
     RET
 
 ; -----------------------------------------------------------------------------
@@ -5157,14 +4701,14 @@ LD483:
 ; Destroys:
 ;   AF, BC, DE, HL.
 ; -----------------------------------------------------------------------------
-CU_RESTORE_SCREEN:
+CU_RESTORE_CELL:
     CALL EDITOR_VIDEO_ADDRESS
     LD DE,CU_SAVE_AREA
     LD A,(ED_CHAR_WIDTH)
     LD C,A
     LD B,0AH
 
-LD49D:
+RESTORE_CELL_LOOP:
     EX DE,HL
     PUSH BC
     PUSH DE
@@ -5172,226 +4716,119 @@ LD49D:
     LDIR
     EX DE,HL
     POP HL
-    LD C,40H
+    LD C,40H                            ; next video row
     ADD HL,BC
     POP BC
-    DJNZ LD49D
+    DJNZ RESTORE_CELL_LOOP
     RET
 
-; -----------------------------------------------------------------------------
-; CLEAR CHARACTER ROW TAIL
-; -----------------------------------------------------------------------------
-;
-; Clears the cursor row from a selected character position through its right edge.
-;
-; The routine computes the number of character-width bytes remaining in the row, fills ten raster
-; rows with the PAPER byte, and leaves the cursor's row visually blank to the right. It is used by
-; insertion and deletion operations before the corresponding ASCII-buffer shift.
-;
-; Entry:
-;   HL = cursor cell video address; editor mode and PAPER byte active.
-;
-; Exit:
-;   The row tail is filled with PAPER.
-;
-; Effects:
-;   Writes up to ten raster rows in video RAM.
-;
-; Destroys:
-;   AF, BC, DE, HL.
-; -----------------------------------------------------------------------------
+; CTRL+K on the screen: fill the cursor row with paper from the cursor's cell
+; to the right edge, all 10 raster lines.
+
 CU_CLEAR_ROW_TAIL:
     CALL EDITOR_VIDEO_ADDRESS
     LD A,(CU_PAPER_LINE)
     EX AF,AF'
     LD A,3FH
     SUB L
-    AND 3FH
-    JR Z,CU_CLEAR_CELL
+    AND 3FH                             ; bytes after the cursor's first byte
+    JR Z,CU_CLEAR_CELL                  ; only one: CU_CLEAR_CELL
     LD C,A
     LD A,L
-    LD B,0AH
+    LD B,0AH                            ; 10 raster lines
 
-LD4BF:
-    AND 3FH
+CLEAR_TAIL_LOOP:
+    AND 3FH                             ; back to the cursor's column
     OR L
     LD L,A
     EX AF,AF'
-    LD (HL),A
+    LD (HL),A                           ; paper
     LD D,H
     LD E,L
     INC E
     PUSH BC
     LD B,00H
-    LDIR
+    LDIR                                ; to the right edge (HL ends in the next line)
     POP BC
     EX DE,HL
     EX AF,AF'
-    DJNZ LD4BF
+    DJNZ CLEAR_TAIL_LOOP
     RET
 
-; -----------------------------------------------------------------------------
-; CLEAR ONE CHARACTER CELL
-; -----------------------------------------------------------------------------
-;
-; Fills one ten-raster-row character cell with the current PAPER byte.
-;
-; HL identifies the first video byte of the cell. The active character width determines how many
-; adjacent bytes are filled on each of ten raster rows, with a 40H step between rows.
-;
-; Entry:
-;   HL = cell start address.
-;
-; Exit:
-;   Cell is filled with PAPER.
-;
-; Effects:
-;   Writes video RAM.
-;
-; Destroys:
-;   AF, BC, DE, HL.
-; -----------------------------------------------------------------------------
+; Fill a one-byte-wide cell at HL with paper.
+
 CU_CLEAR_CELL:
     LD DE,0040H
     LD B,0AH
     LD A,(CU_PAPER_LINE)
 
-LD4DB:
+CLEAR_CELL_LOOP:
     LD (HL),A
     ADD HL,DE
-    DJNZ LD4DB
+    DJNZ CLEAR_CELL_LOOP
     RET
 
-; Video row deletion moves the rows below the selected row upward, then fills the bottom
-; ten-raster-row strip with PAPER.
+; Delete video row C: the rows below move up one character row (640 bytes)
+; and row 24 is filled with paper.
 
-; -----------------------------------------------------------------------------
-; MOVE VIDEO ROWS UP
-; -----------------------------------------------------------------------------
-;
-; Deletes a character row from the display by copying all following rows upward and clearing the
-; bottom row.
-;
-; C is the one-based row. If it is row 24, only that row is cleared. Otherwise the routine
-; computes the byte span from the next row through the final row and performs one bulk move, then
-; fills the final ten-raster-row strip with PAPER.
-;
-; Entry:
-;   C = character row 1..24.
-;
-; Exit:
-;   Rows below C occupy the preceding row; the bottom row is blank.
-;
-; Effects:
-;   Moves and clears video RAM.
-;
-; Destroys:
-;   AF, BC, DE, HL.
-; -----------------------------------------------------------------------------
 EDITOR_DELETE_ROW_VIDEO:
     LD A,C
-    CP 18H
-    JR Z,LD4F9
+    CP 18H                              ; row 24?
+    JR Z,CLEAR_LAST_ROW                 ; just clear it
     LD B,01H
-    CALL EDITOR_VIDEO_ADDRESS
+    CALL EDITOR_VIDEO_ADDRESS           ; DE -> row C
     EX DE,HL
     LD HL,B980H
     OR A
     SBC HL,DE
     LD B,H
-    LD C,L
+    LD C,L                              ; BC = bytes from row C to row 24
     LD HL,0280H
-    ADD HL,DE
+    ADD HL,DE                           ; HL -> row C + 1
     LDIR
 
-LD4F9:
-    LD HL,B980H
+CLEAR_LAST_ROW:
+    LD HL,B980H                         ; row 24
     LD DE,B981H
 
-LD4FF:
-    LD BC,027FH
+CLEAR_VIDEO_ROW:
+    LD BC,027FH                         ; 640 bytes
     LD A,(CU_PAPER_LINE)
     LD (HL),A
     LDIR
     RET
 
-; Video row insertion moves lower rows downward and clears the newly available ten-raster-row
-; strip.
+; Open video row C: rows C-23 move down one character row, row 24 is lost
+; and row C is filled with paper.
 
-; -----------------------------------------------------------------------------
-; MOVE VIDEO ROWS DOWN
-; -----------------------------------------------------------------------------
-;
-; Inserts a blank character row on the display by shifting lower rows down.
-;
-; The routine computes the number of rows from C to the bottom, multiplies by ten raster lines and
-; 40H bytes per line, moves the block backward, and clears the newly available row. Row 24 is
-; simply cleared because there is no lower row to preserve.
-;
-; Entry:
-;   C = character row 1..24.
-;
-; Exit:
-;   A blank row exists at C; lower rows have moved down.
-;
-; Effects:
-;   Moves and clears video RAM.
-;
-; Destroys:
-;   AF, BC, DE, HL.
-; -----------------------------------------------------------------------------
 EDITOR_INSERT_ROW_VIDEO:
     LD A,18H
     SUB C
-    JR Z,LD4F9
+    JR Z,CLEAR_LAST_ROW                 ; row 24: just clear it
     LD C,A
     ADD A,A
     ADD A,A
     ADD A,C
     ADD A,A
-    LD B,A
+    LD B,A                              ; A = (24-C)*10
     XOR A
     SRL B
     RRA
     SRL B
     RRA
-    LD C,A
-    LD HL,B97FH
-    LD DE,BBFFH
+    LD C,A                              ; BC = (24-C)*640
+    LD HL,B97FH                         ; the end of row 23 ...
+    LD DE,BBFFH                         ; ... to the end of row 24
     LDDR
-    INC HL
+    INC HL                              ; HL -> row C
     LD D,H
     LD E,L
     INC DE
-    JR LD4FF
+    JR CLEAR_VIDEO_ROW                  ; clear it
 
-; -----------------------------------------------------------------------------
-; MOVE CHARACTER CELLS
-; -----------------------------------------------------------------------------
-;
-; Copies a rectangular run of character-width video cells across ten raster rows.
-;
-; The active mode supplies the cell width in bytes. For each of ten raster rows, the routine uses
-; HL as source, DE as destination, and BC as byte count, then advances both addresses by 40H.
-; Entering at D52EH/D530H bypasses the default setup and permits callers to move arbitrary byte
-; widths.
-;
-; Entry:
-;   HL = source cell; DE = destination; mode-derived width/count.
-;
-; Exit:
-;   The requested cells are copied.
-;
-; Effects:
-;   Writes video RAM; source remains unchanged.
-;
-; Destroys:
-;   AF, BC, DE, HL.
-;
-; Note:
-;   This primitive is reused for editor insertion, deletion, row shifts, and can support user
-;   screen manipulation when called with valid parameters.
-; -----------------------------------------------------------------------------
+; Copy a character cell (ED_CHAR_WIDTH, or C at MOVE_CELLS_C, bytes by 10
+; raster lines) from HL to DE.
+
 EDITOR_MOVE_CELLS:
     LD A,(ED_CHAR_WIDTH)
     LD C,A
@@ -5399,226 +4836,169 @@ EDITOR_MOVE_CELLS:
 ; Alternate entry into MOVE_CELLS: callers can supply their own byte count and bypass the default
 ; character-width setup.
 
-LD52E:
+MOVE_CELLS_C:
     LD B,0AH
 
-LD530:
+MOVE_CELLS_LOOP:
     PUSH BC
     PUSH HL
     PUSH DE
     LD B,00H
     LDIR
-    LD C,40H
+    LD C,40H                            ; next raster line
     POP HL
     ADD HL,BC
     EX DE,HL
     POP HL
     ADD HL,BC
     POP BC
-    DJNZ LD530
+    DJNZ MOVE_CELLS_LOOP
     RET
 
-; SHIFT_LEFT propagates a full-row overflow by importing the next row's first character into the
-; freed final cell.
+; -----------------------------------------------------------------------------
+; SHIFT+DEL ON THE SCREEN
+; -----------------------------------------------------------------------------
+; NZ, A = characters after the cursor: move them one cell left. Then the last
+; cell of the row (column = its length) gets the first cell of the next row
+; when the row continues (HL -> its status), else paper.
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; SHIFT CHARACTERS LEFT
-; -----------------------------------------------------------------------------
-;
-; Moves a row's suffix left from a selected position and carries a full-row overflow into the next
-; row.
-;
-; A gives the number of characters to move, B the starting column, C the row, and HL the
-; row-status byte. The routine converts the character count to mode-specific video bytes, calls
-; MOVE_CELLS, clears the vacated tail, and, when the row was full, imports the next row's first
-; character into the freed final cell.
-;
-; Entry:
-;   A = character count (Z means zero); B = start column; C = row; HL = row-status byte.
-;
-; Exit:
-;   The row suffix has moved left and occupancy metadata is corrected.
-;
-; Effects:
-;   Writes video RAM and may propagate data across rows.
-;
-; Destroys:
-;   AF, BC, DE, HL.
-; -----------------------------------------------------------------------------
 EDITOR_SHIFT_LEFT:
-    JR Z,LD562
+    JR Z,SHIFT_LEFT_LAST                ; nothing after the cursor
     PUSH HL
     PUSH BC
-    LD E,A
+    LD E,A                              ; E = bytes to move
     LD A,(COLOR_MODE)
     OR A
-    JR Z,LD552
+    JR Z,SHIFT_LEFT_MOVE
 
-LD54D:
+SHIFT_LEFT_BYTES:
     SLA E
     DEC A
-    JR NZ,LD54D
+    JR NZ,SHIFT_LEFT_BYTES
 
-LD552:
-    CALL EDITOR_VIDEO_ADDRESS
+SHIFT_LEFT_MOVE:
+    CALL EDITOR_VIDEO_ADDRESS           ; the cursor cell
     LD C,E
     LD D,H
     LD A,(ED_CHAR_WIDTH)
     ADD A,L
-    LD E,A
+    LD E,A                              ; DE -> the cell after it
     EX DE,HL
-    CALL LD52E
+    CALL MOVE_CELLS_C                   ; move one cell left
     POP BC
     POP HL
 
-LD562:
-    LD B,(HL)
-    BIT 7,B
-    JR Z,EDITOR_CLEAR_CELL_AT
+SHIFT_LEFT_LAST:
+    LD B,(HL)                           ; B = the row's length
+    BIT 7,B                             ; does it continue?
+    JR Z,EDITOR_CLEAR_CELL_AT           ; no: clear the last cell
     PUSH BC
     RES 7,B
-    CALL EDITOR_VIDEO_ADDRESS
+    CALL EDITOR_VIDEO_ADDRESS           ; DE -> the last cell
     EX DE,HL
     POP BC
     INC C
     LD B,01H
-    CALL EDITOR_VIDEO_ADDRESS
+    CALL EDITOR_VIDEO_ADDRESS           ; HL -> the first cell of the next row
     JP EDITOR_MOVE_CELLS
 
-; -----------------------------------------------------------------------------
-; CLEAR CELL AT POSITION
-; -----------------------------------------------------------------------------
-;
-; Clears one character cell at a supplied editor row and column.
-;
-; The routine computes the cell address from B/C, determines the active width (1, 2, or 4 bytes),
-; fills that width with PAPER on each of ten raster rows, and advances by 40H between rows.
-;
-; Entry:
-;   B = one-based column; C = one-based row.
-;
-; Exit:
-;   Selected cell is blank.
-;
-; Effects:
-;   Writes video RAM.
-;
-; Destroys:
-;   AF, BC, DE, HL.
-; -----------------------------------------------------------------------------
+; Fill the cell at row C, column B with paper.
+
 EDITOR_CLEAR_CELL_AT:
     CALL EDITOR_VIDEO_ADDRESS
-    LD C,0AH
+    LD C,0AH                            ; 10 raster lines
     LD DE,0040H
 
-LD580:
+CLEAR_CELL_AT_LOOP:
     LD A,(ED_CHAR_WIDTH)
     LD B,A
     LD A,(CU_PAPER_LINE)
     PUSH HL
 
-LD588:
+CLEAR_CELL_AT_BYTES:
     LD (HL),A
     INC HL
-    DJNZ LD588
+    DJNZ CLEAR_CELL_AT_BYTES
     POP HL
-    ADD HL,DE
+    ADD HL,DE                           ; next raster line
     DEC C
-    JR NZ,LD580
+    JR NZ,CLEAR_CELL_AT_LOOP
     RET
 
-; SHIFT_RIGHT is the screen-side primitive used by INS; its Z flag chooses clearing versus
-; importing the previous row's final character.
+; -----------------------------------------------------------------------------
+; INS ON THE SCREEN
+; -----------------------------------------------------------------------------
+; HL -> the row's status, B = first column to move, C = row; Z for the
+; cursor row. Moves the cells from column B to the row's last character one
+; cell right; then the cell at B gets paper (cursor row) or the last cell of
+; the row above (other rows).
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; SHIFT CHARACTERS RIGHT
-; -----------------------------------------------------------------------------
-;
-; Moves a row suffix right to make an insertion slot, optionally importing the previous row's last
-; character.
-;
-; Z selects whether the original position is cleared or filled from the previous row. The routine
-; obtains the row's final occupied character, calculates the mode-specific byte count, copies
-; cells rightward across ten raster rows, and then repairs the original position and row metadata.
-; INS enters here for the first cell of a row.
-;
-; Entry:
-;   Z = clear original slot or import previous-row character; B = starting column; C = row; HL =
-;   row-status byte.
-;
-; Exit:
-;   A right-shifted insertion space exists; the original position is repaired according to Z.
-;
-; Effects:
-;   Writes video RAM and may move one character across a row boundary.
-;
-; Destroys:
-;   AF, BC, DE, HL.
-; -----------------------------------------------------------------------------
 EDITOR_SHIFT_RIGHT:
     PUSH AF
     LD A,(HL)
     AND 7FH
     SUB B
-    JR Z,LD5CE
+    JR Z,SHIFT_RIGHT_FIRST              ; nothing to move
     LD E,A
     LD A,(COLOR_MODE)
     OR A
-    JR Z,LD5A5
+    JR Z,SHIFT_RIGHT_MOVE
 
-LD5A0:
+SHIFT_RIGHT_BYTES:
     SLA E
     DEC A
-    JR NZ,LD5A0
+    JR NZ,SHIFT_RIGHT_BYTES
 
-LD5A5:
+SHIFT_RIGHT_MOVE:
     PUSH HL
     PUSH BC
     LD B,(HL)
-    RES 7,B
+    RES 7,B                             ; B = the last column
     CALL EDITOR_VIDEO_ADDRESS
-    DEC HL
-    LD C,E
+    DEC HL                              ; HL -> the last byte of the last cell
+    LD C,E                              ; BC = bytes to move
     LD B,00H
     EX DE,HL
     LD A,(ED_CHAR_WIDTH)
     LD L,A
     LD H,B
-    ADD HL,DE
+    ADD HL,DE                           ; DE -> one cell further
     EX DE,HL
-    LD B,0AH
+    LD B,0AH                            ; 10 raster lines
 
-LD5BB:
+SHIFT_RIGHT_LOOP:
     PUSH BC
     PUSH HL
     PUSH DE
     LD B,00H
     LDDR
-    LD C,40H
+    LD C,40H                            ; next raster line
     POP HL
     ADD HL,BC
     EX DE,HL
     POP HL
     ADD HL,BC
     POP BC
-    DJNZ LD5BB
+    DJNZ SHIFT_RIGHT_LOOP
     POP BC
     POP HL
 
-LD5CE:
+SHIFT_RIGHT_FIRST:
     POP AF
-    JR Z,EDITOR_CLEAR_CELL_AT
-    EX DE,HL
+    JR Z,EDITOR_CLEAR_CELL_AT           ; the cursor row: a blank cell
+    EX DE,HL                            ; DE -> the cell at column B
     PUSH BC
     CALL EDITOR_VIDEO_ADDRESS
     POP BC
     EX DE,HL
-    DEC C
+    DEC C                               ; the row above
     DEC HL
-    LD B,(HL)
+    LD B,(HL)                           ; B = its last column
     RES 7,B
-    CALL EDITOR_VIDEO_ADDRESS
-    JP EDITOR_MOVE_CELLS
+    CALL EDITOR_VIDEO_ADDRESS           ; HL -> its last cell
+    JP EDITOR_MOVE_CELLS                ; copy it down
 
 ; -----------------------------------------------------------------------------
 ; KEYBOARD SERVICE TABLE
@@ -6321,1080 +5701,858 @@ CAS_INT_NOP:
 
     DB "(c) ISL"                          ; Intelligent Software Ltd. signature
 
-; BASIC workspace begins here; IX is based at 1700H and cold start clears the workspace through
-; 19EFH.
+; =============================================================================
+; BASIC STARTUP, COMMAND LOOP AND PROGRAM LINES
+; =============================================================================
+; IX = BASIC_FLAGS (1700H) throughout BASIC. Bits of (IX+0): 0 TRACE on,
+; 1 suppress the next "ok", 2 a program is running, 3 a file is open.
+; (IX+2) bit 0 allows ELSE on the line; (IX+3) at 1703H is set to clear the
+; program at the next prompt; (IX+5) is the output class (FUNC_CLASS) and
+; (IX+6) the TRACE output class.
+;
+; A typed line is read into INPUT_BUFFER (length, text, FFH) and tokenized
+; into CMD_BUFFER: the text from 1736H, its length at 1735H, then FFH and a
+; 00H. Keywords become one-byte tokens from BASIC_KEYWORD_TABLE (statements
+; FEH-D0H, other words C9H-AEH, operators A8H-95H). There is no word
+; boundary check: 10 TOTAL=5 stores TO (B4H) then "TAL".
+;
+; A line starting with a number 1-9999 (fractions dropped: "12.7 PRINT 3"
+; becomes line 12) is a program line. Its record is built in place in front
+; of the text (length, line number low, high) and inserted; a number alone
+; deletes that line. Anything else, also "0.5 ..." or "10000 ...", runs at
+; once as line 0 at 1733H; the 00H after it ends the "program". A line that
+; starts with "*" is ignored.
+;
+; Program lines: length byte (the whole record), line number (2 bytes,
+; low first), tokens, FFH. A 00H length ends the program. Any edit resets
+; the workspace (BASIC_WORKSPACE_INIT): variables are lost and CONTINUE then
+; gives "Cannot CONTINUE" (checked in the emulator).
+; -----------------------------------------------------------------------------
+; BASIC_INIT: cold start clears 1700H-19EEH, sets VLOMEM and TEXT to 19EFH,
+; copies the RST 08H-28H stubs and USRTAB defaults (FB5BH) to 0008H-002EH,
+; clears the program and shows the sign-on screen. A warm start skips all
+; this and only resets the workspace (BASIC_WARM_START).
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; BASIC WORKSPACE INITIALIZATION
-; -----------------------------------------------------------------------------
-;
-; Builds the BASIC workspace, clears program state, initializes devices, and enters the sign-on
-; path.
-;
-; IX is set to the 16-byte BASIC status area at 1700H. On a cold start the routine clears
-; 1700H-19EFH, installs the initial error/dispatch stubs, and sets VLOMEM and TEXT to 19EFH. It
-; then initializes program pointers, BASIC-stack state, DATA pointers, the symbol-chain boundary,
-; random-number seed state, and TOP.
-;
-; After device initialization it invokes the startup display: the palette is loaded, the VIDEOTON
-; and TV COMPUTER picture is drawn, and the routine waits for the first key. The sign-on text is
-; emitted using embedded length-prefixed strings. Once input arrives it selects four-colour mode,
-; prints the BASIC 1.2 copyright banner and free-byte count, and converges with the warm-reset
-; continuation before entering the command loop.
-;
-; Entry:
-;   Entry from reset/cartridge handling with warm/cold status already established.
-;
-; Exit:
-;   Initialized BASIC environment; control eventually reaches BASIC_COMMAND_LOOP.
-;
-; Effects:
-;   May erase the BASIC workspace and resets program, symbol, stack, editor, video, keyboard, and
-;   cassette state.
-;
-; Destroys:
-;   AF, BC, DE, HL, IX and stack contents used during initialization.
-;
-; Note:
-;   The user program begins at TEXT/VLOMEM, while the BASIC stack grows down from HI-MEM. The
-;   source books describe this routine as the boundary between system startup and the high-level
-;   BASIC interpreter.
-; -----------------------------------------------------------------------------
 BASIC_INIT:
     LD HL,BASIC_FLAGS
     PUSH HL
     POP IX
-    LD A,(WARM_FLAG)
+    LD A,(WARM_FLAG)                    ; cold or warm start?
     OR A
-    JP NZ,LDAD3
-    LD BC,02EFH
+    JP NZ,BASIC_WARM_START              ; warm: keep the program
+    LD BC,02EFH                         ; A = 0: clear 2EFH bytes from 1700H
 
-LD9FF:
+INIT_CLEAR_LOOP:
     LD (HL),A
-    CPI
-    JP PE,LD9FF
+    CPI                                 ; HL++, BC--
+    JP PE,INIT_CLEAR_LOOP               ; until BC = 0; HL = 19EFH
 
-; Initialize TEXT/VLOMEM, BASIC stack boundary, DATA pointers, symbol-chain boundary, and TOP.
-    LD (VLOMEM),HL
-    LD (TEXT_START),HL
-    LD HL,FB5BH
+    LD (VLOMEM),HL                      ; variables start at 19EFH
+    LD (TEXT_START),HL                  ; so does the (empty) program
+    LD HL,FB5BH                         ; U0 RST stubs, USRTAB and SOUND defaults
     LD DE,0008H
     LD BC,0027H                         ; 39 bytes: 0008H-002EH
     LDIR
-    CALL LDE10
-
-; Startup animation uses RST 30H video calls and loops until a keyboard event is available.
+    CALL CLEAR_PROGRAM
 
 ; -----------------------------------------------------------------------------
-; BASIC SIGN-ON SCREEN
+; SIGN-ON SCREEN
 ; -----------------------------------------------------------------------------
-;
-; Constructs the animated TV Computer sign-on display and waits for the first key.
-;
-; The routine uses RST 30H video calls to position and print VIDEOTON, TV COMPUTER, and the
-; multicolour title. It varies the colour parameters while emitting the title, pauses briefly, and
-; repeats the animation until the keyboard service reports a key. The subsequent text and
-; free-memory calculation establish the normal BASIC screen before command entry.
-;
-; Entry:
-;   Video and keyboard OS services initialized; IX points to BASIC state.
-;
-; Exit:
-;   Sign-on display shown; returns after a key has been detected and acknowledged.
-;
-; Effects:
-;   Writes video state, palette/colour variables, and consumes the first key event.
+; Seven rows of "VIDEOTON <spaces> VIDEOTON" closing in on each other, one
+; more VIDEOTON below, then "TV  COMPUTER" printed over and over in random
+; inks until a key is pressed. The key is read and dropped, 4-colour mode
+; is set and the copyright and "bytes free" lines are printed.
 ; -----------------------------------------------------------------------------
+
 STARTUP_SCREEN:
-    LD DE,DC15H
+    LD DE,SIGNON_PALETTE                ; palette 01H, 44H, 54H, 51H
     RST 30H
     DB 0CH                                ; RST 30H fn 0CH: video 12 -> PAL_DEF
     LD A,02H
-    LD (BORDER),A
-    LD (IX+05H),00H
-    LD BC,0303H
-    LD A,0CH
+    LD (BORDER),A                       ; border
+    LD (IX+05H),00H                     ; output to the screen (class 00H)
+    LD BC,0303H                         ; B = column 3, C = row 3
+    LD A,0CH                            ; A = 12 spaces between the two words
 
-LDA2C:
+SIGNON_ROW_LOOP:
     PUSH BC
     PUSH AF
     RST 30H
     DB 03H                                ; RST 30H fn 03H: video 3 -> CH_POS
-    CALL LDBF2
+    CALL PRINT_VIDEOTON                 ; VIDEOTON
     POP AF
     PUSH AF
 
-    CALL LDC0C
-    CALL LDBF2
+    CALL PRINT_A_SPACES                 ; A spaces
+    CALL PRINT_VIDEOTON                 ; VIDEOTON
     CALL PRINT_CRLF
     POP AF
     POP BC
-    INC B
+    INC B                               ; next row starts one column right
+    INC C                               ; two rows lower
     INC C
-    INC C
-    SUB 02H
-    JR NC,LDA2C
-    LD BC,0D15H
+    SUB 02H                             ; two spaces fewer
+    JR NC,SIGNON_ROW_LOOP               ; seven rows (12, 10, ... 0 spaces)
+    LD BC,0D15H                         ; column 13H, row 15H
     RST 30H
     DB 03H                                ; RST 30H fn 03H: video 3 -> CH_POS
 
-    CALL LDBF2
+    CALL PRINT_VIDEOTON                 ; the last VIDEOTON
 
-LDA4F:
-    LD BC,0B12H
+SIGNON_TITLE_LOOP:
+    LD BC,0B12H                         ; column 0BH, row 12H
     RST 30H
     DB 03H                                ; RST 30H fn 03H: video 3 -> CH_POS
-    LD HL,DBFFH
+    LD HL,SIGNON_TITLE                  ; "TV  COMPUTER", length first
     LD B,(HL)
 
-LDA58:
+SIGNON_TITLE_CHAR:
     INC HL
     LD A,(HL)
-    CALL PRINT_CHAR
+    CALL PRINT_CHAR                     ; print a character
     PUSH HL
     PUSH BC
 
-LDA5F:
-    CALL E6D8H
+SIGNON_RANDOM_INK:
+    CALL RND_STIR                       ; random ink 1-3
     AND 03H
-    JR Z,LDA5F
+    JR Z,SIGNON_RANDOM_INK
     POP BC
     POP HL
-    LD (INK),A
+    LD (INK),A                          ; for the next character
 
-LDA6B:
-    DEC C
-    JR NZ,LDA6B
-    DJNZ LDA58
+SIGNON_DELAY:
+    DEC C                               ; delay
+    JR NZ,SIGNON_DELAY
+    DJNZ SIGNON_TITLE_CHAR              ; next character
     RST 30H
     DB 93H                                ; RST 30H fn 93H: keyboard 3, input -> KB_STATUS
-    INC C
-    JR NZ,LDA4F
+    INC C                               ; C = FFH if a key is waiting
+    JR NZ,SIGNON_TITLE_LOOP             ; no key: print the title again
     RST 30H
-    DB 91H                                ; RST 30H fn 91H: keyboard 1, input -> KB_CHIN
-    LD C,01H
+    DB 91H                                ; RST 30H fn 91H: keyboard 1, input -> KB_CHIN (key dropped)
+    LD C,01H                            ; 4-colour mode
     RST 30H
     DB 04H                                ; RST 30H fn 04H: video 4 -> VID_MODE
-    LD (BORDER),A
+    LD (BORDER),A                       ; returns the border colour
     CALL MESSAGE_COLOURS
     CALL PRINT_INLINE_TEXT
 
-; TVC BASIC 1.2 copyright sign-on text.
-; Embedded BASIC 1.2 sign-on text: TV COMPUTER BASIC 1.2 and Copyright 1985 VIDEOTON.
     DB "2TV COMPUTER BASIC 1.2", 0DH, 0AH, "Copyright 1985 VIDEOTON", 0DH, 0AH, 0DH, 0AH ; inline text, 50 bytes
-    CALL BASIC_FREE
-    CALL PRINT_NUMBER_TEXT
-    CALL DISCARD_NUMBER
+    CALL BASIC_FREE                     ; push the free byte count
+    CALL PRINT_NUMBER_TEXT              ; print it
+    CALL DISCARD_NUMBER                 ; and drop it
     CALL PRINT_INLINE_TEXT
 
-; "bytes free" text.
-; Embedded bytes-free message and the code that computes the available BASIC workspace.
     DB 0FH, " bytes free", 0DH, 0AH, 0DH, 0AH ; inline text, 15 bytes
 
-LDAD3:
+; -----------------------------------------------------------------------------
+; BASIC_READY: back to the prompt after a command, END, STOP or an error.
+; Resets the Z80 stack, clears the program if 1703H was set, switches output
+; to the screen, clears "running" and prints "ok" unless bit 1 says not to.
+; -----------------------------------------------------------------------------
+
+BASIC_WARM_START:
     XOR A
-    LD (WARM_FLAG),A
-    CALL BASIC_WORKSPACE_INIT
+    LD (WARM_FLAG),A                    ; warm start done
+    CALL BASIC_WORKSPACE_INIT           ; reset stacks, DATA, symbols, RND
 
 BASIC_READY:
-    LD SP,STACK_TOP
-    LD HL,1703H
+    LD SP,STACK_TOP                     ; forget any pending returns
+    LD HL,NEW_PENDING                   ; NEW pending?
     LD A,(HL)
     OR A
-    LD (HL),00H
-    CALL NZ,LDE10
-    LD (IX+05H),20H
-    RES 2,(IX+00H)
-    BIT 1,(IX+00H)
-    JR NZ,LDAFF
+    LD (HL),00H                         ; clear the request
+    CALL NZ,CLEAR_PROGRAM               ; yes: clear the program
+    LD (IX+05H),20H                     ; output class 20H (editor)
+    RES 2,(IX+00H)                      ; not running
+    BIT 1,(IX+00H)                      ; "ok" suppressed?
+    JR NZ,COMMAND_NEW_LINE
 
-LDAF5:
-    CALL MESSAGE_COLOURS
-    CALL PRINT_INLINE_TEXT
+PRINT_OK:
+    CALL MESSAGE_COLOURS                ; normal colours
+    CALL PRINT_INLINE_TEXT              ; "ok", then 0BH clears the rest of the row
 
-; "ok" text followed by clear-to-end-of-line control character.
-; Embedded OK prompt followed by the editor clear-to-end-of-line control sequence.
     DB 03H, "ok", 0BH                     ; inline text, 3 bytes
 
-LDAFF:
-    RES 1,(IX+00H)
+COMMAND_NEW_LINE:
+    RES 1,(IX+00H)                      ; clear the suppression
     CALL PRINT_CRLF
 
-; Read a complete editor paragraph into INPUT at 1831H, tokenize it into COMMAND, and classify
-; line-numbered versus immediate input.
+; -----------------------------------------------------------------------------
+; BASIC_COMMAND_LOOP: read a line, tokenize it, then store it as a program
+; line or run it as a command (see the section summary for the rules).
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; BASIC COMMAND INPUT LOOP
-; -----------------------------------------------------------------------------
-;
-; Reads one edited input line, tokenizes it, and classifies it as a stored program line or
-; immediate command.
-;
-; The loop prints the OK prompt through the video/editor services, obtains a complete line in the
-; 1831H INPUT buffer, and handles empty input, CTRL+ESC, and file-end status. TOKENIZE_BASIC_LINE
-; converts keywords to one-byte tokens and writes the compact result to the 1732H COMMAND buffer.
-;
-; The first value in COMMAND is parsed as a possible line number. A valid 1..9999 number selects
-; the program-line insertion path at DB2AH; otherwise the routine constructs an immediate command
-; and dispatches it. A blank line or a line beginning with the '*' escape returns to the prompt
-; without interpretation.
-;
-; Entry:
-;   Editor-produced line in 1831H INPUT buffer.
-;
-; Exit:
-;   Stored/updated program line or immediate statement execution.
-;
-; Effects:
-;   Updates COMMAND, BASIC stack, program text, and interpreter state.
-;
-; Destroys:
-;   AF, BC, DE, HL, alternate registers.
-; -----------------------------------------------------------------------------
 BASIC_COMMAND_LOOP:
-    CALL BASIC_LINE_INPUT
-    CP F5H
-    JP Z,STOP_FROM_ERROR
-    CP ECH
-    JR Z,LDAF5
-    CALL TOKENIZE_BASIC_LINE
-    LD E,L
+    CALL BASIC_LINE_INPUT               ; INPUT_BUFFER: length, text, FFH
+    CP F5H                              ; CTRL+ESC
+    JP Z,STOP_FROM_ERROR                ; "STOP" and back to the prompt
+    CP ECH                              ; a pending tape error
+    JR Z,PRINT_OK                       ; just "ok" again
+    CALL TOKENIZE_BASIC_LINE            ; HL -> 1735H: length, then the tokens
+    LD E,L                              ; DE -> the length byte
     LD D,H
-    INC HL
-    CALL ASCII_TO_FP
-    JR C,LDB2A
-    LD A,(HL)
+    INC HL                              ; HL -> the text
+    CALL ASCII_TO_FP                    ; a leading number?
+    JR C,COMMAND_LINE_NUMBER            ; Cy: yes
+    LD A,(HL)                           ; no: starts with "*" ...
     CP A8H
-    JR Z,LDB25
-    INC A
-    JR NZ,LDB61
+    JR Z,COMMAND_IGNORE
+    INC A                               ; ... or is empty?
+    JR NZ,COMMAND_IMMEDIATE             ; no: run it
 
-LDB25:
-    CALL DISCARD_NUMBER
-    JR BASIC_COMMAND_LOOP
+COMMAND_IGNORE:
+    CALL DISCARD_NUMBER                 ; drop the parse result
+    JR BASIC_COMMAND_LOOP               ; and ignore the line
 
-LDB2A:
-    RLA
-    JR C,LDB61
-    LD B,(HL)
-    LD A,(IY+08H)
+COMMAND_LINE_NUMBER:
+    RLA                                 ; A bit 7: the number overflowed
+    JR C,COMMAND_IMMEDIATE
+    LD B,(HL)                           ; B = the byte after the number
+    LD A,(IY+08H)                       ; exponent byte: 40H-43H = 1-9999 ...
     CP 40H
-    JR C,LDB61
+    JR C,COMMAND_IMMEDIATE
     CP 44H
-    JR NC,LDB61
-    LD A,(IY+06H)
+    JR NC,COMMAND_IMMEDIATE             ; (also rejects negative numbers)
+    LD A,(IY+06H)                       ; ... and not zero?
     OR A
-    JR Z,LDB61
+    JR Z,COMMAND_IMMEDIATE              ; 0 runs at once
 
-LDB3F:
-    LD A,(HL)
+COMMAND_SKIP_SPACES:
+    LD A,(HL)                           ; skip spaces after the number
     INC HL
     CP 20H
-    JR Z,LDB3F
-    DEC HL
-    EX DE,HL
-    LD A,(HL)
+    JR Z,COMMAND_SKIP_SPACES
+    DEC HL                              ; HL -> the line's text
+    EX DE,HL                            ; HL -> 1735H, DE -> the text
+    LD A,(HL)                           ; A = tokenized length
     INC HL
-    ADD A,02H
-    SBC HL,DE
-    ADD A,L
+    ADD A,02H                           ; + 2 for the line number
+    SBC HL,DE                           ; HL = - (number and spaces)
+    ADD A,L                             ; C = record length
     LD C,A
-    CALL STACK_NUMBER_TO_INTEGER
-    EX DE,HL
+    CALL STACK_NUMBER_TO_INTEGER        ; HL = line number
+    EX DE,HL                            ; HL -> the text
     DEC HL
-    LD (HL),D
+    LD (HL),D                           ; store the line number in front ...
     DEC HL
     LD (HL),E
     DEC HL
-    LD (HL),C
+    LD (HL),C                           ; ... and the record length
     LD (CUR_LINE),HL
-    CALL BASIC_INSERT_LINE
+    CALL BASIC_INSERT_LINE              ; insert it (B = FFH: just delete)
     JR BASIC_COMMAND_LOOP
 
-LDB61:
-    EX DE,HL
-    CALL DISCARD_NUMBER
-    LD C,(HL)
+COMMAND_IMMEDIATE:
+    EX DE,HL                            ; HL -> 1735H
+    CALL DISCARD_NUMBER                 ; drop the (missing) line number
+    LD C,(HL)                           ; C = tokenized length
     XOR A
-    LD (HL),A
+    LD (HL),A                           ; line number 0 at 1734H-1735H
     DEC HL
     LD (HL),A
     DEC HL
+    INC C                               ; + line number and length byte
     INC C
-    INC C
-    LD (HL),C
+    LD (HL),C                           ; record length at 1733H
 
-LDB6E:
-    LD (CUR_LINE),HL
-    INC HL
+RUN_LINE:
+    LD (CUR_LINE),HL                    ; the line now being run
+    INC HL                              ; HL -> its line number
     BIT 0,(IX+00H)
-    CALL NZ,BASIC_TRACE_LINE
-    RES 0,(IX+02H)
+    CALL NZ,BASIC_TRACE_LINE            ; TRACE: print <n>
+    RES 0,(IX+02H)                      ; no ELSE yet on this line
+    INC HL                              ; HL -> the first token
     INC HL
-    INC HL
-    EXX
-
-; Primary-token interpreter dispatch: token values index the jump table and transfer control to a
-; statement handler.
+    EXX                                 ; the two EXX cancel out when falling through
 
 ; -----------------------------------------------------------------------------
-; BASIC STATEMENT DISPATCH
+; STATEMENT DISPATCH
 ; -----------------------------------------------------------------------------
+; BASIC_NEXT_STATEMENT is entered with the token pointer in HL' (the
+; handlers' convention), RUN_STATEMENT with it in HL. Spaces are skipped;
+; FEH/FFH (!, line end) go to the next line; bytes below CAH are an implicit
+; LET. A statement token T is looked up at C067H + 2 * (FFH - T) in
+; BASIC_STATEMENT_JUMP_TABLE. For real statements (below FBH) the next token
+; is fetched first (GET_TOKEN: B' = token, HL' after it).
 ;
-; Fetches the next tokenized BASIC statement and jumps through the primary-token handler table.
-;
-; The interpreter keeps the current token pointer in the alternate register set. It skips spaces,
-; recognizes statement terminators and REM, and transforms the descending token value into an
-; index into the primary statement jump table at the beginning of the ROM. The target address is
-; loaded from the table and entered with the BASIC stack and interpreter state prepared.
-;
-; When a statement completes, handlers return here or to the related continuation labels. The same
-; machinery executes immediate commands and stored program lines; the distinction is represented
-; by the current line pointers and the interpreter flags rather than by a second evaluator.
-;
-; Entry:
-;   HL' points into tokenized BASIC text; BASIC state and IX are valid.
-;
-; Exit:
-;   Control transfers to the handler selected by the next primary token.
-;
-; Effects:
-;   Updates current-statement pointers and uses the CPU stack as a handler-return boundary.
+; STATEMENT_END: the handler is done and B' holds the token that follows.
+; ":" runs the next statement, FEH/FFH the next line, anything else is
+; "Not understood".
 ; -----------------------------------------------------------------------------
+
 BASIC_NEXT_STATEMENT:
     EXX
 
-LDB81:
-    CALL CHECK_STOP_FLAG
-    LD (BASIC_SP),IY
+RUN_STATEMENT:
+    CALL CHECK_STOP_FLAG                ; CTRL+ESC pressed?
+    LD (BASIC_SP),IY                    ; BASIC stack depth at the statement start
 
-LDB88:
+RUN_SKIP_SPACES:
     LD A,(HL)
-    CP FEH
-    JR NC,BASIC_REM_ENTRY
+    CP FEH                              ; "!" or line end?
+    JR NC,BASIC_REM_ENTRY               ; yes: the next line
     INC HL
     CP 20H
-    JR Z,LDB88
-    CP CAH
-    JP C,E3BCH
+    JR Z,RUN_SKIP_SPACES                ; skip spaces
+    CP CAH                              ; a statement keyword?
+    JP C,BASIC_IMPLICIT_LET             ; no: assignment
     PUSH AF
-    EXX
-    CPL
+    EXX                                 ; HL' keeps the text pointer
+    CPL                                 ; A = FFH - token
     ADD A,A
-    ADD A,67H
+    ADD A,67H                           ; L = 67H + 2 * (FFH - token)
     LD L,A
-    LD H,C0H
+    LD H,C0H                            ; in BASIC_STATEMENT_JUMP_TABLE
     LD A,(HL)
     INC L
     LD H,(HL)
-    LD L,A
+    LD L,A                              ; HL = handler
     POP AF
-    CP FBH
-    CALL C,GET_TOKEN
-    LD SP,STACK_TOP
+    CP FBH                              ; not DATA, REM, ":" or "!":
+    CALL C,GET_TOKEN                    ; B' = the token after the keyword
+    LD SP,STACK_TOP                     ; drop any return addresses
 
-LDBAD:
-    JP (HL)
+RUN_HANDLER:
+    JP (HL)                             ; run the statement
 
-LDBAE:
-    CALL GET_TOKEN
+STATEMENT_END_NEXT:
+    CALL GET_TOKEN                      ; skip the current token first
 
-LDBB1:
+STATEMENT_END:
     EXX
-    LD A,B
+    LD A,B                              ; A = the token after the statement
     EXX
 
-LDBB4:
-    CP FDH
-    JR Z,BASIC_NEXT_STATEMENT
-    JP C,ERROR_NOT_UNDERSTOOD
-
-; REM routine.
-; REM handling skips to the next colon, exclamation/REM boundary, or line terminator without
-; executing the remainder.
+STATEMENT_END_A:
+    CP FDH                              ; ":"
+    JR Z,BASIC_NEXT_STATEMENT           ; run the next statement
+    JP C,ERROR_NOT_UNDERSTOOD           ; below FDH: junk after the statement
 
 ; -----------------------------------------------------------------------------
-; REM STATEMENT
+; BASIC_REM_ENTRY: end of a line (also REM and "!"). Runs the next line if
+; there is one. At the end of the text, FOR and GOSUB frames that point into
+; the command buffer (a direct command) are dropped. Then a running program
+; ends as by END; a direct command returns to the prompt.
 ; -----------------------------------------------------------------------------
-;
-; Skips the remainder of a BASIC statement line as a comment.
-;
-; REM is handled by advancing from the current line pointer over its length-prefixed body until a
-; statement separator or FFH line end. No expression evaluation or output occurs. This same
-; boundary logic supports the exclamation/comment spelling accepted by the tokenizer.
-; -----------------------------------------------------------------------------
+
 BASIC_REM_ENTRY:
-    LD HL,(CUR_LINE)
-    LD C,(HL)
+    LD HL,(CUR_LINE)                    ; HL -> the current line
+    LD C,(HL)                           ; C = its length
     XOR A
     LD B,A
-    ADD HL,BC
+    ADD HL,BC                           ; HL -> the next line
 
-LDBC2:
-    OR (HL)
-    JR NZ,LDB6E
+RUN_IF_LINE:
+    OR (HL)                             ; A = its length (A was 0)
+    JR NZ,RUN_LINE                      ; non-zero: run it
 
-LDBC5:
-    LD A,(IY+00H)
-    CP 2BH
-    JR Z,LDBDA
-    CP 06H
-    JR Z,LDBDA
+END_OF_TEXT:
+    LD A,(IY+00H)                       ; top BASIC stack entry
+    CP 2BH                              ; a FOR frame?
+    JR Z,END_DROP_FRAME
+    CP 06H                              ; a GOSUB frame?
+    JR Z,END_DROP_FRAME
 
-LDBD0:
-    BIT 2,(IX+00H)
-    JP Z,BASIC_READY
-    JP E10EH
+END_OF_TEXT_DONE:
+    BIT 2,(IX+00H)                      ; running a program?
+    JP Z,BASIC_READY                    ; no: back to the prompt
+    JP BASIC_END                        ; yes: END
 
-LDBDA:
-    LD E,(IY+03H)
+END_DROP_FRAME:
+    LD E,(IY+03H)                       ; DE = the line that made the frame
     LD D,(IY+04H)
-    LD HL,INPUT_BUFFER
+    LD HL,INPUT_BUFFER                  ; in the command buffer (below 1831H)?
     SBC HL,DE
-    JR C,LDBD0
-    LD C,A
+    JR C,END_OF_TEXT_DONE               ; no: keep it
+    LD C,A                              ; frame size (2BH or 06H)
     LD B,00H
-    ADD IY,BC
+    ADD IY,BC                           ; drop the frame
     LD (BASIC_SP),IY
-    JR LDBC5
+    JR END_OF_TEXT                      ; and check the next one
 
-LDBF2:
+; Prints "VIDEOTON" for the sign-on screen.
+
+PRINT_VIDEOTON:
     CALL PRINT_INLINE_TEXT
 
-; "VIDEOTON" sign-on text.
-    DB 08H, "VIDEOTON"                    ; inline text, 8 bytes
+    DB 08H, "VIDEOTON"                  ; length, then the text
     RET
 
-; "TV COMPUTER" sign-on text.
-    DB 0CH, 54H, 56H, 20H, 20H, 43H, 4FH, 4DH, 50H, 55H, 54H, 45H, 52H                ; |.TV  COMPUTER|
+; "TV  COMPUTER" for the sign-on screen: length, then the text.
 
-LDC0C:
+SIGNON_TITLE:
+    DB 0CH, "TV  COMPUTER"
+
+; Prints A spaces (none for A = 0).
+
+PRINT_A_SPACES:
     DEC A
     RET M
     PUSH AF
     CALL PRINT_SPACE
     POP AF
-    JR LDC0C
+    JR PRINT_A_SPACES
 
-; Cold-start sign-on picture palette bytes.
-    DB 01H, 44H, 54H, 51H                                                             ; |.DTQ|
+; Sign-on palette, passed to PAL_DEF in DE.
 
-; TOKENIZE_BASIC_LINE writes compact output to COMMAND; quoted text is copied literally and
-; keyword matching resumes after the closing quote.
+SIGNON_PALETTE:
+    DB 01H, 44H, 54H, 51H                 ; palette entries 0-3
 
 ; -----------------------------------------------------------------------------
 ; BASIC LINE TOKENIZER
 ; -----------------------------------------------------------------------------
+; Copies INPUT_BUFFER (HL -> length, text, FFH) to CMD_BUFFER from 1736H,
+; replacing keywords with tokens; returns HL = 1735H with the tokenized
+; length there and FFH, 00H after the text.
 ;
-; Converts editable ASCII input into the compact tokenized BASIC representation.
+; At each position every BASIC_KEYWORD_TABLE entry is tried in order
+; (A' counts the token down from FEH); the first match wins, so INPUT and
+; ORD come before IN and OR. Outside quotes letters are upper-cased (FOLD).
+; The alternatives =>, >< and =< are stored as >=, <> and <=.
 ;
-; HL starts at the editor's INPUT buffer and DE tracks the source characters. The tokenizer scans
-; the descending keyword table at DE6DH, replacing recognized words with their token byte while
-; preserving spaces, numbers, punctuation, and other non-keyword characters. Quoted strings and
-; colon separators suppress keyword recognition where BASIC treats text literally.
+; B is the literal state: 00H normal, 22H inside quotes (until the next
+; quote), 3AH after DATA (until ":", which is stored as the FDH token) and
+; FCH/FEH after REM or "!" (to the end of the line). In these states bytes
+; are copied as typed. C keeps the state outside a quote.
 ;
-; The high bit on the final character of each keyword table entry marks the end of that word. The
-; output is written through IY into the COMMAND buffer at 1732H; the routine stores the resulting
-; length and terminates the compact line with FFH. This is lexical compression only: statement
-; validity is checked later by the handler selected from the token.
-;
-; Entry:
-;   HL=editor INPUT buffer, whose first byte is its length and whose body ends with FFH.
-;
-; Exit:
-;   HL/IY identify the compact COMMAND line at 1732H/1735H.
-;
-; Effects:
-;   Writes tokenized BASIC text and updates command length.
-;
-; Destroys:
-;   AF, BC, DE, HL, IY and alternate AF.
+; TEMP_PTR (171CH) remembers where the current match attempt started.
 ; -----------------------------------------------------------------------------
+
 TOKENIZE_BASIC_LINE:
     PUSH IY
     EX DE,HL
-    LD IY,CMD_BUFFER+3
-    LD BC,0000H
+    LD IY,CMD_BUFFER+3                  ; IY -> 1735H (incremented before use)
+    LD BC,0000H                         ; B = C = 0: normal state
 
-LDC23:
-    INC DE
+TOKEN_NEXT_CHAR:
+    INC DE                              ; next source character
 
-LDC24:
-    LD HL,DE6EH
-    LD A,FEH
+TOKEN_START:
+    LD HL,BASIC_KEYWORD_TABLE+1         ; first keyword ("!")
+    LD A,FEH                            ; its token
     EX AF,AF'
 
-LDC2A:
-    INC IY
-    LD (171CH),DE
-    CALL FOLD_CASE_DE
-    LD (IY+00H),A
-    INC A
-    JR Z,LDC9F
-    LD A,B
+TOKEN_OUT_CHAR:
+    INC IY                              ; next output byte
+    LD (TEMP_PTR),DE                    ; a match starts here
+    CALL FOLD_CASE_DE                   ; A = the character (folded if B = 0)
+    LD (IY+00H),A                       ; store it in case no keyword matches
+    INC A                               ; FFH: end of line
+    JR Z,TOKEN_END
+    LD A,B                              ; normal state or after DATA:
     OR A
-    JR Z,LDC41
+    JR Z,TOKEN_QUOTE_TEST
     CP 3AH
-    JR NZ,LDC4B
+    JR NZ,TOKEN_COMPARE
 
-LDC41:
-    LD A,(DE)
+TOKEN_QUOTE_TEST:
+    LD A,(DE)                           ; a quote starts?
     CP 22H
-    JR NZ,LDC4B
-    LD C,B
-    LD B,A
+    JR NZ,TOKEN_COMPARE
+    LD C,B                              ; C = state before the quote
+    LD B,A                              ; B = 22H: inside quotes
     INC DE
-    JR LDC2A
+    JR TOKEN_OUT_CHAR
 
-LDC4B:
-    CALL FOLD_CASE_DE
+TOKEN_COMPARE:
+    CALL FOLD_CASE_DE                   ; next character to compare
     INC DE
-    OR A
-    JR Z,LDC60
-    CP B
-    JR NZ,LDC60
-    LD B,C
+    OR A                                ; 00H (a folded accented letter)
+    JR Z,TOKEN_LITERAL_TEST             ; never ends a state (B may be 0)
+    CP B                                ; the end of a quoted or DATA part?
+    JR NZ,TOKEN_LITERAL_TEST
+    LD B,C                              ; back to the state before it
     LD C,00H
-    CP 22H
-    JR Z,LDC24
-    LD A,FDH
-    JR LDC88
+    CP 22H                              ; closing quote: continue after it
+    JR Z,TOKEN_START
+    LD A,FDH                            ; the ":" that ends DATA
+    JR TOKEN_STORE
 
-LDC60:
-    INC B
+TOKEN_LITERAL_TEST:
+    INC B                               ; inside quotes, DATA or REM:
     DEC B
-    JR NZ,LDC2A
-    XOR (HL)
-    ADD A,A
-    JR NZ,LDC8D
+    JR NZ,TOKEN_OUT_CHAR                ; copy the byte unchanged
+    XOR (HL)                            ; compare with the keyword letter
+    ADD A,A                             ; Cy: it is the last letter (bit 7)
+    JR NZ,TOKEN_NEXT_KEYWORD            ; differs: try the next keyword
     INC HL
-    JR NC,LDC4B
-    EX AF,AF'
-    LD C,B
-    CP A6H
-    JR Z,LDC79
-    CP A5H
-    JR Z,LDC79
-    CP A3H
-    JR NZ,LDC7B
+    JR NC,TOKEN_COMPARE                 ; matched so far: next letter
+    EX AF,AF'                           ; a keyword: A = its token
+    LD C,B                              ; C = state for after it
+    CP A6H                              ; =>
+    JR Z,TOKEN_ALTERNATIVE
+    CP A5H                              ; ><
+    JR Z,TOKEN_ALTERNATIVE
+    CP A3H                              ; =<
+    JR NZ,TOKEN_STATE
 
-; Keyword-table matches use the high bit on the final character; recognized words become one-byte
-; tokens while numbers and punctuation remain unchanged.
+TOKEN_ALTERNATIVE:
+    SUB 08H                             ; become >=, <> and <=
 
-LDC79:
-    SUB 08H
+TOKEN_STATE:
+    CP FDH                              ; ":"
+    JR Z,TOKEN_STORE
+    CP FBH                              ; not DATA, REM or "!": done
+    JR C,TOKEN_STORE
+    LD B,A                              ; REM or "!": B = token (never matches)
+    JR NZ,TOKEN_STORE                   ; that is DATA:
+    LD B,3AH                            ; copy until ":"
 
-LDC7B:
-    CP FDH
-    JR Z,LDC88
-    CP FBH
-    JR C,LDC88
-    LD B,A
-    JR NZ,LDC88
-    LD B,3AH
+TOKEN_STORE:
+    LD (IY+00H),A                       ; store the token over the first letter
+    JR TOKEN_START                      ; and start at the next character
 
-LDC88:
-    LD (IY+00H),A
-    JR LDC24
+TOKEN_NEXT_KEYWORD:
+    LD DE,(TEMP_PTR)                    ; no match: back to the start
 
-LDC8D:
-    LD DE,(171CH)
-
-LDC91:
-    BIT 7,(HL)
+TOKEN_SKIP_KEYWORD:
+    BIT 7,(HL)                          ; skip to the next keyword
     INC HL
-    JR Z,LDC91
-    EX AF,AF'
+    JR Z,TOKEN_SKIP_KEYWORD
+    EX AF,AF'                           ; one token lower
     DEC A
     EX AF,AF'
-    LD A,(HL)
+    LD A,(HL)                           ; the end of the table (FFH)?
     INC A
-    JR Z,LDC23
-    JR LDC4B
+    JR Z,TOKEN_NEXT_CHAR                ; yes: keep the character, go on
+    JR TOKEN_COMPARE                    ; compare with this keyword
 
-; Finalize tokenized line: store its length and append FFH as the line terminator.
-
-LDC9F:
-    PUSH IY
+TOKEN_END:
+    PUSH IY                             ; the FFH was stored at (IY)
     POP HL
-    INC HL
+    INC HL                              ; 00H after it
     LD (HL),A
-    LD DE,CMD_BUFFER+3
+    LD DE,CMD_BUFFER+3                  ; length = 1 + text + FFH, as a record
     OR A
     SBC HL,DE
-    EX DE,HL
-    LD (HL),E
+    EX DE,HL                            ; HL -> 1735H
+    LD (HL),E                           ; store the length
     POP IY
     RET
 
-; Insert a new numbered line: build its stored length/line-number format, make room with block
-; moves, and reinitialize BASIC pointers.
+; -----------------------------------------------------------------------------
+; INSERT A PROGRAM LINE
+; -----------------------------------------------------------------------------
+; HL -> a record (length, line number, tokens, FFH), DE = its line number,
+; C = its length, B = its first token. Deletes a line with the same number,
+; then (unless the record has no text, B = FFH) opens a gap at the right
+; place and copies the record in. Ends by resetting the workspace.
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; INSERT BASIC PROGRAM LINE
-; -----------------------------------------------------------------------------
-;
-; Builds and inserts a numbered line, moving later program text to make room.
-;
-; The command loop has already converted the line number to a two-byte binary value and
-; constructed the stored line length. This helper finds the ordered insertion point, removes an
-; old line with the same number when present, moves the remainder of the program, and copies the
-; new line into the gap. Because addresses change, it finishes by reinitializing the BASIC stack,
-; DATA pointers, random state, and user symbols.
-;
-; Entry:
-;   HL=new line source; B=first body character offset; C=stored line length.
-;
-; Exit:
-;   Program text contains the new line in ascending order.
-;
-; Effects:
-;   Moves program bytes and invalidates user symbol definitions.
-;
-; Destroys:
-;   AF, BC, DE, HL.
-; -----------------------------------------------------------------------------
 BASIC_INSERT_LINE:
-    LD (171CH),HL
+    LD (TEMP_PTR),HL                    ; source record
     PUSH BC
-    CALL FIND_BASIC_LINE
-    CALL NC,BASIC_DELETE_LINE
+    CALL FIND_BASIC_LINE                ; HL -> the line or where it goes
+    CALL NC,BASIC_DELETE_LINE           ; the number exists: delete it
     POP BC
-    INC B
+    INC B                               ; B = FFH: the line only had a number
     RET Z
-    LD B,00H
-    CALL BASIC_FREE_SPACE
-    EX DE,HL
-    LD HL,(171CH)
-    LDIR
+    LD B,00H                            ; BC = record length
+    CALL BASIC_FREE_SPACE               ; open a gap at HL
+    EX DE,HL                            ; DE -> the gap
+    LD HL,(TEMP_PTR)
+    LDIR                                ; copy the record
     JR BASIC_WORKSPACE_INIT
 
 ; -----------------------------------------------------------------------------
-; MAKE ROOM IN BASIC PROGRAM
+; BASIC_FREE_SPACE: opens a gap of BC bytes at HL by moving the rest of the
+; program up; "No memory" if 256 bytes would not remain. Returns HL -> gap,
+; BC = its length.
 ; -----------------------------------------------------------------------------
-;
-; Frees a region in the program area by shifting later bytes toward the high-memory end.
-;
-; The insertion path supplies a start address and byte count. This helper finds the current
-; program end, computes the number of bytes that must move, and performs the overlapping transfer
-; so the new line can be copied into the resulting gap. It is bounded by the BASIC memory layout
-; and the HI-MEM stack boundary.
-;
-; Entry:
-;   HL=region start; BC=number of bytes to reserve.
-;
-; Exit:
-;   The requested gap is available at HL.
-;
-; Effects:
-;   Moves program storage and causes subsequent addresses to change.
-; -----------------------------------------------------------------------------
+
 BASIC_FREE_SPACE:
-    CALL BASIC_WORKSPACE_INIT
-    CALL CHECK_MEMORY_256
+    CALL BASIC_WORKSPACE_INIT           ; workspace and TOP first
+    CALL CHECK_MEMORY_256               ; error if not enough room
     PUSH BC
     PUSH HL
-    CALL LDD41
-    POP DE
+    CALL FIND_PROGRAM_END               ; HL -> the 00H at the program end
+    POP DE                              ; DE = gap start
     PUSH HL
     OR A
-    SBC HL,DE
+    SBC HL,DE                           ; HL = bytes to move - 1
     LD C,L
     LD B,H
     POP DE
     POP HL
     PUSH HL
-    ADD HL,DE
+    ADD HL,DE                           ; DE = end + gap
     EX DE,HL
-    INC BC
-    LDDR
-    INC HL
+    INC BC                              ; including the 00H
+    LDDR                                ; move them up, last byte first
+    INC HL                              ; HL -> gap
     POP BC
     RET
 
 ; -----------------------------------------------------------------------------
-; DELETE BASIC PROGRAM LINE
+; BASIC_DELETE_LINE: removes the line at HL by moving the rest of the
+; program down. DELETE_BYTES removes BC bytes at HL. Then the workspace is
+; reset; HL is kept.
 ; -----------------------------------------------------------------------------
-;
-; Deletes one stored line by moving the remainder of the program over it.
-;
-; Given the line's length-byte address, the helper computes the line end and the current program
-; end, then performs an overlapping backward transfer to close the gap. The caller retains its
-; LIST/LLIST/DELETE mode flags and continues range processing after the deletion.
-;
-; Entry:
-;   HL=line length-byte address.
-;
-; Exit:
-;   The line is absent and subsequent lines are contiguous.
-;
-; Effects:
-;   Moves program bytes and changes the program end; callers normally reinitialize BASIC workspace
-;   afterward.
-; -----------------------------------------------------------------------------
+
 BASIC_DELETE_LINE:
-    LD C,(HL)
+    LD C,(HL)                           ; BC = line length
     LD B,00H
 
-LDCE9:
+DELETE_BYTES:
     PUSH HL
-    ADD HL,BC
+    ADD HL,BC                           ; HL -> what follows
     PUSH HL
-    CALL LDD41
+    CALL FIND_PROGRAM_END               ; HL -> the 00H at the program end
     POP DE
     OR A
-    SBC HL,DE
+    SBC HL,DE                           ; BC = bytes to move - 1
     LD C,L
     LD B,H
-    EX DE,HL
-    POP DE
+    EX DE,HL                            ; HL = source
+    POP DE                              ; DE = destination
     PUSH DE
-    INC BC
-    LDIR
+    INC BC                              ; including the 00H
+    LDIR                                ; move them down
     POP HL
 
 ; -----------------------------------------------------------------------------
-; RESET BASIC EXECUTION WORKSPACE
+; BASIC_WORKSPACE_INIT: empty BASIC stack (a 00H at HI-MEM), no CONTINUE
+; point, DATA from the first line, no user symbols (the chain ends at the
+; built-in functions), RND state reset, TOP just after the program.
+; Preserves HL, DE and BC.
 ; -----------------------------------------------------------------------------
-;
-; Clears transient interpreter state after program edits or before execution.
-;
-; This common initializer places IY at the BASIC stack boundary, clears the END and DATA state
-; pointers, restores the built-in symbol-chain boundary, seeds the random-number state, and sets
-; the current program pointer and TOP. Program editing uses it because moving lines invalidates
-; stack and symbol addresses; RUN uses the same reset before starting execution.
-;
-; Entry:
-;   BASIC program pointers and HI-MEM are valid.
-;
-; Exit:
-;   Transient workspace and execution pointers are reset.
-;
-; Effects:
-;   Overwrites BASIC stack state and discards user symbols.
-; -----------------------------------------------------------------------------
+
 BASIC_WORKSPACE_INIT:
     PUSH HL
     PUSH DE
     PUSH BC
-    LD IY,(HI_MEM)
+    LD IY,(HI_MEM)                      ; BASIC stack top
     LD HL,0000H
-    LD (IY+00H),L
-    LD (NEXT_LINE),HL
-    LD (DATA_PTR),HL
-    LD HL,FN_REC_VERNUM
-    LD (SYMBOL_END),HL
-    LD HL,RND_STATE
+    LD (IY+00H),L                       ; empty: a 00H entry
+    LD (NEXT_LINE),HL                   ; CONTINUE not possible
+    LD (DATA_PTR),HL                    ; RESTORE
+    LD HL,FN_REC_VERNUM                 ; only the built-in names ...
+    LD (SYMBOL_END),HL                  ; ... in the symbol chain
+    LD HL,RND_STATE                     ; RND state: 09H, 09H, 17H
     LD (HL),L
     LD (RND_STATE+1),HL
-    LD HL,(TEXT_START)
+    LD HL,(TEXT_START)                  ; READ starts at the first line
     LD (DATA_LINE),HL
-    CALL LDD41
+    CALL FIND_PROGRAM_END               ; HL -> the 00H at the program end
     INC HL
-    LD (SYMBOL_TOP),HL
+    LD (SYMBOL_TOP),HL                  ; TOP: variables start after it
     POP BC
     POP DE
     POP HL
     RET
 
 ; -----------------------------------------------------------------------------
-; EMIT ONE STORED BASIC LINE
+; BASIC_PRINT_LINE: lists the line at HL (number, then the tokens expanded)
+; to the current class. Cy on entry: end it with a new line that clears the
+; rest of the row.
 ; -----------------------------------------------------------------------------
-;
-; Formats a stored line number and emits its tokenized body through the selected output class.
-;
-; The helper skips the line length byte, reads the binary line number, prints it in the selected
-; device class, and then emits the tokenized body until its FFH line terminator. It is shared by
-; LIST and by diagnostic/error paths that need to display a line. The carry result distinguishes a
-; normal program listing from a line being edited or reported.
-;
-; Entry:
-;   HL=stored line length byte; output class is already selected.
-;
-; Exit:
-;   The line is formatted and emitted; carry identifies the caller's listing mode.
-;
-; Effects:
-;   Uses the active OS output device and advances through the line.
-; -----------------------------------------------------------------------------
+
 BASIC_PRINT_LINE:
     PUSH AF
     INC HL
     LD E,(HL)
     INC HL
-    LD D,(HL)
-    INC HL
+    LD D,(HL)                           ; DE = line number
+    INC HL                              ; HL -> the tokens
     PUSH HL
     EX DE,HL
-    CALL PRINT_INTEGER_HL
+    CALL PRINT_INTEGER_HL               ; print the number
     POP HL
-    CALL LIST_TEXT
+    CALL LIST_TEXT                      ; print the text
     POP AF
-    RET NC
+    RET NC                              ; no Cy: no new line
     JP PRINT_NEWLINE_CLR
 
-; Any program edit invalidates user symbols and resets the BASIC stack through the common
-; workspace initializer.
+; -----------------------------------------------------------------------------
+; FIND_PROGRAM_END: HL -> the 00H that ends the program (line FFFFH is
+; searched for).
+;
+; FIND_BASIC_LINE: DE = line number. Walks the lines from TEXT.
+;   Z, NC: HL -> that line
+;   NZ, Cy: HL -> the first higher line (insert before it)
+;   Cy, Z: HL -> the end of the program
+; -----------------------------------------------------------------------------
 
-LDD41:
+FIND_PROGRAM_END:
     LD HL,FFFFH
 
-LDD44:
+FIND_BASIC_LINE_DE:
     EX DE,HL
 
-; Search length-prefixed program lines in ascending order; zero length marks the end and supplies
-; the append position.
-
-; -----------------------------------------------------------------------------
-; FIND BASIC LINE
-; -----------------------------------------------------------------------------
-;
-; Searches the ordered BASIC program for a line number or insertion point.
-;
-; The program is a sequence of length-prefixed lines beginning at TEXT (1722H). FIND_BASIC_LINE
-; walks the length bytes and two-byte binary line numbers in ascending order. It stops on an exact
-; match, on the first larger line, or at the zero length byte marking the program end.
-;
-; Entry:
-;   DE=requested binary line number; 1722H points to the program.
-;
-; Exit:
-;   HL points at the matching line's length byte or insertion position; Z marks an exact match and
-;   carry distinguishes an intervening position.
-;
-; Effects:
-;   Reads program text but does not modify it.
-; -----------------------------------------------------------------------------
 FIND_BASIC_LINE:
-    LD HL,(TEXT_START)
+    LD HL,(TEXT_START)                  ; HL -> the first line
     LD BC,0000H
 
-LDD4B:
-    ADD HL,BC
-    LD C,(HL)
+FIND_LINE_LOOP:
+    ADD HL,BC                           ; HL -> the next line
+    LD C,(HL)                           ; C = its length
     INC C
     DEC C
     SCF
-    RET Z
+    RET Z                               ; 0: the end
     PUSH DE
     INC HL
     LD E,(HL)
     INC HL
-    LD D,(HL)
+    LD D,(HL)                           ; DE = its line number
     DEC HL
     DEC HL
-    EX (SP),HL
+    EX (SP),HL                          ; HL = wanted number
     OR A
-    SBC HL,DE
+    SBC HL,DE                           ; compare
     ADD HL,DE
-    EX DE,HL
+    EX DE,HL                            ; DE = wanted
     POP HL
-    RET Z
-    JR NC,LDD4B
-    RET
+    RET Z                               ; Z: found
+    JR NC,FIND_LINE_LOOP                ; still lower: next line
+    RET                                 ; Cy: higher, insert here
 
-LDD63:
+; Cannot CONTINUE (raised below).
+
+ERROR_CANNOT_CONTINUE:
     RST 08H
     DB 0AH                                ; error code 0AH: Cannot CONTINUE
 
-; CONTINUE routine.
-; CONTINUE restores the saved line and statement pointers; zero saved address is the END state and
-; raises Cannot Continue.
+; -----------------------------------------------------------------------------
+; CONTINUE: resumes at the point STOP or CTRL+ESC saved (NEXT_LINE and
+; NEXT_STMT). END and any program edit clear it: then "Cannot CONTINUE". In
+; a running program it does nothing.
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; CONTINUE STATEMENT
-; -----------------------------------------------------------------------------
-;
-; Resumes a stopped BASIC program from the saved next-statement pointer.
-;
-; CONTINUE rejects an already-running program and raises Cannot Continue when the saved pointer at
-; 170EH is zero (the END state). Otherwise it sets the running flag, restores the saved line
-; pointer at 170CH and statement pointer at 1710H, and re-enters the common interpreter dispatch.
-;
-; Entry:
-;   Interpreter flags and saved execution pointers.
-;
-; Exit:
-;   Program execution resumes or error 0AH is raised.
-;
-; Effects:
-;   Sets the running-program flag and restores execution context.
-; -----------------------------------------------------------------------------
 BASIC_CONTINUE:
-    BIT 2,(IX+00H)
-    JP NZ,LDBB1
-    SET 2,(IX+00H)
-    LD HL,(NEXT_LINE)
+    BIT 2,(IX+00H)                      ; running a program?
+    JP NZ,STATEMENT_END                 ; yes: ignore
+    SET 2,(IX+00H)                      ; now it is
+    LD HL,(NEXT_LINE)                   ; line saved by STOP
     LD A,H
     OR L
-    JR Z,LDD63
+    JR Z,ERROR_CANNOT_CONTINUE          ; none: Cannot CONTINUE
     LD (CUR_LINE),HL
-    LD HL,(NEXT_STMT)
-    JP LDB81
-
-; LLIST routine.
-; LLIST selects printer output and falls into the shared LIST range parser.
+    LD HL,(NEXT_STMT)                   ; token pointer saved by STOP
+    JP RUN_STATEMENT
 
 ; -----------------------------------------------------------------------------
-; LLIST ENTRY
+; LIST, LLIST AND DELETE
 ; -----------------------------------------------------------------------------
+; LLIST [#n] [range[,range...]], LIST [#n] [...], DELETE [...]. A range is
+; n, n-, -m or n-m; none means the whole program. A' carries the mode: Cy
+; lists, NC deletes. LLIST and LIST share the code (output class 40H
+; printer or 20H editor, unless #n is given); DELETE enters at BASIC_DELETE
+; through an OR 37H that hides the SCF. After DELETE BASIC returns to the
+; prompt (the program changed); a LIST in a program goes on with the next
+; statement. CTRL+ESC stops a listing.
 ;
-; Selects printer-class output before entering the shared LIST machinery.
-;
-; LLIST differs from LIST only in its initial device-class flag. It marks printer output and then
-; falls into the common range parser and line emitter, preserving the distinction in the flags
-; carried through the shared code.
+; Checked in the emulator: LIST 20-, LIST -20,40 and DELETE 20-30 list or
+; delete the expected lines.
 ; -----------------------------------------------------------------------------
+
 BASIC_LLIST_ENTRY:
-    LD C,40H
-    OR C
-    JR LDD88
+    LD C,40H                            ; printer class
+    OR C                                ; NZ: skip the default-class test
+    JR LIST_SELECT_CLASS
 
-; LIST routine.
-; LIST selects editor output unless a #device reference overrides it; LLIST, LIST, and DELETE
-; share this range-processing core.
-
-; -----------------------------------------------------------------------------
-; LIST AND LLIST STATEMENTS
-; -----------------------------------------------------------------------------
-;
-; Parses optional line ranges and emits selected BASIC lines to the chosen device.
-;
-; LIST selects the editor/video class by default, while LLIST enters through a flag selecting
-; printer output. Optional '#' device syntax can replace that class. The shared parser accepts a
-; start, an end, either one alone, or a start-end range; it walks the ordered program and emits or
-; deletes lines according to the carried mode flags.
-;
-; For output, each line is decoded from its stored length and binary line number and sent through
-; the common listing formatter. The range parser uses 0000H and FFFFH as open-ended bounds and
-; treats a comma as the separator for another range. CTRL+ESC is checked through the output path
-; so long listings remain abortable.
-;
-; Entry:
-;   Tokenized LIST/LLIST parameters and program text at TEXT.
-;
-; Exit:
-;   Selected source lines sent to the active output class.
-;
-; Effects:
-;   Reads program storage, invokes character/block output, and updates temporary parser state.
-; -----------------------------------------------------------------------------
 BASIC_LIST:
-    LD C,20H
-    XOR A
+    LD C,20H                            ; editor class
+    XOR A                               ; Z
 
-LDD88:
+LIST_SELECT_CLASS:
     PUSH AF
-    CALL CHANNEL_ONLY_C
+    CALL CHANNEL_ONLY_C                 ; C = class, #n overrides it
     POP AF
-    JR NZ,LDD94
+    JR NZ,LIST_SET_MODE                 ; LLIST
     LD A,C
     CP 20H
     DB 16H                                ; = LD D,F6H when run from here, hiding the entry below
 
-LDD93:
-    DB F6H                                ; = OR 37H when run from here, hiding the entry below
+BASIC_DELETE:
+    DB F6H                                ; = OR 37H from DELETE: clears Cy, hides the SCF
 
-LDD94:
-    SCF
-    EX AF,AF'
+LIST_SET_MODE:
+    SCF                                 ; LIST: Cy
+    EX AF,AF'                           ; A' = mode
     EXX
+    LD A,B                              ; A = next token
+    EXX
+    LD HL,0000H                         ; default range: 0 ...
+    LD DE,FFFFH                         ; ... to FFFFH
+    CP FDH                              ; end of statement: everything
+    JR NC,LIST_FIND_START
+    JR LIST_RANGE
+
+LIST_RANGE_DONE:
+    EXX                                 ; after a range:
     LD A,B
     EXX
-    LD HL,0000H
-    LD DE,FFFFH
-    CP FDH
-    JR NC,LDDD1
-    JR LDDB6
+    CP A4H                              ; a comma?
+    JR Z,LIST_NEXT_RANGE                ; yes: another range
+    EX AF,AF'                           ; A' Cy: LIST
+    JP C,STATEMENT_END                  ; carry on with the statement
+    JP BASIC_READY                      ; DELETE: back to the prompt
 
-LDDA5:
-    EXX
-    LD A,B
-    EXX
-    CP A4H
-    JR Z,LDDB3
-    EX AF,AF'
-    JP C,LDBB1
-    JP BASIC_READY
+LIST_NEXT_RANGE:
+    CALL GET_TOKEN                      ; skip the comma
 
-LDDB3:
-    CALL GET_TOKEN
-
-LDDB6:
-    CALL BASIC_LIST_RANGE_PARAM
-    INC D
-    JR NZ,LDDC4
-    CP A2H
+LIST_RANGE:
+    CALL BASIC_LIST_RANGE_PARAM         ; DE = first line, FFFFH if none
+    INC D                               ; none given ...
+    JR NZ,LIST_RANGE_START
+    CP A2H                              ; ... then "-" must follow
     JP NZ,ERROR_NOT_UNDERSTOOD
-    LD DE,0100H
+    LD DE,0100H                         ; D = 01H for the DEC below: from 0
 
-LDDC4:
-    DEC D
+LIST_RANGE_START:
+    DEC D                               ; first number (or 0)
     PUSH DE
-    CP A2H
-    JR NZ,LDDD0
+    CP A2H                              ; "-": a second number
+    JR NZ,LIST_RANGE_SET
     CALL GET_TOKEN
-    CALL BASIC_LIST_RANGE_PARAM
+    CALL BASIC_LIST_RANGE_PARAM         ; DE = last line, FFFFH if none
 
-LDDD0:
-    POP HL
+LIST_RANGE_SET:
+    POP HL                              ; HL = first line
 
-LDDD1:
+LIST_FIND_START:
     PUSH DE
-    CALL LDD44
+    CALL FIND_BASIC_LINE_DE             ; HL -> the first line to do
     POP DE
 
-LDDD6:
-    LD A,(HL)
+LIST_LINE_LOOP:
+    LD A,(HL)                           ; the end of the program?
     OR A
-    JR Z,LDDA5
+    JR Z,LIST_RANGE_DONE
     INC HL
-    LD C,(HL)
+    LD C,(HL)                           ; BC = this line's number
     INC HL
     LD B,(HL)
     DEC HL
     DEC HL
     EX DE,HL
-    SBC HL,BC
+    SBC HL,BC                           ; past the last line of the range?
     ADD HL,BC
     EX DE,HL
-    JR C,LDDA5
+    JR C,LIST_RANGE_DONE                ; yes: this range is done
     PUSH DE
-    EX AF,AF'
-    JR NC,LDDF0
-    CALL BASIC_PRINT_LINE
-    JR LDDF4
+    EX AF,AF'                           ; mode
+    JR NC,LIST_DELETE_LINE              ; NC: DELETE
+    CALL BASIC_PRINT_LINE               ; LIST it (Cy: new line after it)
+    JR LIST_LINE_DONE
 
-LDDF0:
-    CALL BASIC_DELETE_LINE
-    OR A
+LIST_DELETE_LINE:
+    CALL BASIC_DELETE_LINE              ; delete it; HL -> the next line
+    OR A                                ; keep NC
 
-LDDF4:
+LIST_LINE_DONE:
     EX AF,AF'
-    CALL CHECK_STOP_FLAG
+    CALL CHECK_STOP_FLAG                ; CTRL+ESC stops it
     POP DE
-    JR LDDD6
+    JR LIST_LINE_LOOP                   ; next line
 
-; A single line-number parameter is converted to an open-ended range; comma introduces another
-; range.
+; BASIC_LIST_RANGE_PARAM: A = current token. If it is a number (02H), DE =
+; its value and the next token is fetched; otherwise DE = FFFFH.
 
-; -----------------------------------------------------------------------------
-; PARSE LIST RANGE PARAMETER
-; -----------------------------------------------------------------------------
-;
-; Converts an optional line-number parameter into an open or closed LIST range.
-;
-; The routine reads a number previously placed on the BASIC stack and returns it in DE; if no
-; number is present it returns FFFFH as an open bound. LIST and LLIST use this helper for forms
-; such as LIST 100, LIST -200, and LIST 100-200 while preserving the current range separator
-; state.
-;
-; Entry:
-;   BASIC stack may contain a parsed line number; A carries the preceding-token flag.
-;
-; Exit:
-;   DE=line bound or FFFFH for an omitted bound.
-; -----------------------------------------------------------------------------
 BASIC_LIST_RANGE_PARAM:
     LD DE,FFFFH
     CP 02H
@@ -7403,238 +6561,222 @@ BASIC_LIST_RANGE_PARAM:
     EX DE,HL
     JP GET_TOKEN
 
-; NEW routine.
-; NEW marks the current program empty at TEXT, clears TRACE, and enters common BASIC workspace
-; initialization.
+; -----------------------------------------------------------------------------
+; NEW: TRACE off, program cleared, back to the prompt. CLEAR_PROGRAM: an
+; empty program at VLOMEM (one 00H) and a reset workspace.
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; NEW STATEMENT
-; -----------------------------------------------------------------------------
-;
-; Invalidates the current program and reinitializes the BASIC execution workspace.
-;
-; NEW clears TRACE, writes zero at the current program base (the zero length marks no program),
-; resets TEXT and program pointers, and enters the common BASIC workspace initializer. The old
-; bytes are not physically erased, but they are outside the live program after the boundary is
-; reset.
-;
-; Effects:
-;   Clears the current program logically, BASIC stack, DATA pointers, and user symbol chain.
-; -----------------------------------------------------------------------------
 BASIC_NEW:
-    LD HL,BASIC_READY
+    LD HL,BASIC_READY                   ; return to the prompt
     PUSH HL
-    RES 0,(IX+00H)
+    RES 0,(IX+00H)                      ; TRACE OFF
 
-LDE10:
+CLEAR_PROGRAM:
     LD HL,(VLOMEM)
-    LD (TEXT_START),HL
-    LD (HL),00H
+    LD (TEXT_START),HL                  ; program starts at VLOMEM
+    LD (HL),00H                         ; and is empty
     JP BASIC_WORKSPACE_INIT
 
-; RUN routine.
-; RUN selects TEXT or an optional line, initializes execution/file state, sets the running flag,
-; and dispatches the first statement.
+; -----------------------------------------------------------------------------
+; RUN [n]: from the first line or line n ("Line missing" if there is no
+; line n), with a reset workspace and closed tape files. RUN_FROM_LINE: run
+; the line at HL.
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; RUN STATEMENT
-; -----------------------------------------------------------------------------
-;
-; Initializes execution and starts the current BASIC program, optionally at a specified line.
-;
-; RUN chooses the program start at TEXT or converts an optional line number into a line pointer.
-; It invokes the common BASIC workspace/file initialization, sets the running-program flag, clears
-; transient interpreter flags, and enters the statement dispatcher at the first selected line.
-;
-; Entry:
-;   Optional tokenized line number.
-;
-; Exit:
-;   Control transfers to the first statement to execute.
-;
-; Effects:
-;   Resets execution state and closes/initializes device files as required.
-; -----------------------------------------------------------------------------
 BASIC_RUN:
-    LD HL,(TEXT_START)
-    CP 02H
-    CALL Z,POP_LINE_NUMBER_FIND
+    LD HL,(TEXT_START)                  ; HL -> the first line
+    CP 02H                              ; a line number?
+    CALL Z,POP_LINE_NUMBER_FIND         ; HL -> that line
 
-LDE23:
+RUN_PROGRAM:
     CALL BASIC_WORKSPACE_INIT
     CALL CLOSE_TAPE_FILES
 
-LDE29:
-    SET 2,(IX+00H)
-    XOR A
-    JP LDBC2
-
-; TRACE parses ON/OFF and retains the selected trace device class separately from the general
-; output class.
+RUN_FROM_LINE:
+    SET 2,(IX+00H)                      ; running
+    XOR A                               ; A = 0 for the end-of-program test
+    JP RUN_IF_LINE                      ; run the line at HL
 
 ; -----------------------------------------------------------------------------
-; TRACE ON/OFF
+; TRACE [#n] ON|OFF: TRACE ON prints "<n>" before each line of a running
+; program (checked: RUN 20 shows <20> 2 <30> 3 <40>). The output class is
+; kept at 1706H.
 ; -----------------------------------------------------------------------------
-;
-; Enables or disables line-number tracing for a running BASIC program.
-;
-; TRACE first accepts an optional output-class/device selection, then requires ON or OFF. The
-; state is stored in the interpreter flags and the chosen trace class is kept separately at 1706H.
-; When enabled, the per-line helper prints the current line number between angle brackets before
-; executing its statements.
-;
-; Effects:
-;   Updates trace-enable state and trace output class.
-; -----------------------------------------------------------------------------
+
 BASIC_TRACE:
-    CALL CHANNEL_ONLY
-    LD (IX+06H),C
-    CP E3H
-    JR Z,LDE46
-    CP C1H
+    CALL CHANNEL_ONLY                   ; C = output class
+    LD (IX+06H),C                       ; kept for BASIC_TRACE_LINE
+    CP E3H                              ; ON
+    JR Z,TRACE_SET_ON
+    CP C1H                              ; OFF
     JP NZ,ERROR_NOT_UNDERSTOOD
 
-; TRACE OFF routine.
-    RES 0,(IX+00H)
-    JR LDE4A
+    RES 0,(IX+00H)                      ; TRACE OFF
+    JR TRACE_DONE
 
-; TRACE ON routine.
 
-LDE46:
-    SET 0,(IX+00H)
+TRACE_SET_ON:
+    SET 0,(IX+00H)                      ; TRACE ON
 
-LDE4A:
-    JP LDBAE
+TRACE_DONE:
+    JP STATEMENT_END_NEXT
 
-; When TRACE is enabled for a running program, emit '<', the current decimal line number, and '>'
-; before its statements.
+; BASIC_TRACE_LINE: HL -> the line number. Prints "<n>" when a program runs.
 
-; -----------------------------------------------------------------------------
-; TRACE LINE EMITTER
-; -----------------------------------------------------------------------------
-;
-; Prints the current BASIC line number when TRACE is enabled.
-;
-; The helper returns immediately unless a program is running and TRACE is enabled. It temporarily
-; applies the trace output class, writes '<', formats the binary line number in decimal through
-; the BASIC output helpers, and writes '>'.
-;
-; Entry:
-;   HL points at the current line number.
-;
-; Exit:
-;   Trace text emitted to the configured device.
-;
-; Effects:
-;   Uses the active output class and preserves interpreter continuation state.
-; -----------------------------------------------------------------------------
 BASIC_TRACE_LINE:
     BIT 2,(IX+00H)
-    RET Z
-    LD A,(DEVICE_NUM)
-    LD (FUNC_CLASS),A
+    RET Z                               ; only in a program
+    LD A,(TRACE_CLASS)                  ; the TRACE class ...
+    LD (FUNC_CLASS),A                   ; ... for this output
     PUSH HL
     LD E,(HL)
     INC HL
-    LD D,(HL)
+    LD D,(HL)                           ; DE = line number
     EX DE,HL
-    LD A,3CH
+    LD A,3CH                            ; "<"
     CALL PRINT_CHAR
-    LD B,00H
+    LD B,00H                            ; no trailing space
     CALL PRINT_INTEGER_B
     POP HL
-    LD A,3EH
+    LD A,3EH                            ; ">"
     JP PRINT_CHAR
-
-; BASIC keyword table ordered by descending token value; the high bit marks the last byte of each
-; keyword.
-; Keyword strings are stored with the final character's high bit set; the descending table covers
-; statements, secondary words, and operators.
 
 ; -----------------------------------------------------------------------------
 ; BASIC KEYWORD TABLE
 ; -----------------------------------------------------------------------------
-;
-; Descending keyword strings used by the tokenizer to produce BASIC tokens.
-;
-; The table stores keyword characters in the order expected by TOKENIZE_BASIC_LINE. The high bit
-; on the final character terminates each word; the table then continues with the next keyword and
-; eventually punctuation/operator spellings. It includes primary statements, secondary keywords
-; such as PITCH and VOLUME, and symbolic operators.
-;
-; Note:
-;   This is data, not executable code. A disassembler must keep the high-bit terminators and the
-;   immediately following token associations intact.
+; One entry per token, from FFH down; bit 7 marks the last letter. The
+; tokenizer starts at FEH and takes the first entry that matches, so longer
+; words (INPUT, ORD, INKEY$) come before words they begin with. LIST_TEXT
+; finds token T by skipping FFH - T entries.
 ; -----------------------------------------------------------------------------
+
 BASIC_KEYWORD_TABLE:
-    DB FFH, A1H, BAH, 52H, 45H, CDH, 44H, 41H, 54H, C1H, 43H, 4CH, 4FH, 53H, C5H, 43H ; |...RE.DAT.CLOS.C|
-    DB 4CH, D3H, 43H, 4FH, 4EH, 54H, 49H, 4EH, 55H, C5H, 44H, 45H, C6H, 44H, 45H, 4CH ; |L.CONTINU.DE.DEL|
-    DB 45H, 54H, C5H, 44H, 49H, CDH, 45H, 4CH, 53H, C5H, 45H, 4EH, C4H, 46H, 4FH, D2H ; |ET.DI.ELS.EN.FO.|
-    DB 47H, 45H, D4H, 47H, 4FH, 53H, 55H, C2H, 47H, 4FH, 54H, CFH, 47H, 52H, 41H, 50H ; |GE.GOSU.GOT.GRAP|
-    DB 48H, 49H, 43H, D3H, 49H, C6H, 49H, 4EH, 50H, 55H, D4H, 4CH, 45H, D4H, 4CH, 49H ; |HIC.I.INPU.LE.LI|
-    DB 53H, D4H, 4CH, 4CH, 49H, 53H, D4H, 4CH, 4FH, 41H, C4H, 4CH, 4FH, 4DH, 45H, CDH ; |S.LLIS.LOA.LOME.|
-    DB 4EH, 45H, D7H, 4EH, 45H, 58H, D4H, 4FH, CBH, 4FH, CEH, 4FH, 50H, 45H, CEH, 4FH ; |NE.NEX.O.O.OPE.O|
-    DB 55H, 54H, 50H, 55H, D4H, 4FH, 55H, D4H, 50H, 4CH, 4FH, D4H, 50H, 4FH, 4BH, C5H ; |UTPU.OU.PLO.POK.|
-    DB 50H, 52H, 49H, 4EH, D4H, 52H, 41H, 4EH, 44H, 4FH, 4DH, 49H, 5AH, C5H, 52H, 45H ; |PRIN.RANDOMIZ.RE|
-    DB 41H, C4H, 52H, 45H, 53H, 54H, 4FH, 52H, C5H, 52H, 45H, 54H, 55H, 52H, CEH, 52H ; |A.RESTOR.RETUR.R|
-    DB 55H, CEH, 53H, 41H, 56H, C5H, 53H, 45H, D4H, 53H, 4FH, 55H, 4EH, C4H, 53H, 54H ; |U.SAV.SE.SOUN.ST|
-    DB 4FH, D0H, 54H, 52H, 41H, 43H, C5H, 56H, 45H, 52H, 49H, 46H, D9H, 45H, 58H, D4H ; |O.TRAC.VERIF.EX.|
-    DB 4CH, 50H, 52H, 49H, 4EH, D4H, A1H, A1H, A1H, A1H, A1H, A1H, 41H, 4EH, C4H, 43H ; |LPRIN.......AN.C|
-    DB 48H, 41H, 52H, 41H, 43H, 54H, 45H, D2H, 44H, 45H, 4CH, 41H, D9H, 44H, 55H, 52H ; |HARACTE.DELA.DUR|
-    DB 41H, 54H, 49H, 4FH, CEH, 49H, 4EH, 4BH, 45H, 59H, A4H, 49H, 4EH, CBH, 4DH, 4FH ; |ATIO.INKEY.IN.MO|
-    DB 44H, C5H, 4EH, 4FH, D4H, 4FH, 46H, C6H, 4FH, 52H, C4H, 4FH, D2H, 50H, 41H, 49H ; |D.NO.OF.OR.O.PAI|
-    DB 4EH, D4H, 50H, 41H, 4CH, 45H, 54H, 54H, C5H, 50H, 41H, 50H, 45H, D2H, 50H, 49H ; |N.PALETT.PAPE.PI|
-    DB 54H, 43H, C8H, 50H, 52H, 4FH, 4DH, 50H, D4H, 52H, 41H, 54H, C5H, 53H, 54H, 45H ; |TC.PROMP.RAT.STE|
-    DB D0H, 53H, 54H, 59H, 4CH, C5H, 54H, 41H, C2H, 54H, 48H, 45H, CEH, 54H, CFH, 56H ; |.STYL.TA.THE.T.V|
-    DB 4FH, 4CH, 55H, 4DH, C5H, 58H, 4FH, D2H, 41H, 54H, CEH, 41H, D4H, 55H, 53H, 49H ; |OLUM.XO.AT.A.USI|
-    DB 4EH, C7H, 42H, 4FH, 52H, 44H, 45H, D2H, A1H, A1H, A1H, A1H, A1H, AAH, A3H, 3DH ; |N.BORDE........=|
-    DB BEH, 3EH, BCH, ACH, 3DH, BCH, ADH, AFH, BBH, DEH, 3EH, BDH, 3CH, BEH, BEH, 3CH ; |.>..=.....>.<..<|
-    DB BDH, BDH, BCH, ABH, A6H, A8H, A9H, FFH, 20H, 6DH, 69H, 73H, 73H, 69H, 6EH, E7H ; |........ missin.|
-    DB 72H, 67H, 75H, 6DH, 65H, 6EH, F4H, 42H, 61H, 64H, A0H, 4EH, 6FH, A0H, 43H, 61H ; |rgumen.Bad.No.Ca|
-    DB 6EH, 6EH, 6FH, 74H, A0H                                                        ; |nnot.|
+    DB FFH                              ; FFH: line end, no keyword
+    DB A1H                              ; FEH !
+    DB BAH                              ; FDH :
+    DB "RE", CDH                        ; FCH REM
+    DB "DAT", C1H                       ; FBH DATA
+    DB "CLOS", C5H                      ; FAH CLOSE
+    DB "CL", D3H                        ; F9H CLS
+    DB "CONTINU", C5H                   ; F8H CONTINUE
+    DB "DE", C6H                        ; F7H DEF
+    DB "DELET", C5H                     ; F6H DELETE
+    DB "DI", CDH                        ; F5H DIM
+    DB "ELS", C5H                       ; F4H ELSE
+    DB "EN", C4H                        ; F3H END
+    DB "FO", D2H                        ; F2H FOR
+    DB "GE", D4H                        ; F1H GET
+    DB "GOSU", C2H                      ; F0H GOSUB
+    DB "GOT", CFH                       ; EFH GOTO
+    DB "GRAPHIC", D3H                   ; EEH GRAPHICS
+    DB "I", C6H                         ; EDH IF
+    DB "INPU", D4H                      ; ECH INPUT
+    DB "LE", D4H                        ; EBH LET
+    DB "LIS", D4H                       ; EAH LIST
+    DB "LLIS", D4H                      ; E9H LLIST
+    DB "LOA", C4H                       ; E8H LOAD
+    DB "LOME", CDH                      ; E7H LOMEM
+    DB "NE", D7H                        ; E6H NEW
+    DB "NEX", D4H                       ; E5H NEXT
+    DB "O", CBH                         ; E4H OK
+    DB "O", CEH                         ; E3H ON
+    DB "OPE", CEH                       ; E2H OPEN
+    DB "OUTPU", D4H                     ; E1H OUTPUT
+    DB "OU", D4H                        ; E0H OUT
+    DB "PLO", D4H                       ; DFH PLOT
+    DB "POK", C5H                       ; DEH POKE
+    DB "PRIN", D4H                      ; DDH PRINT
+    DB "RANDOMIZ", C5H                  ; DCH RANDOMIZE
+    DB "REA", C4H                       ; DBH READ
+    DB "RESTOR", C5H                    ; DAH RESTORE
+    DB "RETUR", CEH                     ; D9H RETURN
+    DB "RU", CEH                        ; D8H RUN
+    DB "SAV", C5H                       ; D7H SAVE
+    DB "SE", D4H                        ; D6H SET
+    DB "SOUN", C4H                      ; D5H SOUND
+    DB "STO", D0H                       ; D4H STOP
+    DB "TRAC", C5H                      ; D3H TRACE
+    DB "VERIF", D9H                     ; D2H VERIFY
+    DB "EX", D4H                        ; D1H EXT
+    DB "LPRIN", D4H                     ; D0H LPRINT
+    DB A1H, A1H, A1H, A1H, A1H, A1H     ; CFH-CAH unused ("!", never reached)
+    DB "AN", C4H                        ; C9H AND
+    DB "CHARACTE", D2H                  ; C8H CHARACTER
+    DB "DELA", D9H                      ; C7H DELAY
+    DB "DURATIO", CEH                   ; C6H DURATION
+    DB "INKEY", A4H                     ; C5H INKEY$
+    DB "IN", CBH                        ; C4H INK
+    DB "MOD", C5H                       ; C3H MODE
+    DB "NO", D4H                        ; C2H NOT
+    DB "OF", C6H                        ; C1H OFF
+    DB "OR", C4H                        ; C0H ORD
+    DB "O", D2H                         ; BFH OR
+    DB "PAIN", D4H                      ; BEH PAINT
+    DB "PALETT", C5H                    ; BDH PALETTE
+    DB "PAPE", D2H                      ; BCH PAPER
+    DB "PITC", C8H                      ; BBH PITCH
+    DB "PROMP", D4H                     ; BAH PROMPT
+    DB "RAT", C5H                       ; B9H RATE
+    DB "STE", D0H                       ; B8H STEP
+    DB "STYL", C5H                      ; B7H STYLE
+    DB "TA", C2H                        ; B6H TAB
+    DB "THE", CEH                       ; B5H THEN
+    DB "T", CFH                         ; B4H TO
+    DB "VOLUM", C5H                     ; B3H VOLUME
+    DB "XO", D2H                        ; B2H XOR
+    DB "AT", CEH                        ; B1H ATN
+    DB "A", D4H                         ; B0H AT
+    DB "USIN", C7H                      ; AFH USING
+    DB "BORDE", D2H                     ; AEH BORDER
+    DB A1H, A1H, A1H, A1H, A1H          ; ADH-A9H unused ("!", never reached)
+    DB AAH                              ; A8H *
+    DB A3H                              ; A7H #
+    DB "=", BEH                         ; A6H => (stored as 9EH >=)
+    DB ">", BCH                         ; A5H >< (stored as 9DH <>)
+    DB ACH                              ; A4H ,
+    DB "=", BCH                         ; A3H =< (stored as 9BH <=)
+    DB ADH                              ; A2H -
+    DB AFH                              ; A1H /
+    DB BBH                              ; A0H ;
+    DB DEH                              ; 9FH ^
+    DB ">", BDH                         ; 9EH >=
+    DB "<", BEH                         ; 9DH <>
+    DB BEH                              ; 9CH >
+    DB "<", BDH                         ; 9BH <=
+    DB BDH                              ; 9AH =
+    DB BCH                              ; 99H <
+    DB ABH                              ; 98H +
+    DB A6H                              ; 97H &
+    DB A8H                              ; 96H (
+    DB A9H                              ; 95H )
 
-; DATA routine.
-; DATA performs no immediate computation; advance to the next statement boundary and leave values
-; for READ's DATA-pointer search.
+; The tokenizer stops at this FFH. LIST_TEXT also expands 8FH-93H, the
+; words the error messages are built from (BASIC_ERROR_MESSAGES in D3).
+    DB FFH                              ; 94H: end of the keywords
+    DB " missin", E7H                   ; 93H " missing"
+    DB "rgumen", F4H                    ; 92H "rgument" (A + 92H: Argument)
+    DB "Bad", A0H                       ; 91H "Bad "
+    DB "No", A0H                        ; 90H "No "
+    DB "Cannot", A0H                    ; 8FH "Cannot " 
 
 ; -----------------------------------------------------------------------------
-; DATA STATEMENT
+; DATA: skipped when run; READ finds it through DATA_LINE/DATA_PTR.
 ; -----------------------------------------------------------------------------
-;
-; Skips DATA contents until the next statement separator or line end.
-;
-; DATA statements are not executed at their definition point. This entry advances over their
-; comma-separated text until it reaches a colon, REM marker, or the line terminator, leaving the
-; DATA pointer machinery to READ.
-; -----------------------------------------------------------------------------
+
 BASIC_DATA_ENTRY:
     EXX
 
-LDFF3:
-    LD A,(HL)
-    CP FDH
-    JP NC,LDB81
+DATA_SKIP:
+    LD A,(HL)                           ; next byte
+    CP FDH                              ; ":" or line end?
+    JP NC,RUN_STATEMENT                 ; yes: go on there
     INC HL
-    JR LDFF3
+    JR DATA_SKIP
 
-; CLS BASIC routine.
-; CLS is a thin BASIC wrapper around the video clear-screen function.
+; CLS: clears the screen through the video class.
 
-; -----------------------------------------------------------------------------
-; CLS STATEMENT
-; -----------------------------------------------------------------------------
-;
-; Implements BASIC CLS by invoking the video-class clear-screen function.
-;
-; CLS is a thin BASIC wrapper around the operating-system video service. It supplies the video
-; function selector and returns through the common statement continuation after the screen has
-; been cleared.
-;
-; Effects:
-;   Clears the selected display and updates video cursor state as defined by the video service.
-; -----------------------------------------------------------------------------
 BASIC_CLS:
     RST 30H
     DB 05H                                ; RST 30H fn 05H: video 5 -> VID_CLS
     RST 10H
-    DB C3H                                ; JP LDBB1 - continues in the next ROM chip
+    DB C3H                                ; JP STATEMENT_END - continues in the next ROM chip

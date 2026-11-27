@@ -1036,9 +1036,104 @@
     },
     {
       "bank": "exth",
+      "address": "0xF3E2",
+      "offset": "0x13E2",
+      "name": "EXT_CAS_OPEN_CREATE",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF3E7",
+      "offset": "0x13E7",
+      "name": "EXT_CAS_CLOSE",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF3EC",
+      "offset": "0x13EC",
+      "name": "EXT_CAS_VERIFY",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF3F1",
+      "offset": "0x13F1",
+      "name": "EXT_CAS_INIT",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
       "address": "0xF3F4",
       "offset": "0x13F4",
       "name": "EXT_DEVICE_RETURN",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF3FA",
+      "offset": "0x13FA",
+      "name": "CAS_OPEN_DIRECTION",
       "alt_names": [],
       "kind": "routine",
       "usage": [],
@@ -1102,6 +1197,44 @@
     },
     {
       "bank": "exth",
+      "address": "0xF445",
+      "offset": "0x1445",
+      "name": "CAS_OPEN_GIVE_UP",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF451",
+      "offset": "0x1451",
+      "name": "CAS_OPEN_HEADER_READ",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
       "address": "0xF462",
       "offset": "0x1462",
       "name": "CAS_OPEN_NAME_COMPARE",
@@ -1121,9 +1254,66 @@
     },
     {
       "bank": "exth",
+      "address": "0xF46A",
+      "offset": "0x146A",
+      "name": "CAS_OPEN_NAME_MATCH",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF46E",
+      "offset": "0x146E",
+      "name": "CAS_OPEN_SHOW_NAME",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
       "address": "0xF495",
       "offset": "0x1495",
       "name": "CAS_OPEN_MATCH_FINALIZE",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF4AF",
+      "offset": "0x14AF",
+      "name": "CAS_OPEN_COPY_NAME",
       "alt_names": [],
       "kind": "routine",
       "usage": [],
@@ -1206,6 +1396,82 @@
     },
     {
       "bank": "exth",
+      "address": "0xF52E",
+      "offset": "0x152E",
+      "name": "CAS_NAME_LENGTH",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF532",
+      "offset": "0x1532",
+      "name": "CAS_NAME_CHAR",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF541",
+      "offset": "0x1541",
+      "name": "CAS_NAME_ACCENTED",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF54B",
+      "offset": "0x154B",
+      "name": "CAS_NAME_STORE",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
       "address": "0xF54F",
       "offset": "0x154F",
       "name": "ZERO_MEMORY",
@@ -1235,6 +1501,101 @@
       "address": "0xF558",
       "offset": "0x1558",
       "name": "CAS_OUTPUT_PARTIAL_FLUSH",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF566",
+      "offset": "0x1566",
+      "name": "CAS_WRITE_LAST_BLOCK",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF57C",
+      "offset": "0x157C",
+      "name": "CAS_CLOSE_OUTPUT_STATE",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF585",
+      "offset": "0x1585",
+      "name": "CAS_CLOSE_INPUT",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF58C",
+      "offset": "0x158C",
+      "name": "CAS_CLEAR_MUDDLE",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF593",
+      "offset": "0x1593",
+      "name": "CAS_CHAR_DIRECTION",
       "alt_names": [],
       "kind": "routine",
       "usage": [],
@@ -1298,9 +1659,142 @@
     },
     {
       "bank": "exth",
+      "address": "0xF5A6",
+      "offset": "0x15A6",
+      "name": "CAS_TAKE_BYTE",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF5B5",
+      "offset": "0x15B5",
+      "name": "CAS_SET_EOF_IF_EMPTY",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF5BF",
+      "offset": "0x15BF",
+      "name": "CAS_BYTE_DONE",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF5C1",
+      "offset": "0x15C1",
+      "name": "CAS_INPUT_REFILL",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
       "address": "0xF5D7",
       "offset": "0x15D7",
       "name": "CAS_INPUT_LOAD_NEXT_SECTOR",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF5EB",
+      "offset": "0x15EB",
+      "name": "CAS_INPUT_SET_ERROR",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF5EE",
+      "offset": "0x15EE",
+      "name": "CAS_INPUT_FAILED",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF5F4",
+      "offset": "0x15F4",
+      "name": "CAS_INPUT_FINISHED",
       "alt_names": [],
       "kind": "routine",
       "usage": [],
@@ -1348,6 +1842,25 @@
       "address": "0xF618",
       "offset": "0x1618",
       "name": "CAS_VERIFY_COMPARE_LOOP",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF630",
+      "offset": "0x1630",
+      "name": "CAS_BLOCK_DIRECTION",
       "alt_names": [],
       "kind": "routine",
       "usage": [],
@@ -1439,6 +1952,25 @@
     },
     {
       "bank": "exth",
+      "address": "0xF657",
+      "offset": "0x1657",
+      "name": "CAS_CHOUT_BODY",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
       "address": "0xF66D",
       "offset": "0x166D",
       "name": "CAS_BUFFERED_OUTPUT_APPEND",
@@ -1461,6 +1993,44 @@
       "address": "0xF689",
       "offset": "0x1689",
       "name": "CAS_OUTPUT_FULL_SECTOR",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF694",
+      "offset": "0x1694",
+      "name": "CAS_OUT_WRITE_FAILED",
+      "alt_names": [],
+      "kind": "routine",
+      "usage": [],
+      "call_type": "internal",
+      "summary": "",
+      "input": "",
+      "output": "",
+      "effects": "",
+      "tags": [],
+      "sources": [
+        "ASM"
+      ],
+      "confidence": "low"
+    },
+    {
+      "bank": "exth",
+      "address": "0xF699",
+      "offset": "0x1699",
+      "name": "CAS_OUT_NEW_BUFFER",
       "alt_names": [],
       "kind": "routine",
       "usage": [],
@@ -1635,10 +2205,8 @@
       "bank": "exth",
       "address": "0xF730",
       "offset": "0x1730",
-      "name": "CASSETTE_STATUS_STRINGS",
-      "alt_names": [
-        "CAS_PRINT_TEXT"
-      ],
+      "name": "CAS_PRINT_TEXT",
+      "alt_names": [],
       "kind": "routine",
       "usage": [],
       "call_type": "internal",

@@ -36,7 +36,9 @@ listing records the alternate CPU address without emitting extra bytes.
   - `RST 08H` + error code (`00H` means no error, and execution continues at
     that byte);
   - `RST 18H` + BASIC-stack bytecode, ending with the first byte that has bit
-    7 set (operation 5, `CONST`, takes one extra byte);
+    7 set (operation 5, `CONST`, takes one extra byte). In `TVC12_D3.64K.asm`
+    each operation is a `DB` line of its own, named as in the operation table
+    at `BUILT-IN FUNCTIONS AND RST 18H OPERATIONS`;
   - `RST 30H` + OS function byte (class in bits 6-4, function in bits 3-0,
     with the target routine named);
   - `CALL PRINT_INLINE_TEXT` (`FE79H`) + a counted string.
@@ -64,14 +66,40 @@ listing records the alternate CPU address without emitting extra bytes.
   coordinates, video RAM layout, and colour patterns). In
   `TVC12_D7.64K.asm`, the cassette motor, text, physical block read/write,
   timing, and CRC routines (`CAS_MOTOR_CONTROL` through `CAS_CRC_UPDATE`)
-  are annotated the same way, with a summary of the recording format. In
+  are annotated the same way, with a summary of the recording format, and
+  so is the cassette file layer above them (`EXT_CAS_CHIN_OUT` through
+  `CAS_BKOUT`: OPEN, CREATE, CLOSE, character and block I/O, VERIFY, with
+  a summary of the entry directions, error codes and file layout). In
   `TVC12_D3.64K.asm`, the runtime core from `U0_RST_TEMPLATE` to the end of
   the chip is annotated: the RST gateway code copied to U0, the RST 18H
   dispatcher, token fetching, channel (`#n`) selection, the memory check, the
   error handler and message table, text output and listing, line input, and
   STOP. Below it, number formatting and parsing, the BASIC-stack number and
   string helpers, integer conversion, and variable load/store are annotated
-  too, with the stack number format (checked in the emulator).
+  too, with the stack number format (checked in the emulator), and so is
+  the floating-point arithmetic (`FP_SUB` through `FP_DECIMAL_SHIFT`: add,
+  subtract, multiply, divide, number and string compare, negate, normalize,
+  round, and the digit shifts), with a summary of the operand layout, and
+  the expression evaluator and symbol table
+  (`EVAL_NUMERIC_EXPRESSION_NEXT` through `VARIABLE_ADDRESS`: precedence
+  levels, relations, string concatenation and slicing, DEF function calls,
+  name lookup and creation, array subscripts), with summaries of the
+  operator tokens and the symbol entry layout, and the built-in functions
+  (`EVAL_NUMERIC_ARGUMENT` through `BASIC_VERNUM`: the RST 18H operations,
+  ABS to VERNUM, and the ATN, SIN, EXP, LOG, SQR and power algorithms), and
+  the statements (`BASIC_DEF` through `CLOSE_FILE`: DEF to VERIFY, with a
+  summary of the handler entry and exit contract and the FOR and GOSUB
+  frames; the SET and SOUND item tables are decoded into their code). In
+  `TVC12_D4.64K.asm`, the RST 18H operation table names each operation and
+  `NUMBERED_FP_CONSTANTS` has one line per constant with its value, and the
+  screen editor (`EDITOR_JUMP_TABLE` through `EDITOR_SHIFT_RIGHT`) is
+  annotated with a summary of the ASCII screen copy, the per-row status
+  bytes (character count, continued-row flag), cursor states and the
+  colour-mode renderers. The BASIC startup and command loop (`BASIC_INIT`
+  through `BASIC_TRACE_LINE`: sign-on screen, prompt, line-number rules,
+  statement dispatch, tokenizer, program-line insert/delete/search,
+  CONTINUE, LIST/LLIST/DELETE, NEW, RUN, TRACE) is annotated, and
+  `BASIC_KEYWORD_TABLE` has one `DB` per keyword with its token.
 - The counted device jump tables, `DEVICE_JUMP_TABLE_POINTERS`, the BASIC
   statement table (with each entry's keyword token), the RST 18H operation
   table, and the editor key table are `DW` entries naming their targets.

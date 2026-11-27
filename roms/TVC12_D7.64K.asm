@@ -218,48 +218,12 @@
 ; protocol.
 
 ; =============================================================================
-; CASSETTE ENTRY STUBS AND FILE LIFECYCLE
+; CASSETTE FILES
 ; =============================================================================
-; The EXTH cassette stubs split character and block direction, call the low-level
-; buffered/unbuffered implementation, and return through the common F3F4H path. F3F4H loads the
-; SYS D4 return target D9E7H and crosses FFF0H.
-; CAS-OPEN (D3H) receives DE=filename and returns the canonical filename address in DE with A=00
-; on success. It rejects an already-open input file, clears 0BF3H-0D13H, normalizes the requested
-; name, and searches tape headers.
-; Names are length-prefixed, capped at 10H characters, and folded to uppercase ASCII. A
-; zero-length requested name is a wildcard that accepts the first valid file header; a nonzero
-; name is compared against the normalized name read from tape.
-; A successful open records the file type, protection, sector number/count, first destination or
-; buffer address, and remaining byte count. It displays the search/found/reading status through
-; the selected output device but the state bytes are the API contract.
-; CAS-CRTE (53H) receives DE=filename, rejects an existing open file or a protected target,
-; normalizes the name into the output workspace, copies it into the first output buffer, and sets
-; the output type to buffered (01H) or unbuffered (11H).
-; CAS-CLOSE flushes any partial buffered output exactly once, clears open/protection state, resets
-; MUDDLE/CRC to zero, stops the selected motor, and restores the pre-tape interrupt configuration.
-
-; =============================================================================
-; CASSETTE FILE STATE AND BUFFER OWNERSHIP
-; =============================================================================
-; Input state uses 0BF3H for open/type, 0BF4H for the requested filename, 0C05H for the name read
-; from tape, and 0C16H-0D04H for the active input buffer.
-; Input counters at 0D05H-0D0AH hold bytes read, next input pointer, and bytes remaining. 0D0BH
-; holds the current error, 0D0CH protection, 0D0DH sector number, and 0D0EH the sector-end marker.
-; Output state uses 0D14H for open/type, 0D15H for the normalized name, 0D26H-0E25H for the output
-; buffer, 0E26H-0E29H for count and next-byte pointer, and 0E2AH-0E32H for error, source, file
-; type, protection, and header/data phase.
-; Buffered character input consumes the current sector until the count reaches zero, then loads
-; the next sector unless the prior marker was FFH. A 00H marker means another sector; FFH becomes
-; EOF.
-; Buffered character output appends to the output buffer and invokes the physical writer at 256
-; bytes. A partial sector remains owned by the output state until CAS-CLOSE or an explicit block
-; flush.
-; Unbuffered block operations bypass the character buffer and pass the caller's DE/BC directly to
-; the physical reader/writer. VERIFY applies to the physical block path as well as buffered
-; character comparisons.
-; The input and output buffers occupy adjacent shared U0 workspace. No editor or BASIC scratch
-; allocation may overlap them while a cassette file is open; the open flags are the ownership
-; lock.
+; The cassette device (class 5) is a SYS forwarder (D4 CASSETTE_JUMP_TABLE)
+; that jumps to the EXT entries at F3D8H-F3F1H; the file layer there is
+; described at EXT_CAS_CHIN_OUT below, the block format and timing at
+; CAS_READ_PHYSICAL_BLOCK.
 
 ; =============================================================================
 ; CASSETTE BLOCK RECORD FORMAT
@@ -452,12 +416,12 @@ SER_OK             EQU 0B71H              ; 00H while the divider is set up for 
 CAS_BORDER_SAVE    EQU 0BF0H              ; tape border flash: 00H off, else the current colour
 VERIFY             EQU 0BF1H              ; nonzero: compare tape data with memory
 CAS_IRQ_SAVE       EQU 0BF2H              ; saved first byte of IRQ_VECTOR
-CAS_IN_STATE       EQU 0BF3H              ; open-read state: 00H none, 01H buffered, 03H unbuffered
+CAS_IN_STATE       EQU 0BF3H              ; input file type: 00H none, 01H buffered, 11H unbuffered
 CAS_IN_NAME        EQU 0BF4H              ; requested file name (length + 16 chars)
 CAS_TAPE_NAME      EQU 0C05H              ; file name read from tape
-CAS_IN_COUNT       EQU 0D05H              ; bytes read
+CAS_IN_COUNT       EQU 0D05H              ; bytes left in the input buffer
 CAS_IN_PTR         EQU 0D07H              ; next input byte
-CAS_IN_REMAIN      EQU 0D09H              ; bytes remaining
+CAS_IN_REMAIN      EQU 0D09H              ; most bytes the next block may bring
 CAS_IN_ERROR       EQU 0D0BH              ; input error code
 CAS_IN_PROTECT     EQU 0D0CH              ; input protection byte
 CAS_IN_SECTOR      EQU 0D0DH              ; sector number
@@ -465,16 +429,16 @@ CAS_IN_LAST        EQU 0D0EH              ; sector end marker: FFH final
 CAS_IN_HEADER      EQU 0D0FH              ; FFH header block, 00H data
 CAS_IN_DEST        EQU 0D10H              ; first destination address
 CAS_IN_PHASE       EQU 0D13H              ; FFH opening, 00H continuing
-CAS_OUT_STATE      EQU 0D14H              ; output file state, 00H none
+CAS_OUT_STATE      EQU 0D14H              ; output file type: 00H none, 01H/11H
 CAS_OUT_NAME       EQU 0D15H              ; output file name
 CAS_OUT_BUFFER     EQU 0D26H              ; cassette output buffer
-CAS_OUT_COUNT      EQU 0E26H              ; bytes to store
+CAS_OUT_COUNT      EQU 0E26H              ; bytes in the output buffer (block length)
 CAS_OUT_PTR        EQU 0E28H              ; next output address
 CAS_OUT_ERROR      EQU 0E2AH              ; output error code
 CAS_OUT_LAST       EQU 0E2BH              ; end byte of a block's last sector (FFH: file end)
 CAS_OUT_SOURCE     EQU 0E2CH              ; source start
 CAS_OUT_CHAR       EQU 0E2EH              ; current output character
-CAS_OUT_TYPE       EQU 0E2FH              ; output type: 01H buffered, 03H unbuffered
+CAS_OUT_TYPE       EQU 0E2FH              ; non-zero until the header is written
 CAS_OUT_PROTECT    EQU 0E30H              ; output protection byte
 CAS_OUT_SECTOR     EQU 0E31H              ; number of the next sector to write
 CAS_OUT_PHASE      EQU 0E32H              ; FFH header, 00H data
@@ -2243,452 +2207,295 @@ SERIAL_DIVISOR_TABLE:
     DB 88H, 0CH, 75H, 0DH, BAH, 0EH, 5DH, 0FH, AFH, 0FH, D7H, 0FH, ECH, 0FH, F6H, 0FH ; |..u...].........|
     DB FBH, 0FH                                                                       ; |..|
 
-; Cassette character direction dispatcher; actual buffered routines begin at F593H/F653H.
-; SYS cassette calls arrive at EXTH direction stubs; the common F3F4H exit loads D4 return address
-; D9E7H and crosses FFF0H.
+; =============================================================================
+; CASSETTE FILE LAYER
+; =============================================================================
+; Entries from the D4 forwarders (CASSETTE_JUMP_TABLE). The sign flag gives
+; the direction: M input (OPEN, CHIN, BKIN, close input), P output (CREATE,
+; CHOUT, BKOUT, close output). Each entry returns through EXT_DEVICE_RETURN
+; to D4 CAS_INT_NOP with A = 00H or an error code:
+;   E6H protected file      E7H wrong file type or length   E8H VERIFY
+;   E9H no file open        EAH sector or CRC               EBH already open
+;   ECH end of file (or a pending error already reported)   F5H CTRL+ESC
+;
+; Files. The file type is 01H buffered (CAS_BUFFER non-zero) or 11H
+; unbuffered. Both start with a header block that holds the length-prefixed
+; name (at most 16 characters, upper-cased). A buffered file then has one
+; data block per 256 bytes written, each with its own pilot; the last one
+; ends with FFH. An unbuffered file has a single data block written and read
+; in one call (BKOUT/BKIN, e.g. a machine-code program).
+;
+; Reading: OPEN reads headers (into CAS_TAPE_NAME, which is also the input
+; buffer), printing "Searching", then "Found: name" for each other file and
+; "Reading: name" for the one wanted. An empty name takes the first file.
+; CAS_IN_COUNT counts the bytes left in the buffer; when it is used up the
+; next block is read, unless the last one had the FFH end byte.
+;
+; Writing: CREATE puts the name in CAS_OUT_BUFFER as the header's data.
+; CAS_OUT_TYPE is non-zero until the header has been written. CLOSE writes
+; what is left in the buffer as the last block (end byte FFH).
+;
+; Checked in the emulator with a CAS tape mounted and channel 5 given back
+; to the cassette (POKE 2821,5:POKE 2829,5; rtvc's host file card takes it
+; otherwise): LOAD "xyz" prints Searching, "Found:   PONG.CAS" and keeps
+; searching; LOAD "pong.cas" prints "Reading: PONG.CAS".
+; -----------------------------------------------------------------------------
+; EXT entries, one per D4 forwarder (CAS_OPEN_CREATE ... CAS_INIT there).
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; CASSETTE CHARACTER DISPATCH
-; -----------------------------------------------------------------------------
-;
-; Selects cassette character input or output and returns to SYS through the common gateway.
-;
-; The SYS D4 cassette entry reaches this stub after EXTH is paged. The direction flag selects
-; CAS-CHIN or CAS-CHOUT, while F593H and F653H contain the actual buffered-device logic. F3F4H
-; returns the result to the D4 forwarding stub.
-; -----------------------------------------------------------------------------
 EXT_CAS_CHIN_OUT:
-    CALL LF593
+    CALL CAS_CHAR_DIRECTION             ; CHOUT (P) or CHIN (M)
     JR EXT_DEVICE_RETURN
 
-; Cassette block direction dispatcher; actual block routines begin at F633H/F6ADH.
-
-; -----------------------------------------------------------------------------
-; CASSETTE BLOCK DISPATCH
-; -----------------------------------------------------------------------------
-;
-; Selects cassette block input or output and returns to SYS.
-;
-; This companion stub selects CAS-BKIN or CAS-BKOUT based on the operation direction and joins the
-; common F3F4H return path.
-; -----------------------------------------------------------------------------
 EXT_CAS_BKIN_OUT:
-    CALL LF630
+    CALL CAS_BLOCK_DIRECTION            ; BKOUT (P) or BKIN (M)
     JR EXT_DEVICE_RETURN
 
-LF3E2:
-    CALL LF3FA
+EXT_CAS_OPEN_CREATE:
+    CALL CAS_OPEN_DIRECTION             ; CREATE (P) or OPEN (M)
     JR EXT_DEVICE_RETURN
 
-LF3E7:
-    CALL CAS_OUTPUT_PARTIAL_FLUSH
+EXT_CAS_CLOSE:
+    CALL CAS_OUTPUT_PARTIAL_FLUSH       ; close output (P) or input (M)
     JR EXT_DEVICE_RETURN
 
-LF3EC:
-    CALL CAS_VERIFY_DATA
+EXT_CAS_VERIFY:
+    CALL CAS_VERIFY_DATA                ; VERIFY
     JR EXT_DEVICE_RETURN
 
-LF3F1:
-    CALL CAS_WORK_INIT
+EXT_CAS_INIT:
+    CALL CAS_WORK_INIT                  ; reset the workspace
 
-; Common cassette return: point HL at D4's D9E7H return stub and cross FFF0H.
+; Back to SYS: the gateway restores the page map and enters D4 CAS_INT_NOP,
+; whose RET returns to the device dispatcher.
 
-; -----------------------------------------------------------------------------
-; RETURN TO SYS CASSETTE STUB
-; -----------------------------------------------------------------------------
-;
-; Hands an EXTH cassette status back to the D4 forwarding routine.
-;
-; HL is loaded with the D4 return address D9E7H and the common FFF0H gateway restores the original
-; mapping before returning to SYS.
-; -----------------------------------------------------------------------------
 EXT_DEVICE_RETURN:
     LD HL,D9E7H                           ; SYS ROM routine CAS_INT_NOP, entered through the FFF0H gateway
     JP EXT_GATEWAY
 
-LF3FA:
+; -----------------------------------------------------------------------------
+; OPEN (M) / CREATE (P)
+; -----------------------------------------------------------------------------
+; CAS_OPEN_READ: DE -> name. Clears the input state, prints "Searching" and
+; reads headers until the name matches (any name if it is empty). The
+; header's name (as read) is copied to CAS_IN_NAME; exit DE -> it, A = 00H.
+; A non-CTRL+ESC read error just goes on searching. A protected file cannot
+; be opened while an output file is open (E6H).
+; -----------------------------------------------------------------------------
+
+CAS_OPEN_DIRECTION:
     JP P,CAS_CREATE_WRITE
 
-; CAS-OPEN searches normalized names in tape headers, displaying Searching/Found/Reading status.
-; OPEN retries non-STOP physical read errors while searching. CTRL+ESC clears CRC/open state and
-; returns the abort status.
-
-; -----------------------------------------------------------------------------
-; OPEN CASSETTE FILE FOR READING
-; -----------------------------------------------------------------------------
-;
-; Searches tape headers for a requested file and initializes buffered or unbuffered input state.
-;
-; The open-read path rejects an existing input file, clears its work area, canonicalizes the
-; requested name into 0BF4H, and repeatedly reads physical blocks while displaying Searching.
-; Header names are compared case-insensitively; an empty requested name accepts the first file. A
-; match displays Found and Reading, records file type, protection, sector count, buffer address,
-; and remaining bytes, then returns the canonical name in DE.
-;
-; Entry:
-;   DE=requested filename; cassette work area is available.
-;
-; Exit:
-;   DE=canonical filename; A=00 on success or an open/read/protection/STOP error.
-;
-; Effects:
-;   Starts the selected cassette motor and fills 0BF3H-0D14H input state.
-; -----------------------------------------------------------------------------
 CAS_OPEN_READ:
-    CALL CAS_CHECK_IN_OPEN
-    LD A,EBH
+    CALL CAS_CHECK_IN_OPEN              ; an input file open?
+    LD A,EBH                            ; already open
     RET NZ
-    LD HL,CAS_IN_STATE
+    LD HL,CAS_IN_STATE                  ; clear 0BF3H-0D13H
     LD BC,0121H
     CALL ZERO_MEMORY
-    LD HL,CAS_IN_NAME
+    LD HL,CAS_IN_NAME                   ; requested name, upper-cased
     CALL CAS_NORMALIZE_FILENAME
     CALL CAS_PRINT_CRLF
-    LD HL,F74EH
-    CALL CASSETTE_STATUS_STRINGS
+    LD HL,CAS_TEXT_SEARCHING            ; "Searching"
+    CALL CAS_PRINT_TEXT
     CALL CAS_PRINT_CRLF
 
-; Initialize input-sector pointer, remaining byte count, file type, protection, and next-sector
-; state.
-
-; -----------------------------------------------------------------------------
-; INITIALIZE CASSETTE OPEN SEARCH
-; -----------------------------------------------------------------------------
-;
-; Sets the open-read phase and performs the first physical block read.
-;
-; The path stores FFH in the read phase at 0D13H, points the name/destination state at 0C05H, and
-; calls the physical reader. A non-STOP failure loops back to search; CTRL+ESC clears CRC/open
-; state and returns the error.
-;
-; A successful header is left in the input buffer for the name comparison stage.
-;
-; Entry:
-;   Requested normalized name at 0BF4H; cassette motors and work area available.
-;
-; Exit:
-;   Physical header buffered or search error returned.
-;
-; Effects:
-;   Updates 0D10H-0D13H, CRC seed use, status text, and tape timing state.
-; -----------------------------------------------------------------------------
 CAS_OPEN_RETRY_STATE:
-    LD A,FFH
+    LD A,FFH                            ; want a header block
     LD (CAS_IN_PHASE),A
-    LD HL,CAS_TAPE_NAME
+    LD HL,CAS_TAPE_NAME                 ; read it into the input buffer
     LD (CAS_IN_DEST),HL
-    LD HL,0100H
+    LD HL,0100H                         ; up to 256 bytes
     LD (CAS_IN_REMAIN),HL
-    XOR A
+    XOR A                               ; no error, protection, sector 0
     LD (CAS_IN_ERROR),A
     LD (CAS_IN_PROTECT),A
     LD (CAS_IN_SECTOR),A
-    CALL CAS_READ_PHYSICAL_BLOCK
-    JR C,LF451
-    LD A,(CAS_IN_ERROR)
+    CALL CAS_READ_PHYSICAL_BLOCK        ; read a block
+    JR C,CAS_OPEN_HEADER_READ           ; Cy: read
+    LD A,(CAS_IN_ERROR)                 ; error: CTRL+ESC?
     CP F5H
-    JR NZ,CAS_OPEN_RETRY_STATE
+    JR NZ,CAS_OPEN_RETRY_STATE          ; no: keep searching
 
-LF445:
-    LD HL,0000H
+CAS_OPEN_GIVE_UP:
+    LD HL,0000H                         ; give up: CRC seed 0 ...
     LD (MUDDLE),HL
-    LD HL,CAS_IN_STATE
+    LD HL,CAS_IN_STATE                  ; ... and no input file
     LD (HL),00H
     RET
 
-LF451:
-    LD HL,F758H
+CAS_OPEN_HEADER_READ:
+    LD HL,CAS_TEXT_FOUND                ; HL' = "Found:"
     EXX
-    LD HL,CAS_TAPE_NAME
+    LD HL,CAS_TAPE_NAME                 ; HL -> name read
     PUSH HL
-    LD DE,CAS_IN_NAME
-    LD A,(DE)
+    LD DE,CAS_IN_NAME                   ; DE -> name wanted
+    LD A,(DE)                           ; empty: any file
     OR A
-    JR Z,LF46A
-    LD B,A
+    JR Z,CAS_OPEN_NAME_MATCH
+    LD B,A                              ; B = length + 1: compare length too
     INC B
 
-; Filename comparison is length-prefixed and uppercase. A zero requested length is a wildcard;
-; mismatch returns to the next physical header.
-
-; -----------------------------------------------------------------------------
-; COMPARE REQUESTED AND TAPE NAMES
-; -----------------------------------------------------------------------------
-;
-; Accepts the first valid name for a wildcard request or compares a normalized name byte by byte.
-;
-; The length byte in the requested name is tested first. A zero length skips comparison and
-; accepts the current header; otherwise the name bytes at 0BF4H and 0C05H are subtracted until
-; mismatch or the length reaches zero.
-;
-; Mismatch resumes the physical search. Match proceeds to protection/type administration and
-; copies the canonical name back to the caller's buffer.
-;
-; Entry:
-;   DE=requested name; HL=tape name; length-prefixed uppercase strings.
-;
-; Exit:
-;   Z/match path continues open; mismatch starts another search.
-;
-; Effects:
-;   Reads/writes filename buffers and status-display state.
-; -----------------------------------------------------------------------------
 CAS_OPEN_NAME_COMPARE:
-    LD A,(DE)
+    LD A,(DE)                           ; compare
     SUB (HL)
-    JR NZ,LF46E
+    JR NZ,CAS_OPEN_SHOW_NAME
     INC DE
     INC HL
     DJNZ CAS_OPEN_NAME_COMPARE
 
-LF46A:
-    LD HL,F744H
+CAS_OPEN_NAME_MATCH:
+    LD HL,CAS_TEXT_READING              ; match: HL' = "Reading:"
     EXX
 
-LF46E:
+CAS_OPEN_SHOW_NAME:
     EXX
-    EX AF,AF'
-    CALL CASSETTE_STATUS_STRINGS
+    EX AF,AF'                           ; save Z (match)
+    CALL CAS_PRINT_TEXT                 ; print "Found:" or "Reading:"
     POP HL
     PUSH HL
-    LD A,(HL)
+    LD A,(HL)                           ; the name read ...
     OR A
-    CALL NZ,CASSETTE_STATUS_STRINGS
+    CALL NZ,CAS_PRINT_TEXT              ; ... if any
     CALL CAS_PRINT_CRLF
     EX AF,AF'
     POP HL
-    JR NZ,CAS_OPEN_RETRY_STATE
-    LD A,(CAS_OUT_STATE)
+    JR NZ,CAS_OPEN_RETRY_STATE          ; no match: next header
+    LD A,(CAS_OUT_STATE)                ; writing a file too?
     OR A
     JR Z,CAS_OPEN_MATCH_FINALIZE
     LD HL,CAS_IN_PROTECT
-    LD A,(HL)
+    LD A,(HL)                           ; protected?
     OR A
     JR Z,CAS_OPEN_MATCH_FINALIZE
-    XOR A
+    XOR A                               ; no copying a protected file
     LD (HL),A
-    LD A,E6H
-    JP LF445
+    LD A,E6H                            ; E6H: close the input again
+    JP CAS_OPEN_GIVE_UP
 
-; A matched header copies its normalized name back to the caller's filename buffer and returns its
-; address in DE.
-; On a match, the input pointer is derived from 0C05H plus the filename length, leaving the
-; payload byte immediately after the name.
+; Matched: remember the type, copy the name, and point CAS_IN_PTR at the
+; header bytes after the name (usually none).
 
-; -----------------------------------------------------------------------------
-; FINALIZE OPEN-READ ADMINISTRATION
-; -----------------------------------------------------------------------------
-;
-; Records type, protection, buffer pointer, and remaining bytes after a matching header.
-;
-; The tape file type is copied into BUFFER policy, protection is checked against any output file,
-; and the normalized name is copied to the caller's requested-name buffer.
-;
-; The first payload address is derived from the input buffer start plus the name length. The byte
-; count and sector state are then ready for CAS_CHIN or CAS_BKIN.
-;
-; Entry:
-;   Matching header already decoded into cassette workspace.
-;
-; Exit:
-;   DE points at the canonical filename; A=00 on successful open.
-;
-; Effects:
-;   Writes 0BF3H, 0B6BH, 0D05H-0D13H and filename buffers.
-; -----------------------------------------------------------------------------
 CAS_OPEN_MATCH_FINALIZE:
-    LD A,(CAS_IN_STATE)
-    SUB 11H
+    LD A,(CAS_IN_STATE)                 ; 01H buffered, 11H unbuffered
+    SUB 11H                             ; CAS_BUFFER: F0H buffered, 00H not
     LD (CAS_BUFFER),A
-    LD A,00H
+    LD A,00H                            ; data blocks next
     LD (CAS_IN_PHASE),A
     LD HL,CAS_TAPE_NAME
-    LD DE,CAS_IN_NAME
+    LD DE,CAS_IN_NAME                   ; copy the name read (at most 16) ...
     LD A,(HL)
     CP 11H
-    JR C,LF4AF
+    JR C,CAS_OPEN_COPY_NAME
     LD A,10H
 
-LF4AF:
-    INC A
+CAS_OPEN_COPY_NAME:
+    INC A                               ; with its length byte
     LD C,A
     LD B,00H
     LDIR
-    LD HL,CAS_TAPE_NAME
+    LD HL,CAS_TAPE_NAME                 ; skip the name in the buffer
     LD E,(HL)
     INC E
     LD D,00H
     ADD HL,DE
-    LD (CAS_IN_PTR),HL
-    LD HL,(CAS_IN_COUNT)
+    LD (CAS_IN_PTR),HL                  ; next input byte
+    LD HL,(CAS_IN_COUNT)                ; bytes after the name
     XOR A
     SBC HL,DE
     LD (CAS_IN_COUNT),HL
-    LD DE,CAS_IN_NAME
-    JP LF5B5
-
-; CAS-CRTE rejects an existing file, clears output state, and prepares the first 0D26H buffer.
-; CRTE rejects an existing open file and records buffered type as 01H or unbuffered type as 11H in
-; the output state.
+    LD DE,CAS_IN_NAME                   ; exit DE -> name
+    JP CAS_SET_EOF_IF_EMPTY             ; set EOF if nothing is left
 
 ; -----------------------------------------------------------------------------
-; CREATE CASSETTE FILE FOR WRITING
+; CAS_CREATE_WRITE: DE -> name. Fails if an output file is open (EBH) or a
+; protected file is being read (E6H). The type comes from CAS_BUFFER, the
+; protection byte from PROTECT (which is then cleared). Exit DE -> the
+; upper-cased name, A = 00H.
 ; -----------------------------------------------------------------------------
-;
-; Initializes an output file, canonicalizes its name, and prepares the first tape buffer.
-;
-; The routine rejects an already open file or a protected target, clears the output work area,
-; converts the requested name into 0D15H, and records buffered/unbuffered and protection flags. It
-; writes the name into the output buffer, sets the next output pointer and byte count, and leaves
-; the file ready for CAS_CHOUT or CAS_BKOUT.
-;
-; Entry:
-;   DE=requested filename and file attributes in system variables.
-;
-; Exit:
-;   DE=canonical filename; A=00 on success.
-;
-; Effects:
-;   Starts output-file state and reserves the 0D26H cassette buffer.
-; -----------------------------------------------------------------------------
+
 CAS_CREATE_WRITE:
-    CALL CAS_CHECK_OUT_OPEN
-    LD A,EBH
+    CALL CAS_CHECK_OUT_OPEN             ; an output file open?
+    LD A,EBH                            ; already open
     RET NZ
-    LD A,(CAS_IN_PROTECT)
+    LD A,(CAS_IN_PROTECT)               ; reading a protected file?
     OR A
     LD A,E6H
     RET NZ
-    LD HL,CAS_OUT_STATE
+    LD HL,CAS_OUT_STATE                 ; clear 0D14H-0E33H
     LD BC,0120H
     CALL ZERO_MEMORY
-    LD HL,CAS_OUT_NAME
+    LD HL,CAS_OUT_NAME                  ; name, upper-cased
     CALL CAS_NORMALIZE_FILENAME
-    LD A,(CAS_BUFFER)
+    LD A,(CAS_BUFFER)                   ; buffered?
     OR A
-    LD A,01H
+    LD A,01H                            ; 01H buffered
     JR NZ,CAS_CREATE_WRITE_STATE
-    LD A,11H
+    LD A,11H                            ; 11H unbuffered
 
-; -----------------------------------------------------------------------------
-; INITIALIZE CASSETTE OUTPUT STATE
-; -----------------------------------------------------------------------------
-;
-; Creates the normalized output name and seeds the first output buffer.
-;
-; The routine stores buffered/unbuffered type in both 0D14H and 0E2FH, records protection
-; separately from the global PROTECT byte, and marks the output file as being in its header phase.
-;
-; The normalized name is copied to 0D26H, the first payload pointer follows it, and the initial
-; count is the name length until the header is flushed.
-;
-; Entry:
-;   DE=requested filename; BUFFER/type and protection policy in U0 variables.
-;
-; Exit:
-;   Output file state ready for CAS_CHOUT or CAS_BKOUT.
-;
-; Effects:
-;   Writes 0D14H-0E32H and initializes the output buffer.
-; -----------------------------------------------------------------------------
 CAS_CREATE_WRITE_STATE:
-    LD (CAS_OUT_STATE),A
-    LD (CAS_OUT_TYPE),A
-    LD HL,PROTECT
+    LD (CAS_OUT_STATE),A                ; file type
+    LD (CAS_OUT_TYPE),A                 ; non-zero: header not yet written
+    LD HL,PROTECT                       ; PROTECT applies to this file only
     LD A,(HL)
     LD (HL),00H
     LD (CAS_OUT_PROTECT),A
-    LD A,FFH
+    LD A,FFH                            ; header block first
     LD (CAS_OUT_PHASE),A
-    LD HL,CAS_OUT_NAME
+    LD HL,CAS_OUT_NAME                  ; the header's data: the name
     LD DE,CAS_OUT_BUFFER
     LD (CAS_OUT_SOURCE),DE
-    LD C,(HL)
+    LD C,(HL)                           ; C = length + 1
     INC C
     LD B,00H
-    LD (CAS_OUT_COUNT),BC
+    LD (CAS_OUT_COUNT),BC               ; bytes in the buffer
     LDIR
-    LD (CAS_OUT_PTR),DE
-    LD DE,CAS_OUT_NAME
+    LD (CAS_OUT_PTR),DE                 ; next free byte
+    LD DE,CAS_OUT_NAME                  ; exit DE -> name
     XOR A
     RET
 
-; Filename normalizer caps names at 10H characters and folds lowercase ASCII to uppercase.
-; The filename normalizer caps the length at 10H and folds lowercase ASCII to uppercase before any
-; header comparison or write.
+; CAS_NORMALIZE_FILENAME: copies the name at DE to HL, at most 16
+; characters, a-z and the accented 90H-98H upper-cased (to A-Z and 80H-88H).
 
-; -----------------------------------------------------------------------------
-; NORMALIZE CASSETTE FILE NAME
-; -----------------------------------------------------------------------------
-;
-; Copies a filename into a fixed ten-character, uppercase form.
-;
-; DE points to the source name and HL to the destination buffer. The first length byte is capped
-; at 10H; each lowercase ASCII letter is converted to uppercase and copied. The resulting
-; length-prefixed form is used in cassette headers and comparisons.
-;
-; Entry:
-;   DE=source filename; HL=destination.
-;
-; Exit:
-;   Canonical length-prefixed filename at HL.
-; -----------------------------------------------------------------------------
 CAS_NORMALIZE_FILENAME:
     EX DE,HL
-    LD A,(HL)
-    CP 11H
-    JR C,LF52E
-    LD A,10H
+    LD A,(HL)                           ; length
+    CP 11H                              ; more than 16?
+    JR C,CAS_NAME_LENGTH
+    LD A,10H                            ; keep 16
 
-LF52E:
+CAS_NAME_LENGTH:
     LD (DE),A
     OR A
-    RET Z
+    RET Z                               ; empty
     LD B,A
 
-LF532:
+CAS_NAME_CHAR:
     INC HL
     INC DE
     LD A,(HL)
-    CP 61H
-    JR C,LF54B
-    CP 7BH
-    JR NC,LF541
-    AND DFH
-    JR LF54B
+    CP 61H                              ; below "a"
+    JR C,CAS_NAME_STORE
+    CP 7BH                              ; a-z
+    JR NC,CAS_NAME_ACCENTED
+    AND DFH                             ; upper case
+    JR CAS_NAME_STORE
 
-LF541:
-    CP 90H
-    JR C,LF54B
+CAS_NAME_ACCENTED:
+    CP 90H                              ; accented lower case 90H-98H?
+    JR C,CAS_NAME_STORE
     CP 99H
-    JR NC,LF54B
-    SUB 10H
+    JR NC,CAS_NAME_STORE
+    SUB 10H                             ; 80H-88H
 
-LF54B:
+CAS_NAME_STORE:
     LD (DE),A
-    DJNZ LF532
+    DJNZ CAS_NAME_CHAR
     RET
 
-; Zero-memory helper used for cassette work areas; DE is intentionally preserved.
+; ZERO_MEMORY: BC bytes from HL.
 
-; -----------------------------------------------------------------------------
-; CLEAR MEMORY RANGE
-; -----------------------------------------------------------------------------
-;
-; Fills BC bytes beginning at HL with zero.
-;
-; The cassette and reset paths use this compact helper to clear work areas without disturbing DE.
-; HL advances and BC counts down until the requested region is zeroed.
-;
-; Entry:
-;   HL=start; BC=count.
-;
-; Exit:
-;   HL and BC advanced to the end of the range.
-;
-; Effects:
-;   Writes zero bytes to RAM.
-; -----------------------------------------------------------------------------
 ZERO_MEMORY:
     LD (HL),00H
     INC HL
@@ -2698,315 +2505,190 @@ ZERO_MEMORY:
     JR NZ,ZERO_MEMORY
     RET
 
-; Partial buffered output is flushed by CLOSE or the next block operation; failure preserves the
-; output error so a second CLOSE does not silently retry stale state.
+; -----------------------------------------------------------------------------
+; CLOSE: output (P) writes the buffer as the last data block (end byte FFH;
+; for a file that was never written to, the header), unless an error is
+; pending; input (M) just forgets the file. Both reset the CRC seed MUDDLE.
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; FLUSH PARTIAL OUTPUT BUFFER
-; -----------------------------------------------------------------------------
-;
-; Writes pending buffered data or resets an output file after an error.
-;
-; The helper tests whether an output file is open and whether a partial buffer remains. If present
-; it points 0E2CH at the buffer and calls the physical writer; a failed write preserves the error
-; for CLOSE.
-;
-; The success path resets the next-byte pointer and count so CLOSE cannot emit the same partial
-; sector twice.
-;
-; Entry:
-;   Output state at 0D14H/0E26H-0E2AH.
-;
-; Exit:
-;   Partial sector flushed or output error retained.
-;
-; Effects:
-;   Calls physical tape writer and updates output counters.
-; -----------------------------------------------------------------------------
 CAS_OUTPUT_PARTIAL_FLUSH:
-    JP M,LF585
-    CALL CAS_CHECK_OUT_OPEN
-    JR Z,LF57C
-    LD HL,CAS_OUT_BUFFER
+    JP M,CAS_CLOSE_INPUT                ; close input
+    CALL CAS_CHECK_OUT_OPEN             ; an output file open?
+    JR Z,CAS_CLOSE_OUTPUT_STATE         ; no: just clear
+    LD HL,CAS_OUT_BUFFER                ; write the buffer
     LD (CAS_OUT_SOURCE),HL
 
-LF566:
-    LD A,FFH
-    LD (0E2BH),A
-    LD A,(CAS_OUT_ERROR)
+CAS_WRITE_LAST_BLOCK:
+    LD A,FFH                            ; last block of the file
+    LD (CAS_OUT_LAST),A
+    LD A,(CAS_OUT_ERROR)                ; an output error pending?
     OR A
-    JR NZ,LF57C
-    CALL CAS_WRITE_PHYSICAL_BLOCK
-    JR C,LF57C
-    EX AF,AF'
-    CALL LF57C
+    JR NZ,CAS_CLOSE_OUTPUT_STATE        ; yes: do not write
+    CALL CAS_WRITE_PHYSICAL_BLOCK       ; the last block
+    JR C,CAS_CLOSE_OUTPUT_STATE         ; Cy: written
+    EX AF,AF'                           ; failed: keep the error
+    CALL CAS_CLOSE_OUTPUT_STATE
     EX AF,AF'
     RET
 
-LF57C:
-    XOR A
+CAS_CLOSE_OUTPUT_STATE:
+    XOR A                               ; no output file
     LD (CAS_OUT_STATE),A
     LD (CAS_OUT_ERROR),A
-    JR LF58C
+    JR CAS_CLEAR_MUDDLE
 
-LF585:
-    XOR A
+CAS_CLOSE_INPUT:
+    XOR A                               ; no input file
     LD (CAS_IN_STATE),A
-    LD (CAS_IN_PROTECT),A
+    LD (CAS_IN_PROTECT),A               ; and no protection
 
-LF58C:
-    LD HL,0000H
+CAS_CLEAR_MUDDLE:
+    LD HL,0000H                         ; CRC seed 0
     LD (MUDDLE),HL
     RET
 
-LF593:
+; -----------------------------------------------------------------------------
+; CHOUT (P) / CHIN (M)
+; -----------------------------------------------------------------------------
+; CAS_CHIN: C = the next byte, A = 00H. Only a buffered file can be read by
+; characters (else E7H at the end of the header). When the last byte of the
+; final block is taken, CAS_EOF becomes FFH. A call after that returns the
+; pending error (normally 00H) and leaves ECH for the next one.
+; -----------------------------------------------------------------------------
+
+CAS_CHAR_DIRECTION:
     JP P,CAS_CHOUT
 
-; CAS-CHIN consumes buffered bytes and turns only the final FFH sector marker into EOF.
-
-; -----------------------------------------------------------------------------
-; CASSETTE CHARACTER INPUT
-; -----------------------------------------------------------------------------
-;
-; Returns the next character from the input buffer, loading another tape sector when needed.
-;
-; CAS-CHIN validates that a file is open and not at EOF, then consumes the next buffered byte
-; while advancing the input pointer and remaining-byte count. A sector-end marker causes the next
-; buffered sector to be loaded; on the final sector its FFH marker becomes the file-end
-; indication. Unbuffered files use the physical block reader directly.
-;
-; Entry:
-;   Open cassette input state.
-;
-; Exit:
-;   C=character and A=00, or E7H/EEH/EC H-style cassette status codes.
-;
-; Effects:
-;   Advances 0D07H/0D05H and may invoke CAS_READ_PHYSICAL_BLOCK.
-; -----------------------------------------------------------------------------
 CAS_CHIN:
-    CALL CAS_CHECK_IN_OPEN
-    RET Z
-    CALL CAS_TAKE_IN_ERROR
-    RET NZ
+    CALL CAS_CHECK_IN_OPEN              ; an input file?
+    RET Z                               ; no: E9H
+    CALL CAS_TAKE_IN_ERROR              ; an error waiting?
+    RET NZ                              ; yes: return it
 
-; CAS_CHIN decrements 0D05H after fetching a byte and copies 0D0EH to EOF only when the count
-; reaches zero. FFH is final; 00H requests another sector.
+; CAS_BUFFERED_INPUT_NEXT: the same without the checks (BKIN and VERIFY use
+; it per byte).
 
-; -----------------------------------------------------------------------------
-; CONSUME NEXT BUFFERED CASSETTE BYTE
-; -----------------------------------------------------------------------------
-;
-; Returns one byte and advances the input pointer/count, promoting the sector marker to EOF at the
-; final sector.
-;
-; The input byte is read through the pointer at 0D07H, the pointer advances, and 0D05H decrements.
-; When the count reaches zero, 0D0EH is copied to EOF at 0B6EH; only FFH therefore ends the file.
-;
-; If the buffer is empty before a final marker, the helper resets the buffer pointer and enters
-; the next-sector reader. Unbuffered files return their error rather than pretending a second byte
-; buffer exists.
-;
-; Entry:
-;   Open cassette input; 0D07H points at next byte and 0D05H counts bytes.
-;
-; Exit:
-;   C=byte, A=00 on success, or cassette/EOF status.
-;
-; Effects:
-;   Updates input pointer/count and may call the physical reader.
-; -----------------------------------------------------------------------------
 CAS_BUFFERED_INPUT_NEXT:
-    LD BC,(CAS_IN_COUNT)
+    LD BC,(CAS_IN_COUNT)                ; bytes left in the buffer
     LD A,B
     OR C
-    JR Z,LF5C1
+    JR Z,CAS_INPUT_REFILL               ; none: read the next block
 
-LF5A6:
-    LD HL,(CAS_IN_PTR)
+CAS_TAKE_BYTE:
+    LD HL,(CAS_IN_PTR)                  ; C = the byte
     LD C,(HL)
     INC HL
     LD (CAS_IN_PTR),HL
-    LD HL,(CAS_IN_COUNT)
+    LD HL,(CAS_IN_COUNT)                ; one fewer
     DEC HL
     LD (CAS_IN_COUNT),HL
 
-LF5B5:
-    LD A,H
+CAS_SET_EOF_IF_EMPTY:
+    LD A,H                              ; was it the last?
     OR L
-    JR NZ,LF5BF
-    LD A,(CAS_IN_LAST)
-    LD (CAS_EOF),A
+    JR NZ,CAS_BYTE_DONE
+    LD A,(CAS_IN_LAST)                  ; FFH if this was the final block
+    LD (CAS_EOF),A                      ; EOF
 
-LF5BF:
-    XOR A
+CAS_BYTE_DONE:
+    XOR A                               ; A = 00H
     RET
 
-LF5C1:
-    LD A,(CAS_IN_STATE)
+CAS_INPUT_REFILL:
+    LD A,(CAS_IN_STATE)                 ; empty buffer:
     DEC A
-    LD A,E7H
+    LD A,E7H                            ; unbuffered: E7H
     RET NZ
-    LD HL,0100H
+    LD HL,0100H                         ; a block is up to 256 bytes
     LD (CAS_IN_REMAIN),HL
-    LD HL,CAS_TAPE_NAME
+    LD HL,CAS_TAPE_NAME                 ; into the input buffer
     LD (CAS_IN_DEST),HL
     LD (CAS_IN_PTR),HL
 
-; When a buffered sector is exhausted, reset its pointer/count and read the next physical sector.
-; A buffered sector rollover resets 0D07H and 0D10H to the input buffer start before reading the
-; next physical block; an FFH prior marker bypasses the read.
+; CAS_INPUT_LOAD_NEXT_SECTOR: reads the next data block unless the last one
+; ended the file. A buffered file continues with its first byte; an
+; unbuffered one (BKIN) returns Cy. Errors are kept in CAS_IN_ERROR; ECH is
+; left there and the input marked finished.
 
-; -----------------------------------------------------------------------------
-; ADVANCE CASSETTE SECTOR
-; -----------------------------------------------------------------------------
-;
-; Loads the next buffered sector only when the previous marker is not final.
-;
-; A zero sector-end marker causes 0D10H and 0D07H to reset to the input buffer start before the
-; physical read. An FFH marker becomes EOF and bypasses another read.
-;
-; Physical failure is copied to 0D0BH; the routine sets the terminal state and clears the
-; available-byte count before returning the saved error.
-;
-; Entry:
-;   Previous sector exhausted; 0D0EH contains its end marker.
-;
-; Exit:
-;   Next sector buffered or terminal/error state returned.
-;
-; Effects:
-;   Updates sector number, buffer pointers, EOF, and cassette error.
-; -----------------------------------------------------------------------------
 CAS_INPUT_LOAD_NEXT_SECTOR:
-    LD A,(CAS_IN_LAST)
+    LD A,(CAS_IN_LAST)                  ; the previous block ended the file?
     OR A
-    LD A,ECH
-    CALL Z,CAS_READ_PHYSICAL_BLOCK
-    JR NC,LF5EE
-    LD A,(CAS_IN_STATE)
+    LD A,ECH                            ; A = ECH
+    CALL Z,CAS_READ_PHYSICAL_BLOCK      ; no: read the next block
+    JR NC,CAS_INPUT_FAILED              ; failed or the end
+    LD A,(CAS_IN_STATE)                 ; buffered?
     DEC A
-    JR Z,LF5A6
-    XOR A
+    JR Z,CAS_TAKE_BYTE                  ; yes: take its first byte
+    XOR A                               ; unbuffered: done
     SCF
     RET
 
-LF5EB:
-    LD (CAS_IN_ERROR),A
+CAS_INPUT_SET_ERROR:
+    LD (CAS_IN_ERROR),A                 ; store an error (E8H from VERIFY)
 
-LF5EE:
-    LD HL,CAS_IN_ERROR
+CAS_INPUT_FAILED:
+    LD HL,CAS_IN_ERROR                  ; return the stored error ...
     LD A,(HL)
-    LD (HL),ECH
+    LD (HL),ECH                         ; ... and report ECH from now on
 
-LF5F4:
-    LD HL,CAS_IN_LAST
+CAS_INPUT_FINISHED:
+    LD HL,CAS_IN_LAST                   ; the input is finished:
     LD (HL),FFH
-    LD HL,0000H
+    LD HL,0000H                         ; nothing in the buffer
     LD (CAS_IN_COUNT),HL
-    LD HL,CAS_EOF
+    LD HL,CAS_EOF                       ; EOF
     LD (HL),FFH
     RET
 
-; CAS-VERIFY compares each received byte with memory and returns E8H at the first mismatch.
+; -----------------------------------------------------------------------------
+; VERIFY: compares BC bytes at DE with the file. A buffered file is read
+; byte by byte; an unbuffered one through the block reader with VERIFY set.
+; A difference gives E8H (DE -> that byte, BC = bytes left) and ends the
+; input.
+; -----------------------------------------------------------------------------
 
-; -----------------------------------------------------------------------------
-; VERIFY CASSETTE DATA
-; -----------------------------------------------------------------------------
-;
-; Compares bytes read from a cassette file against a memory block.
-;
-; The routine marks verify mode, repeatedly obtains bytes through the character-input path, and
-; compares each one with memory at DE. On mismatch it returns E8H with DE at the failing address
-; and BC holding the remaining length; a complete match returns A=00.
-;
-; Entry:
-;   DE=memory address; BC=length.
-;
-; Exit:
-;   A=00 if equal, otherwise verification/read error with the mismatch position retained.
-;
-; Effects:
-;   Consumes input and uses the cassette sector machinery.
-; -----------------------------------------------------------------------------
 CAS_VERIFY_DATA:
     CALL CAS_CHECK_IN_OPEN
     RET Z
     CALL CAS_TAKE_IN_ERROR
     RET NZ
-    LD A,FFH
+    LD A,FFH                            ; compare, do not store
     LD (VERIFY),A
-    LD A,(CAS_IN_STATE)
+    LD A,(CAS_IN_STATE)                 ; buffered?
     DEC A
-    JR NZ,CAS_BLOCK_INPUT_MODE
+    JR NZ,CAS_BLOCK_INPUT_MODE          ; no: the block reader compares
 
-; VERIFY advances DE and BC only on equal bytes. E8H returns at the mismatch with the failing
-; address and remaining count intact.
-
-; -----------------------------------------------------------------------------
-; COMPARE CASSETTE DATA AGAINST MEMORY
-; -----------------------------------------------------------------------------
-;
-; Reads bytes through CAS_CHIN and returns the first mismatch with its remaining length.
-;
-; VERIFY sets 0BF1H and repeatedly obtains a byte, compares it with (DE), and advances DE/BC only
-; on equality. A mismatch returns E8H with DE at the failing address and BC as the unprocessed
-; count.
-;
-; For unbuffered files the physical block reader performs the same comparison while decoding, so
-; verification still includes header, length, sector sequence, and CRC checks.
-;
-; Entry:
-;   DE=memory address; BC=length; input file open.
-;
-; Exit:
-;   A=00 when all bytes match; E8H/read error at first failure.
-;
-; Effects:
-;   Consumes cassette data and updates input state.
-; -----------------------------------------------------------------------------
 CAS_VERIFY_COMPARE_LOOP:
     PUSH BC
     PUSH DE
-    CALL CAS_BUFFERED_INPUT_NEXT
+    CALL CAS_BUFFERED_INPUT_NEXT        ; C = next byte from the file
     LD L,C
     POP DE
     POP BC
-    OR A
+    OR A                                ; an error?
     RET NZ
-    LD A,(DE)
+    LD A,(DE)                           ; the same as memory?
     CP L
-    LD A,E8H
-    JP NZ,LF5EB
+    LD A,E8H                            ; E8H
+    JP NZ,CAS_INPUT_SET_ERROR           ; no: store it and end the input
     INC DE
     DEC BC
     LD A,B
     OR C
-    JR NZ,CAS_VERIFY_COMPARE_LOOP
+    JR NZ,CAS_VERIFY_COMPARE_LOOP       ; next byte
     RET
 
-LF630:
+; -----------------------------------------------------------------------------
+; BKOUT (P) / BKIN (M): BC bytes at DE.
+; -----------------------------------------------------------------------------
+; CAS_BKIN: a buffered file goes byte by byte (EXPANSION_BLOCK_INPUT with
+; CAS_BUFFERED_INPUT_NEXT); an unbuffered one reads its data block straight
+; to DE (E7H if it does not hold exactly BC bytes) and ends the input.
+; -----------------------------------------------------------------------------
+
+CAS_BLOCK_DIRECTION:
     JP P,CAS_BKOUT
 
-; CAS-BKIN uses character input for buffered files and physical sector input for unbuffered files.
-
-; -----------------------------------------------------------------------------
-; CASSETTE BLOCK INPUT
-; -----------------------------------------------------------------------------
-;
-; Loads a memory block from a buffered or unbuffered cassette file.
-;
-; Buffered files are serviced by repeated CAS_CHIN calls. Unbuffered files pass DE and BC to the
-; physical block reader, while the verify flag selects comparison instead of storing bytes.
-; File-open, EOF, and physical-read errors are propagated without losing the current cassette
-; state.
-;
-; Entry:
-;   DE=destination; BC=length.
-;
-; Exit:
-;   A=00 on success or cassette/memory/STOP error.
-; -----------------------------------------------------------------------------
 CAS_BKIN:
     CALL CAS_CHECK_IN_OPEN
     RET Z
@@ -3015,211 +2697,108 @@ CAS_BKIN:
     LD A,(CAS_IN_STATE)
     DEC A
 
-; Buffered BKIN loops through CAS_CHIN; unbuffered BKIN passes DE/BC to the physical reader, where
-; 0BF1H selects store versus compare.
-
-; -----------------------------------------------------------------------------
-; SELECT BUFFERED OR UNBUFFERED BLOCK INPUT
-; -----------------------------------------------------------------------------
-;
-; Dispatches block input through character reads or direct physical sectors.
-;
-; The file type at 0BF3H is decremented to distinguish buffered input from unbuffered input.
-; Buffered transfers call the character loop so sector rollover and EOF are centralized.
-;
-; Unbuffered transfers store DE/BC in the physical-reader workspace and invoke the sector reader
-; directly; 0BF1H selects storing versus VERIFY comparison.
-;
-; Entry:
-;   DE=destination; BC=length; input type at 0BF3H.
-;
-; Exit:
-;   A=00 on completion or first cassette/memory/STOP error.
-;
-; Effects:
-;   Updates 0D09H-0D10H and may write the destination range.
-; -----------------------------------------------------------------------------
 CAS_BLOCK_INPUT_MODE:
-    LD HL,CAS_BUFFERED_INPUT_NEXT
-    JP Z,EXPANSION_BLOCK_INPUT
-    LD (CAS_IN_DEST),DE
-    LD (CAS_IN_REMAIN),BC
-    CALL CAS_INPUT_LOAD_NEXT_SECTOR
-    JP LF5F4
+    LD HL,CAS_BUFFERED_INPUT_NEXT       ; per-byte routine for buffered files
+    JP Z,EXPANSION_BLOCK_INPUT          ; buffered: byte by byte
+    LD (CAS_IN_DEST),DE                 ; unbuffered: read to DE ...
+    LD (CAS_IN_REMAIN),BC               ; ... BC bytes
+    CALL CAS_INPUT_LOAD_NEXT_SECTOR     ; the data block
+    JP CAS_INPUT_FINISHED               ; input finished
 
-; CAS-CHOUT appends one character to the output buffer and flushes a full 256-byte sector.
+; CAS_CHOUT: C = the byte. The first byte of a buffered file writes the
+; header block first. Every 256 bytes the buffer is written as a data block
+; and the new byte starts the next one.
 
-; -----------------------------------------------------------------------------
-; CASSETTE CHARACTER OUTPUT
-; -----------------------------------------------------------------------------
-;
-; Buffers one output character and writes a sector when the 256-byte buffer fills.
-;
-; The routine validates an output file, stores C in the output buffer, decrements the remaining
-; name/sector count, and when the 256-byte buffer is full calls the physical block writer.
-; Unbuffered files defer actual output to CAS_BKOUT, while buffered files flush automatically at
-; the sector boundary.
-;
-; Entry:
-;   C=character; output file is open.
-;
-; Exit:
-;   A=00 when buffered; carry marks a completed physical write; errors identify EOF, protection,
-;   or STOP.
-;
-; Effects:
-;   Updates 0E26H/0E28H/0E2AH-0E32H output state.
-; -----------------------------------------------------------------------------
 CAS_CHOUT:
-    CALL CAS_CHECK_OUT_OPEN
-    RET Z
+    CALL CAS_CHECK_OUT_OPEN             ; an output file?
+    RET Z                               ; no: E9H
 
-LF657:
-    LD A,(CAS_OUT_ERROR)
+CAS_CHOUT_BODY:
+    LD A,(CAS_OUT_ERROR)                ; an error earlier?
     OR A
     LD A,ECH
-    RET NZ
+    RET NZ                              ; yes: ECH
     LD A,C
-    LD (CAS_OUT_CHAR),A
+    LD (CAS_OUT_CHAR),A                 ; kept over a block write
     LD HL,CAS_OUT_TYPE
-    LD A,(HL)
+    LD A,(HL)                           ; header written?
     OR A
-    JR Z,CAS_BUFFERED_OUTPUT_APPEND
-    DEC (HL)
+    JR Z,CAS_BUFFERED_OUTPUT_APPEND     ; yes
+    DEC (HL)                            ; 01H -> 00H: write the header now
     JP Z,CAS_OUTPUT_FULL_SECTOR
 
-; A full buffered output sector contains exactly 256 bytes. At the boundary the physical writer is
-; called, then the pending next byte becomes the first byte of a new sector.
-
-; -----------------------------------------------------------------------------
-; APPEND BYTE TO CASSETTE BUFFER
-; -----------------------------------------------------------------------------
-;
-; Stores one output byte and flushes exactly at the 256-byte boundary.
-;
-; The character in C is written at the pointer represented by 0E26H/0E28H; the remaining-byte
-; count is decremented and the next pointer advances.
-;
-; When the count reaches zero the physical writer is called for the full sector. The successful
-; flush resets the count to one and places the pending character at the new buffer start.
-;
-; Entry:
-;   C=character; output file open and not at EOF.
-;
-; Exit:
-;   A=00 for buffered append, carry after a physical flush, or output error.
-;
-; Effects:
-;   Writes 0D26H-0E25H and updates 0E26H-0E32H.
-; -----------------------------------------------------------------------------
 CAS_BUFFERED_OUTPUT_APPEND:
-    LD DE,(CAS_OUT_COUNT)
+    LD DE,(CAS_OUT_COUNT)               ; bytes in the buffer
     LD HL,0100H
     OR A
-    SBC HL,DE
-    JP Z,CAS_OUTPUT_FULL_SECTOR
+    SBC HL,DE                           ; full?
+    JP Z,CAS_OUTPUT_FULL_SECTOR         ; yes: write it first
     INC DE
     LD (CAS_OUT_COUNT),DE
-    LD HL,(CAS_OUT_PTR)
+    LD HL,(CAS_OUT_PTR)                 ; store the byte
     LD (HL),C
     INC HL
     LD (CAS_OUT_PTR),HL
     XOR A
     RET
 
-; Physical output is invoked when the buffered sector reaches capacity; partial output remains
-; pending for CLOSE.
+; CAS_OUTPUT_FULL_SECTOR: writes the buffer as one block (the header while
+; CAS_OUT_PHASE is FFH). On success the pending byte CAS_OUT_CHAR becomes
+; the first byte of the empty buffer and Cy is returned. On CTRL+ESC the
+; error byte (F5H) is decremented: any non-zero value blocks more output.
 
-; -----------------------------------------------------------------------------
-; FLUSH FULL CASSETTE SECTOR
-; -----------------------------------------------------------------------------
-;
-; Sends a full 256-byte buffered sector and prepares the next one.
-;
-; 0E2CH is set to the output buffer start and the physical writer is called. On success the next
-; output pointer and one-sector count are reset so the just-written sector cannot be repeated.
-;
-; A failure decrements/stores the output error and leaves the open state for CLOSE/error
-; reporting.
-;
-; Entry:
-;   Output buffer contains 256 bytes; output metadata is current.
-;
-; Exit:
-;   Next output sector ready or sticky output error.
-;
-; Effects:
-;   Writes tape and updates sector/source counters.
-; -----------------------------------------------------------------------------
 CAS_OUTPUT_FULL_SECTOR:
     LD HL,CAS_OUT_BUFFER
     LD (CAS_OUT_SOURCE),HL
-    CALL CAS_WRITE_PHYSICAL_BLOCK
-    JR C,LF699
+    CALL CAS_WRITE_PHYSICAL_BLOCK       ; write the block
+    JR C,CAS_OUT_NEW_BUFFER             ; Cy: written
 
-LF694:
-    LD HL,CAS_OUT_ERROR
+CAS_OUT_WRITE_FAILED:
+    LD HL,CAS_OUT_ERROR                 ; failed
     DEC (HL)
     RET
 
-LF699:
-    LD HL,0001H
+CAS_OUT_NEW_BUFFER:
+    LD HL,0001H                         ; one byte in the buffer:
     LD (CAS_OUT_COUNT),HL
-    LD A,(CAS_OUT_CHAR)
+    LD A,(CAS_OUT_CHAR)                 ; the pending one
     LD HL,CAS_OUT_BUFFER
     LD (HL),A
     INC HL
     LD (CAS_OUT_PTR),HL
-    XOR A
+    XOR A                               ; A = 00H, Cy
     SCF
     RET
 
-; CAS-BKOUT flushes a partial buffer, then writes the requested block through the physical writer.
+; CAS_BKOUT: a buffered file goes byte by byte (EXPANSION_BLOCK_OUTPUT with
+; the CHOUT body); an unbuffered one writes the header if needed, then BC
+; bytes from DE as its single data block, the last of the file.
 
-; -----------------------------------------------------------------------------
-; CASSETTE BLOCK OUTPUT
-; -----------------------------------------------------------------------------
-;
-; Writes a memory block as one or more physical cassette sectors.
-;
-; Buffered output first flushes any partial sector, then records DE/BC for the physical writer.
-; Unbuffered output invokes the physical block routine directly. The file-end and open-state flags
-; are maintained so CLOSE can flush the last partial sector exactly once.
-;
-; Entry:
-;   DE=source; BC=length.
-;
-; Exit:
-;   A=00 or cassette/STOP error.
-;
-; Effects:
-;   Writes headers/data/CRC through CAS_WRITE_PHYSICAL_BLOCK and updates output state.
-; -----------------------------------------------------------------------------
 CAS_BKOUT:
     CALL CAS_CHECK_OUT_OPEN
     RET Z
-    LD A,(CAS_OUT_STATE)
+    LD A,(CAS_OUT_STATE)                ; buffered?
     DEC A
-    LD HL,LF657
-    JP Z,EXPANSION_BLOCK_OUTPUT
-    LD A,(CAS_OUT_ERROR)
+    LD HL,CAS_CHOUT_BODY                ; per-byte routine (CHOUT without the check)
+    JP Z,EXPANSION_BLOCK_OUTPUT         ; buffered: byte by byte
+    LD A,(CAS_OUT_ERROR)                ; an error earlier?
     OR A
     LD A,ECH
     RET NZ
     PUSH BC
     PUSH DE
-    LD HL,CAS_OUT_TYPE
+    LD HL,CAS_OUT_TYPE                  ; header still to write?
     LD A,(HL)
-    LD (HL),00H
+    LD (HL),00H                         ; not after this
     OR A
-    SCF
-    CALL NZ,CAS_OUTPUT_FULL_SECTOR
+    SCF                                 ; Cy if not needed
+    CALL NZ,CAS_OUTPUT_FULL_SECTOR      ; write the header
     POP DE
     POP BC
-    JR NC,LF694
-    LD (CAS_OUT_COUNT),BC
-    LD (CAS_OUT_SOURCE),DE
-    JP LF566
+    JR NC,CAS_OUT_WRITE_FAILED          ; failed
+    LD (CAS_OUT_COUNT),BC               ; the data block: BC bytes ...
+    LD (CAS_OUT_SOURCE),DE              ; ... from DE
+    JP CAS_WRITE_LAST_BLOCK             ; write it as the last block
 
 ; -----------------------------------------------------------------------------
 ; CASSETTE MOTOR CONTROL
@@ -3309,13 +2888,11 @@ CAS_WORK_INIT:
 ; -----------------------------------------------------------------------------
 ; CAS_PRINT_TEXT prints the counted string at HL through the editor (RST 30H
 ; 21H). CAS_PRINT_CRLF prints a new line. OPEN prints "Searching", "Found:"
-; and "Reading:". (CASSETTE_STATUS_STRINGS is an older name for
-; CAS_PRINT_TEXT; the strings follow the code.)
+; and "Reading:" (the strings follow the code).
 ;
 ; Entry:   HL -> length byte, then text.
 ; -----------------------------------------------------------------------------
 CAS_PRINT_TEXT:
-CASSETTE_STATUS_STRINGS:
     LD B,(HL)                           ; B = length
 
 CAS_PRINT_NEXT:
@@ -4795,7 +4372,7 @@ LFF30:
     POP DE
     POP BC
     EXX
-    LD HL,E67AH                           ; SYS ROM routine LE67A, entered through the FFF0H gateway
+    LD HL,E67AH                           ; SYS ROM routine PRINT_DISCARD_NUMBER, entered through the FFF0H gateway
     JP EXT_GATEWAY
     DEC HL
     DEC L
@@ -4901,7 +4478,7 @@ LFFD2:
     LD A,C
     CALL P,LFF7C
     POP AF
-    LD HL,E64FH                           ; SYS ROM routine LE64F, entered through the FFF0H gateway
+    LD HL,E64FH                           ; SYS ROM routine PRINT_STRING_PADDED, entered through the FFF0H gateway
     JP EXT_GATEWAY
 
 ; "(c)1985ISL" text.

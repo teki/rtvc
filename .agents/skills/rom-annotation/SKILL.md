@@ -43,7 +43,8 @@ Follow the annotated parts of `roms/TVC12_D4.64K.asm` (`IRQ_HANDLER`,
 - Data is `DB` / `DW` / `DS`: jump tables as `DW` with the target name and a
   comment per entry; strings as `DB 08H, "VIDEOTON"`; long fills as `DS`.
 - Inline operands are `DB` with a decoding comment: `RST 08H` + error code,
-  `RST 18H` + bytecode, `RST 30H` + function byte, inline counted text.
+  `RST 18H` + bytecode (one `DB` per operation: `PUSH_X`, `CONST 35: PI/2`,
+  `MUL (last)`), `RST 30H` + function byte, inline counted text.
 - A byte that hides an entry point (the `LD A,n` / `LD BC,nn` skip idiom)
   stays `DB xxH ; = <instruction> when run from here, hiding the entry below`.
 - RAM cells get `EQU` names in the block before `ORG`; keep the block sorted
@@ -155,6 +156,8 @@ Pitfalls of the probe:
   `EXPANSION_INPUT/OUTPUT_DISPATCH`).
 - **ROM bugs worth recording:** `OUT_CHARS_SAFE` / `IN_CHARS_SAFE` return
   into BC instead of reporting FAH when a block is above HI_MEM.
+  `FP_DIV` has no exponent overflow check (`1E60/1E-10` prints 0).
+  `XOR` computes the high byte with OR (`256 XOR 256` is 256).
 
 ## Sources
 
@@ -165,6 +168,9 @@ Pitfalls of the probe:
   addresses, bytes and comments are reliable as a transcription. The author's
   claims still need checking against the code. Find an address with
   `grep -n '^C4D0 ' books/tvc_rom-kaszanyiczki.md`.
+  It numbers the RST 18H arithmetic operations 0 add, 1 divide, 2 multiply,
+  3 subtract, 4 negate. Its "left/right" for digit shifts follows the
+  written number, so "left" is towards higher digits.
 - [books/tvchardver/tvchardver.md](../../../books/tvchardver/tvchardver.md):
   the TVC hardware book (ports, paging, interrupts, timing, CRTC, Z80 tables).
   Corrections to the print are in `books/tvchardver/ERRATA.md`. See
@@ -219,17 +225,45 @@ Annotated inline (see roms/README.md for the exact ranges):
 - D7: cassette motor, text, physical block read/write, timing, CRC.
 - D3: runtime core (FB5BH-FFFFH), number conversion and BASIC-stack helpers
   (F80EH-FB5AH).
+- D3: floating-point arithmetic (F48EH-F7CDH). Found: strings compare by
+  length first; FP_DIV turns an exponent overflow into 0; the largest
+  exponent is 7EH.
+- D3: expression evaluator and symbol table (F0A4H-F48DH). Found: XOR ORs
+  the high bytes; ^ is left to right; a DEF function argument cannot start
+  with an operator or "(".
+- D3: built-in functions and RST 18H operations (EA68H-F0A3H), D4 RST 18H
+  operation table and numbered constants. All D3 RST 18H bytecode is one
+  `DB` per operation with the operation name (mnemonics in the D3 summary
+  block); a small decoder (op names, CONST n names) did the conversion.
+- D3: statements (E000H-EA67H); D4 statement-loop exits named
+  (`RUN_STATEMENT`, `STATEMENT_END`, `STATEMENT_END_A`, `RUN_FROM_LINE`).
+  Found: ELSE needs ":" before it; INPUT PROMPT/#n need ":" after them;
+  only the last point of a comma-separated PLOT is plotted; `SET n,...`
+  calls any RST 30H function; SOUND's volume/duration live in USRTAB
+  entries 5-6. Comments were attached by address from a spec file (a
+  label-per-line assembly gives each line's address), so no instruction was
+  retyped.
+- D4: screen editor (`EDITOR_JUMP_TABLE` .. `EDITOR_SHIFT_RIGHT`). Rows are
+  40H/20H/10H characters (64/32/16) in 2/4/16 colour mode; `0E4FH+row`
+  holds the row's character count with bit 7 for a continued row. Found:
+  CR only returns to column 1 (it does not clear the row); LF keeps the
+  column; TAB from column 1 moves to column 9.
+- D4: startup, command loop, tokenizer, program lines, LIST/DELETE, RUN,
+  TRACE (D9EFH-DFFFH); keyword table one `DB` per token. Found: line
+  numbers are 1-9999 (fractions dropped, others run at once); no word
+  boundaries in tokenizing (TOTAL = TO + "TAL"); DATA/REM text keeps its
+  case; editing a line makes CONTINUE fail. 171CH is `TEMP_PTR`, 1706H
+  `TRACE_CLASS`, 1703H `NEW_PENDING`.
+- D7: cassette file layer (F3D8H-F6DDH, `EXT_CAS_CHIN_OUT` .. `CAS_BKOUT`).
+  The ROM tape path can be tried in the emulator with `-t file.cas` after
+  `POKE 2821,5:POKE 2829,5` (the host file card otherwise owns channel 5).
+  Found: LOAD prints "Found:" for other files and keeps searching; names
+  are upper-cased; buffered files are one tape block per 256 bytes.
 
 Planned order for the rest:
 
-1. D3 floating-point arithmetic (`FP_ADD` .. `FP_GET_BCD_NIBBLE`).
-2. D3 expression evaluator and symbol table (`EVAL_NUMERIC_EXPRESSION` ..
-   `STACK_ELEMENT_SCAN`).
-3. D3 functions (`EVAL_NUMERIC_ARGUMENT` .. `BASIC_VERNUM`).
-4. D3 statements (E000H .. EA67H).
-5. D4 editor (`EDITOR_JUMP_TABLE` .. `EDITOR_SHIFT_RIGHT`), then the D4
-   startup, command loop, tokenizer and program-line handling.
-6. D7 card handling, serial driver, cassette open/close/character I/O.
-7. VT-DOS pages.
+1. D7 card handling and serial driver (F000H-F3D7H), then D7 PRINT USING
+   (`LFCB5`/`LFF9C`, returns into D3 PRINT) and the rest from FD00H.
+2. VT-DOS pages.
 
 Update this list when a chunk is committed.
