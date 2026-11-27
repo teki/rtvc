@@ -4,10 +4,6 @@ Open issues and planned improvements for the TVC emulator.
 
 ## CPU Emulation
 
-- [x] Implement the Z80 maskable-interrupt delay after `EI`: a pending
-  interrupt must not be accepted until the instruction following `EI` has
-  completed, including the customary `EI; RET` sequence. Add focused tests for
-  pending interrupts across this instruction boundary.
 - [ ] Emulate the 32K/64K boards' one-T-state opcode-fetch `/WAIT` for slow
   cartridges, expansion cards (`NSLOWEXP`), and jumpered system ROM, once the
   factory jumper fitting is known. See
@@ -20,9 +16,6 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Video Emulation
 
-- [x] Separate the TVC video path into CRTC timing, final TVC color/sync signal
-  generation, and a television receiver that locks only to observed sync. See
-  the [TVC Video Signal Pipeline and Television Sync plan](.agents/plans/tvc-video-signal-pipeline.md).
 - [ ] Verify the video signal pipeline against hardware.
   - Measure or derive the board-variant SN74LS123 pulse widths and replace the
     8-character/4-line approximations.
@@ -32,26 +25,6 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Multi-System Architecture
 
-- [ ] Generalize the application so it can emulate additional Z80-based
-  computers, not only the TVC.
-  - Introduce a reusable base emulator/application layer for shared scheduling,
-    run/pause/step control, audio delivery, media and file operations,
-    snapshots, debugger infrastructure, developer projects, and UI integration.
-  - Move TVC-specific machine behavior behind a `TvcEmu` implementation.
-  - Allow future machines to provide implementations such as
-    `OtherSystemEmu` without duplicating the common application runtime.
-  - Keep the Z80 CPU core reusable across machine implementations.
-  - Define explicit machine interfaces for memory mapping, video generation,
-    keyboard/input mapping, timers and interrupt sources, extensions, I/O
-    ports, media devices, reset, stepping, frame production, and snapshots.
-  - Make debugger addresses, banks, events, disassembly, and memory views work
-    through machine-provided descriptions rather than TVC-specific assumptions.
-  - Make dock panes, menus, status information, help, and available media
-    actions capability-driven so each machine exposes only relevant features.
-  - Preserve lightweight WASM builds and avoid forcing every machine or device
-    implementation into every build target.
-  - Refactor incrementally, keeping TVC behavior and performance unchanged
-    while extracting shared interfaces.
 - [ ] Extend the experimental CPC 464 beyond booting to BASIC and loading
   CDT tapes: AY-3-8912 audio, CPC snapshot (`.sna`) loading, exact
   Gate Array wait-state timing instead of 4 T-state rounding, and the web
@@ -80,29 +53,19 @@ Open issues and planned improvements for the TVC emulator.
   - Run from an embedded 64K+ BASIC 1.2 dev boot snapshot.
   - Later: TVC image and sound editors, and a source-level debugger.
 
-- [ ] Grow rtvc-asm into a port and demo build tool. See the
-  [rtvc-asm Workflow Improvements plan](.agents/plans/rtvc-asm-workflow-improvements.md).
-  - Full expressions with precedence, `LOW`/`HIGH`, and file-aware errors.
-  - `PHASE`/`DEPHASE`, `INCLUDE`, `INCBIN`, and importing another module's
-    symbols, replacing address glue in port build scripts.
-  - `BREAK` breakpoints and source-line data shared by `loadasm` and the
-    future assembly editor, and runnable CAS output for any `ORG`.
-  - Table functions, local labels, `STRUCT`, and macros with a documented
-    Z80 macro library.
-  - Cycle counting and `DELAY` stay in the
+- [ ] Finish remaining `rtvc-asm` timing and port build items.
+  - Add cycle counting (`CYCLES`, instruction T-states, listing column) and
+    `DELAY` per the
     [repetition and timing plan](.agents/plans/rtvc-asm-repetition-and-timing.md).
+  - Migrate `tvc-ports/ports/laser-squad/build.py` to
+    `PHASE`/`IMPORT`/`INCBIN` and address remaining items in the
+    [workflow improvements progress record](.agents/plans/rtvc-asm-workflow-improvements-progress.md).
 
 - [ ] Mature the C80 compiler. See the
   [C80 Compiler and Integrated Source View plan](.agents/plans/c80-compiler.md).
-  - [x] Phase 1: `rtvc-c80` command-line compiler with inline assembly,
-    multi-unit projects, and BASIC/C80 linking (steps E00–E13).
-  - [x] Harden the compiler: no silent miscompiles, spills instead of
-    "register pressure", shifts, pins, `@preserves`, inlining, better code,
-    conformance and on-machine tests, and a rewritten reference. See the
-    [C80 Compiler Hardening plan](.agents/plans/c80-hardening.md).
   - Use C80 for real programs; it is still work in progress and untested
     outside its own test suite and tutorial examples.
-  - Follow-ups from the hardening:
+  - Follow-ups from the [C80 Compiler Hardening plan](.agents/plans/c80-hardening.md):
     - `*` by a compile-time constant (shift-add, no runtime helper).
     - Arrays of pointers.
     - Calling ASM exports from C80, with a declared contract and stack bound
@@ -168,11 +131,6 @@ Open issues and planned improvements for the TVC emulator.
   - Allow panes to be opened, closed, docked, and persisted independently.
   - Reuse the shared bank-aware navigation and project labels.
 
-- [x] Add once-per-frame snapshot history to the debugger for short reverse
-  debugging sessions, including timeline navigation, thumbnails, and saving a
-  selected frame as a normal snapshot file. See the
-  [Frame History Debugger plan](.agents/plans/frame-history-debugger.md).
-
 - [ ] Add layered visual debugging overlays to the TVC screen.
   - Render overlays above the TVC framebuffer with configurable translucency,
     initially around 0.5 alpha.
@@ -194,21 +152,7 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Storage And Expansion
 
-- [x] Improve the FD1793 floppy-controller implementation.
-  - [x] Add disk write support.
-  - [x] Support two floppy drives.
-
-- [x] Generalize expansion cards and add a host file device.
-  - Model cards on the TVC expansion connector so any slot can hold any card,
-    including two HBF floppy cards.
-  - Add a virtual `FILE` card that loads and saves CAS files from a host
-    directory through card I/O ports and an rtvc-original ROM.
-  - See the [Expansion Card Abstraction and Host File Device plan](.agents/plans/expansion-cards-and-host-file-device.md).
-
-- [ ] Add cartridge support.
-  - [x] Support VT-DOS cartridges.
-  - Support UPM cartridges.
-  - [x] Support cartridge-based games.
+- [ ] Add UPM cartridge support.
 
 - [ ] Add one rtvc root folder for user files, native and web, with `A/`,
   `B/`, and Gamebase downloads under it. See the
@@ -224,8 +168,6 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Web On Phones
 
-- [x] Open the phone's on-screen keyboard from a touch button and type through
-  it; pace the lightweight player at 50 Hz on any display.
 - [ ] On-screen joystick (D-pad and fire on matrix row 8) and a configurable
   row of TVC keys, settable per game from the URL beside `?run=`.
 - [ ] Gamepad API input for the joystick rows 8 and 9.
@@ -237,7 +179,5 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Help
 
-- [ ] Extend the integrated help system.
-  - [x] Add BASIC language and usage help.
-  - [x] Add disk and disk-command help.
-  - Add further topics later.
+- [ ] Extend the integrated help system with further topics beyond BASIC and
+  disk commands.
