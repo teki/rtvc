@@ -43,15 +43,11 @@ Open issues and planned improvements for the TVC emulator.
   - Keep emulator preferences and general workspace layout independent from
     project-specific state.
 
-- [ ] Add IDE A: and IDE B: editor panes for BASIC and assembly on the host
-  file card's drive folders. See the
-  [Integrated Editors plan](.agents/plans/editors.md).
-  - Keep the default user experience as a simple emulator screen.
-  - Support both native and full-web builds without adding the egui workspace
-    to lightweight WASM builds.
-  - Ensure open editor panes do not prevent real-time 50 Hz emulation.
-  - Run from an embedded 64K+ BASIC 1.2 dev boot snapshot.
-  - Later: TVC image and sound editors, and a source-level debugger.
+- [ ] Extend the IDE panes. See the
+  [Integrated Editors plan](.agents/plans/editors.md) and
+  [progress record](.agents/plans/editors-progress.md).
+  - Finish the remaining image editor tools (select and move, grab from screen).
+  - Add TVC sound editor and source-level debugger panes.
 
 - [ ] Finish remaining `rtvc-asm` timing and port build items.
   - Add cycle counting (`CYCLES`, instruction T-states, listing column) and
@@ -153,15 +149,6 @@ Open issues and planned improvements for the TVC emulator.
 ## Storage And Expansion
 
 - [ ] Add UPM cartridge support.
-
-- [ ] Add one rtvc root folder for user files, native and web, with `A/`,
-  `B/`, and Gamebase downloads under it. See the
-  [Integrated Editors plan](.agents/plans/editors.md#storage).
-  - Give the host file card two drives, A: and B:, backed by folders chosen
-    in the Disk menu.
-  - Add a two-panel file manager that copies and deletes files and folders
-    and opens DSK images as folders.
-  - Move the DSK code out of `rtvc-dsk` into a shared library.
 
 - [ ] Reduce the full web bundle size before upgrading egui; the code editor
   crates need egui 0.34 or later.
