@@ -107,6 +107,9 @@ impl GfxEditor {
 
         ui.horizontal_wrapped(|ui| self.controls(ui));
         ui.horizontal_wrapped(|ui| self.palette_row(ui));
+        // The controls can add, delete or undo sprites.
+        let count = self.file().sprites.len();
+        self.sprite = self.sprite.min(count.saturating_sub(1));
         ui.separator();
         self.canvas(ui, id, &before);
 
@@ -200,30 +203,18 @@ impl GfxEditor {
                 }
             });
         if ui.button("+").on_hover_text("Add a sprite").clicked() {
-            let mode = snapshot.mode;
-            let (w, h) = self.new_size;
-            let name = (1..)
-                .map(|n| format!("SPRITE{n}"))
-                .find(|name| !names.iter().any(|n| n == name))
-                .unwrap_or_default();
-            let width = w.max(1).next_multiple_of(mode.pixels_per_byte());
-            self.push_undo(snapshot.clone());
-            self.file()
-                .sprites
-                .push(GfxSprite::new(&name, width, h.max(1)));
-            self.sprite = self.file().sprites.len() - 1;
+            self.add_sprite();
         }
-        let has_sprite = !snapshot.sprites.is_empty();
         if ui
-            .add_enabled(has_sprite, egui::Button::new("−"))
+            .add_enabled(!snapshot.sprites.is_empty(), egui::Button::new("−"))
             .on_hover_text("Delete this sprite")
             .clicked()
         {
-            self.push_undo(snapshot.clone());
-            let index = self.sprite;
-            self.file().sprites.remove(index);
-            self.sprite = self.sprite.saturating_sub(1);
+            self.delete_sprite();
         }
+        // + and − change the file and the selection, so read them again.
+        let snapshot = self.file().clone();
+        let has_sprite = !snapshot.sprites.is_empty();
         if has_sprite {
             let mode = snapshot.mode;
             let index = self.sprite;
@@ -317,6 +308,35 @@ impl GfxEditor {
         {
             self.redo_step();
         }
+    }
+
+    /// Adds a sprite of the last used size and selects it.
+    pub fn add_sprite(&mut self) {
+        let snapshot = self.file().clone();
+        let mode = snapshot.mode;
+        let (w, h) = self.new_size;
+        let name = (1..)
+            .map(|n| format!("SPRITE{n}"))
+            .find(|name| !snapshot.sprites.iter().any(|s| s.name == *name))
+            .unwrap_or_default();
+        let width = w.max(1).next_multiple_of(mode.pixels_per_byte());
+        self.push_undo(snapshot);
+        self.file()
+            .sprites
+            .push(GfxSprite::new(&name, width, h.max(1)));
+        self.sprite = self.file().sprites.len() - 1;
+    }
+
+    /// Deletes the selected sprite and selects the one before it.
+    pub fn delete_sprite(&mut self) {
+        let index = self.sprite;
+        if index >= self.file().sprites.len() {
+            return;
+        }
+        let snapshot = self.file().clone();
+        self.push_undo(snapshot);
+        self.file().sprites.remove(index);
+        self.sprite = index.saturating_sub(1);
     }
 
     fn undo_step(&mut self) {

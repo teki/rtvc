@@ -54,3 +54,57 @@ fn changing_mode_keeps_pixels_that_fit() {
     );
     assert_eq!(two.sprites[0].pixels, [0, 1, 1, 1, 0, 0, 0, 0]);
 }
+
+/// Draws one frame of `editor` for `text`.
+fn frame(editor: &mut GfxEditor, text: &mut String) {
+    let ctx = egui::Context::default();
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            editor.ui(ui, egui::Id::new("gfx"), text);
+        });
+    });
+}
+
+fn one_sprite_text() -> String {
+    let mut file = GfxFile::new(GfxMode::Four);
+    file.sprites.push(GfxSprite::new("SHIP", 8, 4));
+    file.to_text()
+}
+
+fn names(editor: &GfxEditor) -> Vec<String> {
+    let file = editor.file.as_ref().unwrap();
+    file.sprites.iter().map(|s| s.name.clone()).collect()
+}
+
+#[test]
+fn adding_a_sprite_selects_it_and_draws() {
+    let mut text = one_sprite_text();
+    let mut editor = GfxEditor::default();
+    frame(&mut editor, &mut text);
+    editor.add_sprite();
+    frame(&mut editor, &mut text);
+    editor.add_sprite();
+    frame(&mut editor, &mut text);
+    assert_eq!(names(&editor), ["SHIP", "SPRITE1", "SPRITE2"]);
+    assert_eq!(editor.sprite, 2);
+}
+
+#[test]
+fn deleting_every_sprite_and_undoing_draws() {
+    let mut text = one_sprite_text();
+    let mut editor = GfxEditor::default();
+    frame(&mut editor, &mut text);
+    editor.add_sprite();
+    editor.delete_sprite();
+    editor.delete_sprite();
+    editor.delete_sprite();
+    frame(&mut editor, &mut text);
+    assert!(names(&editor).is_empty());
+    editor.undo_step();
+    editor.undo_step();
+    // The selection still points past the end until the next frame.
+    editor.sprite = 5;
+    frame(&mut editor, &mut text);
+    assert_eq!(names(&editor), ["SHIP", "SPRITE1"]);
+    assert_eq!(editor.sprite, 1);
+}
