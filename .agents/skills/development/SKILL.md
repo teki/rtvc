@@ -50,15 +50,15 @@ This skill provides step-by-step instructions and references for compiling, exec
   ```
   - Place ROM files (`TVC12_D3.64K`, `TVC12_D4.64K`, `TVC12_D7.64K`) in `roms/` for the TVC to boot.
   - Use the Machine menu to run/pause, reset, select TVC, Zx82, or CPC 464
-    (the System selector shows in Developer Workspace, or while a Zx82/CPC
+    (the System selector shows with Developer tools on, or while a Zx82/CPC
     is active), choose a
     TVC preset or override memory, system ROM, a `roms/*.crt` cartridge, and the
     card in each expansion slot (HBF or host files), and select the video model.
   - The host file card serves BASIC `LOAD`/`SAVE` from `files/` (or the folder
     chosen in Machine > Expansion, `host_file_dir` in `rtvc.toml`).
-  - Use View > Developer Workspace to enable docking. View > Panes > IO Log
-    reopens or closes the log pane, and Reset Workspace restores Screen above
-    IO Log.
+  - Use View > Developer tools (Ctrl+`) to enable docking. View > Panes
+    opens or closes panes; View > IDE Layout and Debugger Layout reset the
+    arrangement to a preset.
   - In Developer mode, click the Screen pane to route keyboard input to the active machine;
     press Escape or click another UI area to release capture. Simple mode keeps
     the existing direct keyboard behavior.

@@ -426,7 +426,6 @@ pub struct EmuApp {
     file_manager: Box<crate::file_manager::FileManager>,
     ide: Box<crate::ide::Ide>,
     /// Simple mode shows IDE A: instead of the Screen (Ctrl+`).
-    simple_ide: bool,
     /// Ctrl held, from the web key queue, so Ctrl+` (the editor flip, which
     /// egui handles) is kept from the TVC.
     #[cfg(target_arch = "wasm32")]
@@ -492,7 +491,6 @@ impl EmuApp {
             game_library: Box::new(GameLibraryState::default()),
             file_manager: Box::default(),
             ide,
-            simple_ide: false,
             #[cfg(target_arch = "wasm32")]
             web_ctrl: false,
             quit_prompt: None,
@@ -2101,24 +2099,11 @@ impl EmuApp {
     fn draw_view_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("View", |ui| {
             let mut developer = self.workspace.is_developer();
-            if ui.checkbox(&mut developer, "Developer Workspace").changed() {
-                if !developer {
-                    self.release_screen_capture();
-                }
-                self.workspace.set_mode(if developer {
-                    WorkspaceMode::Developer
-                } else {
-                    WorkspaceMode::Simple
-                });
-                self.save_workspace();
-            }
-
-            if !developer {
-                let mut editor = self.simple_ide;
-                if ui.checkbox(&mut editor, "Code Editor (Ctrl+`)").changed() {
-                    self.toggle_editor(ui.ctx());
-                    ui.close();
-                }
+            if ui
+                .checkbox(&mut developer, "Developer tools (Ctrl+`)")
+                .changed()
+            {
+                self.set_developer_tools(ui.ctx(), developer);
             }
 
             ui.add_enabled_ui(developer, |ui| {
@@ -2159,13 +2144,6 @@ impl EmuApp {
                 if ui.button("Debugger Layout").clicked() {
                     self.release_screen_capture();
                     self.workspace.debugger_layout();
-                    self.save_workspace();
-                    ui.close();
-                }
-
-                if ui.button("Reset Workspace").clicked() {
-                    self.release_screen_capture();
-                    self.workspace.reset_layout();
                     self.save_workspace();
                     ui.close();
                 }
@@ -2353,18 +2331,6 @@ PI                           — π (3.141592654)
                         .clicked()
                     {
                         self.toggle_running();
-                    }
-                    if !self.workspace.is_developer() {
-                        let label = if self.simple_ide { "Screen" } else { "Code" };
-                        if ui
-                            .small_button(label)
-                            .on_hover_text(
-                                "Switch between the TVC screen and the code editor (Ctrl+`)",
-                            )
-                            .clicked()
-                        {
-                            self.toggle_editor(ui.ctx());
-                        }
                     }
                     ui.separator();
                     ui.label(format!(
@@ -2574,45 +2540,22 @@ PI                           — π (3.141592654)
     /// Whether host keys go to the TVC: never while the file manager is open.
     fn machine_keys_enabled(&self) -> bool {
         !self.file_manager.open
-            && !(self.simple_ide && !self.workspace.is_developer())
             && self.workspace.accepts_machine_input(self.screen_captured)
     }
 
-    /// Ctrl+`: flips between the Screen and IDE A:. Simple mode swaps the
-    /// whole window; the Developer workspace moves the keyboard between the
-    /// captured Screen and IDE A:'s editor.
-    fn toggle_editor(&mut self, ctx: &egui::Context) {
-        let to_editor = if self.workspace.is_developer() {
-            if self.screen_captured {
-                self.release_screen_capture();
-                true
-            } else {
-                self.workspace.show_screen_tab();
-                self.screen_captured = true;
-                false
-            }
-        } else {
-            self.release_machine_keys();
-            self.simple_ide = !self.simple_ide;
-            self.simple_ide
-        };
-        if to_editor {
-            if self.workspace.is_developer() && !self.workspace.has_tab(WorkspaceTab::Ide(Drive::A))
-            {
-                self.workspace.open_tab(WorkspaceTab::Ide(Drive::A));
-                self.save_workspace();
-            }
-            ctx.memory_mut(|m| m.request_focus(Drive::A.editor_id()));
-        } else {
+    /// View > Developer tools and Ctrl+`: switches between the plain screen
+    /// and the docked developer panes.
+    fn set_developer_tools(&mut self, ctx: &egui::Context, on: bool) {
+        if !on {
+            self.release_screen_capture();
             surrender_focus(ctx);
         }
-    }
-
-    /// After Run: the Screen gets the keyboard.
-    fn focus_screen_after_run(&mut self, ctx: &egui::Context) {
-        surrender_focus(ctx);
-        self.simple_ide = false;
-        self.release_machine_keys();
+        self.workspace.set_mode(if on {
+            WorkspaceMode::Developer
+        } else {
+            WorkspaceMode::Simple
+        });
+        self.save_workspace();
     }
 
     fn open_file_manager(&mut self) {
@@ -2801,19 +2744,9 @@ PI                           — π (3.141592654)
             }
         } else {
             self.debugger_ui.update_tracing(&mut self.emu, false);
-            let action = egui::CentralPanel::default()
-                .show(ctx, |ui| {
-                    if self.simple_ide {
-                        self.ide.pane_ui(ui, Drive::A, &mut self.emu)
-                    } else {
-                        let _ = workspace::draw_screen(ui, self.screen_texture.as_ref(), None);
-                        None
-                    }
-                })
-                .inner;
-            if action == Some(crate::ide::IdeAction::Ran) {
-                self.focus_screen_after_run(ctx);
-            }
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let _ = workspace::draw_screen(ui, self.screen_texture.as_ref(), None);
+            });
         }
     }
 
@@ -3436,13 +3369,13 @@ impl eframe::App for EmuApp {
             self.release_screen_capture();
         }
 
-        // Ctrl+` (the key left of 1) flips between the Screen and the code
-        // editor; taken before the TVC sees the key. On the web egui gets
-        // it as well while the canvas has focus.
+        // Ctrl+` (the key left of 1) toggles the developer tools; taken
+        // before the TVC sees the key. On the web egui gets it as well while
+        // the canvas has focus.
         if !self.file_manager.open
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Backtick))
         {
-            self.toggle_editor(ctx);
+            self.set_developer_tools(ctx, !self.workspace.is_developer());
         }
 
         #[cfg(target_arch = "wasm32")]

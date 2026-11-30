@@ -683,9 +683,8 @@ page otherwise.
 IDE A: and IDE B: edit the files of host file drive A: and B:
 ([ide.rs](../src/ui/ide.rs)). In the Developer workspace they are dock tabs,
 `WorkspaceTab::Ide(Drive)`, opened from View > Panes or arranged by
-**View > IDE Layout** (IDE A: left, Screen above IDE B: right). Simple mode
-shows IDE A: instead of the Screen while **Code** in the status bar,
-View > Code Editor, or ``Ctrl+` `` is on.
+**View > IDE Layout** (IDE A: left, Screen above IDE B: right). They exist
+only while Developer tools are on; Simple mode shows just the Screen.
 
 - The tool row has a file selector over the drive's folder (subfolders and
   `..` open in place; files with unsaved changes show `*`), New, Save, Run,
@@ -741,8 +740,7 @@ View > Code Editor, or ``Ctrl+` `` is on.
   `asm::render_rtvc_asm_v1`, shared with `rtvc-asm`) beside the source.
 - Run (`Ctrl+R`, `Ctrl+Enter`; web shows `Ctrl+Enter`) restores the dev boot
   snapshot, injects the CAS, types `RUN` (`Emu::run_program`), and gives the
-  Screen the keyboard: the Developer workspace captures it, Simple mode flips
-  back to the Screen. **Run without reset** (`Ctrl+Shift+R`, or Shift-click
+  Screen the keyboard by capturing it. **Run without reset** (`Ctrl+Shift+R`, or Shift-click
   Run) injects into the current TVC instead; there is no check yet that it
   is at the BASIC prompt. Errors (`file:line: message`) appear under the tool
   row; clicking one moves the cursor to the line, which the gutter marks.
@@ -753,11 +751,11 @@ View > Code Editor, or ``Ctrl+` `` is on.
   dropped; jumps to missing lines are left as they were and counted in the
   status. The buffer changes but is not saved. Hungarian letters in source
   are tokenized to their TVC codes (see [basic.md](basic.md#tokenized-program-format)).
-- ``Ctrl+` `` flips the keyboard between the Screen and IDE A:'s editor. It is
-  taken before the TVC sees the key; on the web egui gets the key even while
-  the canvas has focus, so the canvas key queue only keeps it from the TVC.
-  When the Screen takes the keyboard back, `rtvcFocusScreen` refocuses the
-  canvas, because the TVC's web keys are read from the canvas element.
+- ``Ctrl+` `` toggles View > Developer tools. It is taken before the TVC sees
+  the key; on the web egui gets the key even while the canvas has focus, so
+  the canvas key queue only keeps it from the TVC. Turning the tools off
+  drops editor focus and `rtvcFocusScreen` refocuses the canvas, because the
+  TVC's web keys are read from the canvas element.
 - `Ctrl+S`, `Ctrl+R`, `Ctrl+Shift+R`, `Ctrl+Enter` and `Ctrl+B` (Cmd on macOS)
   are taken while the pane's editor has focus, and run after the editor has
   drawn, so text typed in the same frame is included.
@@ -977,8 +975,11 @@ the status bar.
 
 ### Modes and panes
 
-Simple mode shows the 4:3 TVC screen. Developer mode uses `egui_dock`; its
-default layout places Screen above IO Log.
+Simple mode shows the 4:3 TVC screen. View > Developer tools (``Ctrl+` ``)
+switches to Developer mode, which uses `egui_dock`; a new workspace places
+Screen above IO Log. View > IDE Layout and View > Debugger Layout replace the
+whole layout with a preset, which is also how to get back to a known
+arrangement.
 
 The status bar starts with the controls and speed so they stay visible on a
 portrait phone: Reset, a Run/Pause button, and `FPS: <emulated frames/s>

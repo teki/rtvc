@@ -152,11 +152,6 @@ impl Workspace {
         self.dirty = true;
     }
 
-    pub fn reset_layout(&mut self) {
-        self.dock_state = default_dock_state();
-        self.dirty = true;
-    }
-
     pub fn debugger_layout(&mut self) {
         self.dock_state = debugger_dock_state();
         self.dirty = true;

@@ -163,8 +163,9 @@ are harmless: the emulator falls back to software rendering.
 The native app provides menus for selecting the machine type, loading cassette
 or disk images, saving and loading snapshots, and saving screenshots. The
 default Simple view stays focused on the TVC screen. Enable **View > Developer
-Workspace** to use dockable Screen and IO Log panes; reopen the log through
-**View > Panes > IO Log** or restore the defaults with **Reset Workspace**.
+tools** (``Ctrl+` ``) to use dockable panes; open or close them through
+**View > Panes**, or pick **View > IDE Layout** or **View > Debugger Layout**
+to reset the arrangement.
 Click the Screen pane to capture TVC keyboard input and press Escape to release
 it.
 
@@ -213,13 +214,13 @@ The browser version stores the files in the browser and offers **Upload
 file...** and **Download** in the Expansion submenu. A changed default-device
 setting applies after reset.
 
-**Code** in the status bar (or ``Ctrl+` ``) swaps the screen for a code
-editor on drive A:. Pick or create a `.bas` or `.asm` file, then press
+With Developer tools on, **View > IDE Layout** (or **View > Panes > IDE A:**)
+opens a code editor on drive A:. Pick or create a `.bas` or `.asm` file, then press
 **Run** (`Ctrl+R`, or `Ctrl+Enter` in the browser): it starts a clean
 BASIC 1.2 machine with the host file card, loads the program and types
 `RUN`. **Build** (`Ctrl+B`) writes `NAME.cas` next to the source, so
-`LOAD "NAME"` loads it at the TVC prompt. In the Developer workspace,
-**View > IDE Layout** shows the editors for A: and B: beside the screen.
+`LOAD "NAME"` loads it at the TVC prompt. IDE Layout shows the editors for
+A: and B: beside the screen.
 A `.gfx` file opens in an image editor (pen, line, rectangle, fill, the
 TVC palette and modes); assembly pulls its sprites in with
 `INCGFX "ship.gfx"` (see [info/assembler.md](info/assembler.md)).
