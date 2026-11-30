@@ -2464,7 +2464,13 @@ PI                           — π (3.141592654)
             host_file_dir: None,
             host_file_default: Some(self.emu.host_file_default()),
             #[cfg(not(target_arch = "wasm32"))]
-            root_dir: Some(self.emu.root_dir().to_string_lossy().into_owned()),
+            root_dir: match &self.app_state_file.root_dir_override {
+                // Keep the saved root while the --root-dir one is in use.
+                Some(dir) if dir == self.emu.root_dir() => {
+                    self.app_state_file.state.root_dir.clone()
+                }
+                _ => Some(self.emu.root_dir().to_string_lossy().into_owned()),
+            },
             #[cfg(target_arch = "wasm32")]
             root_dir: None,
             drive_mounts: std::array::from_fn(|drive| {

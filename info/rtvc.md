@@ -631,7 +631,9 @@ first, then files, case-insensitively sorted, without dot files.
 
 - Native: `RootDir` over a directory, `root_dir` in `rtvc.toml`, default
   `~/Documents/rtvc` (`rtvc/` beside `roms/` without a home folder). Folders
-  are created on first write.
+  are created on first write. `--root-dir <path>` overrides the folder for one
+  run without saving it; changing the root in the settings during that run
+  saves the new one.
 - Full web: `MemoryRoot`, loaded whole at start from the IndexedDB `files`
   store (`{ path, bytes, modified }`, keyed by path). Every write, delete,
   and rename is queued as a `files::Change`; once per frame the UI sends the

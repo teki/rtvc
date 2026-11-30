@@ -35,6 +35,8 @@ pub struct AppState {
 pub struct AppStateFile {
     pub path: PathBuf,
     pub state: AppState,
+    /// Root folder from `--root-dir`: used for this run only, never saved.
+    pub root_dir_override: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,6 +53,7 @@ impl AppStateFile {
         if cwd_path.exists() {
             return Self {
                 state: read_state_file(&cwd_path),
+                root_dir_override: None,
                 path: cwd_path,
             };
         }
@@ -58,6 +61,7 @@ impl AppStateFile {
         if let Some(exe_path) = executable_config_path().filter(|path| path.exists()) {
             return Self {
                 state: read_state_file(&exe_path),
+                root_dir_override: None,
                 path: exe_path,
             };
         }
@@ -65,6 +69,7 @@ impl AppStateFile {
         Self {
             path: cwd_path,
             state: AppState::default(),
+            root_dir_override: None,
         }
     }
 
@@ -106,6 +111,7 @@ impl AppStateFile {
         Self {
             path: PathBuf::new(),
             state,
+            root_dir_override: None,
         }
     }
 
