@@ -13,6 +13,14 @@ The companion [rtvc Implementation Reference](rtvc.md) describes how this
 repository models the machine, including renderer choices, snapshots, debugger
 interfaces, UI behavior, and build targets.
 
+![TVC block diagram](tvc-block-diagram.svg)
+
+The [block diagram](tvc-block-diagram.svg) shows the main units and buses,
+drawn from figures 1, 3, 7, 11 and 28 of the TVC hardware book. The CPU drives
+a direct data bus (D0-D7) and, through a 74LS245, a buffered data bus
+(BD0-BD7). The diagram also shows the cursor interrupt and the MA9 blanking
+latch described below.
+
 ## Contents
 
 **Overview**
@@ -32,14 +40,17 @@ interfaces, UI behavior, and build targets.
 - [Keyboard](#keyboard)
 - [Sound and timer](#sound-and-timer)
 - [Cassette interface](#cassette-interface)
+- [Printer interface](#printer-interface)
 - [Expansion system](#expansion-system)
 - [HBF floppy interface](#hbf-floppy-interface)
+- [Connectors](#connectors)
 
 **Media and firmware**
 
 - [CAS cassette representation](#cas-cassette-representation)
 - [Raw DSK images](#raw-dsk-images)
 - [System ROM placement](#system-rom-placement)
+- [Firmware](#firmware)
 
 **Implementation notes**
 
@@ -58,22 +69,24 @@ interfaces, UI behavior, and build targets.
 | CPU T-state | 320 ns |
 | CPU address space | 64 KiB, divided into four 16 KiB paging windows |
 | CPU I/O space | TVC devices use the low 8-bit port address |
-| Base RAM | Four logical 16 KiB RAM banks, U0-U3 |
+| Base RAM | 32 KiB (U0-U1) on the 32K model, 64 KiB (U0-U3) on 64K and 64K+ |
 | Video RAM | One 16 KiB bank on standard machines; four banks on TVC 64K+ |
-| System ROM window | 16 KiB SYS bank |
+| System ROM | 16 KiB SYS bank plus 8 KiB EXTH; the user manual gives 20 KiB fitted, 24 KiB maximum |
 | Cartridge ROM window | 16 KiB CART bank |
 | Extension ROM | 8 KiB EXTH bank at the high half of the EXT mapping |
 | Video controller | MC6845-compatible CRTC used as a timing/address generator |
 | CRTC character clock | 1,562,500 Hz, exactly one clock per two CPU T-states |
-| Normal line period | 64 us, 200 CPU T-states |
-| Normal frame rate | 50 Hz |
-| Nominal frame budget | 62,500 CPU T-states |
+| Normal line period | 64 us, 200 CPU T-states (15,625 Hz) |
+| Normal frame | 314 lines, 62,800 CPU T-states, 20.096 ms (49.76 Hz) |
 | Normal active picture | 512 x 240 source pixels |
 | TVC color space | 16 colors encoded as intensity, green, red, blue |
 | Sound | One programmable divider/counter channel plus 4-bit amplitude/DAC |
 | Keyboard | 10 rows x 8 columns, active-low (rows 8-9 carry joysticks) |
-| Cassette | Software-decoded input and software-toggled output |
+| Cassette | Two connectors; software-decoded input, software-toggled output, two motor outputs |
+| Printer | Centronics-type 8-bit parallel output with strobe and acknowledge |
 | Expansion | Four I/O slots and one selected 8 KiB memory window |
+| Video outputs | UHF RF (PAL), composite video, RGB with composite sync |
+| CPU interrupt mode | IM 1 (`RST 38H`), set by firmware |
 
 The Z80 and MC6845 are ordinary components from the CPU's point of view. The
 TVC-specific behavior lies in the memory mapper, port decode, CRTC-to-VRAM
@@ -81,12 +94,29 @@ address wiring, pixel serializer, palette, and interrupt connections.
 
 ## Machine Variants
 
-The memory mapper supports two relevant hardware classes:
+The TVC was built in three variants, each on its own main board:
 
-| Variant | Main RAM behavior | Video RAM behavior |
-| --- | --- | --- |
-| TVC 64K | U0-U3 are available; page 0 selection `11b` aliases U0 | One 16 KiB video bank, VID0 |
-| TVC 64K+ | Page 0 selection `11b` maps U3 | Four independently selectable 16 KiB video banks, VID0-VID3 |
+| Variant | Board | User RAM | Page 0 selection `11b` | Video RAM |
+| --- | --- | --- | --- | --- |
+| TVC 32K | HBA | U0-U1 on the board; U2-U3 only on a RAM expansion | U3 (on the expansion) | One 16 KiB bank, VID0 |
+| TVC 64K | HBA-1 | U0-U3 | U0 unless the board is modified | One 16 KiB bank, VID0 |
+| TVC 64K+ | HBA-2 | U0-U3 | U3 | Four 16 KiB banks, VID0-VID3 |
+
+The 32K and 64K differ only in the amount of user RAM, so a 32K machine with a
+RAM expansion behaves as a 64K machine. The paging circuit drives the U2 and U3
+selects (`NP2`, `NP3`) onto the expansion connector for that purpose. On a 32K
+machine without the expansion, pages that select U2 or U3 address no memory.
+
+Other differences between the boards:
+
+- The paging register has 5 bits on 32K and 64K and 6 bits on 64K+. Bit 2
+  (page 1 video) exists only on 64K+; elsewhere page 1 is always U1.
+- The 32K and 64K boards have the opcode-fetch `/WAIT` circuit (see
+  [Opcode fetch wait state](#opcode-fetch-wait-state-on-32k-and-64k-boards)).
+  The 64K+ board has none; a card can still drive `/WAIT` itself.
+- On 32K and 64K the cartridge ROM drives the direct data bus. On 64K+ it
+  drives the buffered bus.
+- The 64K+ puts the bus-acknowledge signal on the expansion connector.
 
 ROM revisions such as BASIC 1.2 and BASIC 2.2 change firmware, not the core bus
 architecture described here. VT-DOS systems add an HBF expansion card and DOS
@@ -100,38 +130,55 @@ The 3.125 MHz CPU clock is the useful master time base for emulation:
 CPU T-state          1 / 3,125,000 s = 320 ns
 CRTC character clock 1,562,500 Hz    = 2 CPU T-states
 normal scanline      64 us            = 200 CPU T-states
-normal 50 Hz frame   20 ms            = 62,500 CPU T-states
+normal frame         314 lines        = 62,800 CPU T-states
+                     20.096 ms        = 49.76 Hz
 ```
+
+All three variants derive their clocks from one 25 MHz oscillator, including
+the 6.25 MHz `6M25` and the 3.125 MHz `3M125` CPU clock. Both are also on the
+expansion connector.
 
 With the normal firmware CRTC programming, a line contains 100 character
 clocks. A character clock fetches one byte and serializes it into eight output
 pixel periods. The standard active area is 64 characters by 60 character rows,
 with four raster lines per row: 512 by 240 source pixels.
 
-Software can reprogram the CRTC. An accurate emulator must therefore derive
-display timing from CRTC state rather than assuming that every program keeps
-the firmware defaults. The 62,500-cycle value is still a convenient host
-scheduling quantum, not a substitute for advancing the CRTC.
+The frame length follows from the firmware CRTC values: 78 rows of 4 lines
+plus 2 adjust lines give 314 lines, which the user manual confirms as
+"15625 Hz, 314 lines/frame, 49.76 Hz". Software can reprogram the CRTC, so
+display timing must be derived from CRTC state rather than from these
+defaults.
 
 ## Reset State
 
 At hardware reset:
 
-- the Z80 begins from its normal reset state;
+- the Z80 begins from its normal reset state: `PC=0`, interrupts disabled,
+  interrupt mode 0, `I=R=0`;
 - the main paging register is effectively `0x00`;
-- the video paging register is effectively `0x00`;
+- the video paging register is cleared to `0x00`;
+- the border register is cleared to black;
+- the printer data register is cleared to `0x00`, and the printer ready
+  latch (status bit 7) is set to 1;
 - page 0 contains SYS ROM;
 - page 1 contains U1 RAM;
 - page 2 contains VID0;
 - page 3 contains CART ROM;
 - the selected expansion memory slot is slot 0;
 - pending interrupt inputs are inactive;
-- sound, tape motor, keyboard state, and CRTC state return to their reset
-  conditions.
+- the hardware book does not give reset values for the sound, tape motor,
+  keyboard row, palette, and video mode registers; the MC6845 has no reset
+  input that clears its registers.
 
-Firmware programs the CRTC, palette, paging, and interrupt timing during boot.
-Power-on RAM contents are not specified here and should not be relied upon by
-software.
+Firmware programs the CRTC, palette, paging, interrupt mode (IM 1), and
+interrupt timing during boot. Power-on RAM contents are not specified and
+should not be relied upon by software.
+
+The RESET button only pulls the reset line; RAM is not cleared. The BASIC
+firmware treats a single press as a warm start that keeps the program in
+memory, and two presses in quick succession as a cold start that clears it
+(user manual, section 1.4). At reset the firmware also reads the
+colour-killer switch (status bit 6) to choose its default colours.
 
 ## CPU and Bus Conventions
 
@@ -140,6 +187,13 @@ software.
 The TVC does not modify the Z80 instruction set. CPU emulators should implement
 normal Z80 interrupt, HALT, refresh, and I/O semantics. This reference only
 describes the devices visible through memory and I/O.
+
+The base machine raises only the maskable `/INT`; `/NMI` is driven only by
+expansion cards. The firmware runs in interrupt mode 1, so every maskable
+interrupt calls `0x0038`, and the handler reads the status port `0x59` to find
+the source (hardware book, section 2.2.4). Nothing on the main board drives the
+data bus during the interrupt acknowledge cycle, so software that switches to
+IM 2 cannot rely on a vector byte.
 
 ### I/O cycle timing
 
@@ -213,6 +267,18 @@ TVC peripheral descriptions use an 8-bit port number. For a Z80 implementation
 that exposes the full 16-bit I/O address, route devices from the low byte unless
 a particular expansion card documents additional decoding.
 
+The main-board I/O decoder uses A4-A7 for its primary decode and is enabled
+only when A7 is 0, `/IORQ` is low, and `/M1` is high. The interrupt acknowledge
+cycle (`/IORQ` and `/M1` both low) therefore selects no device. Ports
+`0x80-0xFF` select nothing on the main board; the hardware book reserves
+`0x80-0x9F` for the video game module and leaves `0xA0-0xFF` unused. Within a
+16-port group, only groups 0 and 5 are decoded further by A0-A3, read, and
+write. Other devices see the whole group and use only the address lines they
+need, which produces the mirrors listed in the [I/O map](#io-map).
+
+The hardware book does not say what a read of a write-only or unused port
+returns.
+
 ### Byte order
 
 The Z80 is little-endian. A 16-bit word at address `A` stores the low byte at
@@ -285,24 +351,28 @@ This allows drawing into one bank while another bank is being scanned out.
 | Port | Read | Write |
 | --- | --- | --- |
 | `0x00` | unspecified | border color |
+| `0x01` | unspecified | printer data |
 | `0x02` | unspecified | main memory paging |
 | `0x03` | unspecified | keyboard row and expansion memory slot |
 | `0x04` | unspecified | sound divisor bits 0-7 |
 | `0x05` | unspecified | sound divisor bits 8-11, sound controls, cassette motors |
-| `0x06` | unspecified | video mode, sound amplitude, printer strobe/ack control |
+| `0x06` | unspecified | video mode, sound amplitude, printer strobe |
 | `0x07` | unspecified | clear shared cursor/sound interrupt |
+| `0x08-0x0B` | unused | unused |
 | `0x0C-0x0F` | unspecified | 64K+ video paging |
 | `0x10-0x1F` | slot 0 registers | slot 0 registers |
 | `0x20-0x2F` | slot 1 registers | slot 1 registers |
 | `0x30-0x3F` | slot 2 registers | slot 2 registers |
 | `0x40-0x4F` | slot 3 registers | slot 3 registers |
 | `0x50-0x57` | toggle cassette output, return bus value | toggle cassette output |
-| `0x58` | selected keyboard row | slot 0 interrupt enable/clear (bit 7) |
+| `0x58`, `0x5C` | selected keyboard row | slot 0 interrupt enable/clear (bit 7) |
 | `0x59`, `0x5D` | interrupt and system status | slot 1 interrupt enable/clear (bit 7) |
 | `0x5A`, `0x5E` | expansion type identifiers | slot 2 interrupt enable/clear (bit 7) |
 | `0x5B`, `0x5F` | restart sound divider/counter | slot 3 interrupt enable/clear (bit 7) |
-| `0x60-0x63` | unspecified | palette registers 0-3 |
+| `0x60-0x6F` | unspecified | palette registers 0-3, mirrored every four ports |
 | `0x70-0x7F` | mirrored CRTC access | mirrored CRTC access |
+| `0x80-0x9F` | reserved for the video game module | reserved for the video game module |
+| `0xA0-0xFF` | unused | unused |
 
 The slot interrupt controls are described under
 [Interrupts and identification](#interrupts-and-identification). Other bits of
@@ -312,23 +382,44 @@ those writes are not characterized here; preserve them as unknown.
 
 ```text
 bits 0-3  keyboard matrix row, 0-9
-bits 4-5  not described here
+bits 4-5  unused
 bits 6-7  expansion card selected for the EXT memory window
 ```
 
 The expansion I/O ranges are fixed per slot and are not affected by bits 6-7.
 
+### Port `0x06`
+
+Port `0x06` is shared by three functions. Software must keep the bits of the
+other functions when it writes one of them.
+
+```text
+bit 7     printer strobe: 0 drives NDSTRB low (see Printer interface)
+bit 6     unused
+bits 2-5  sound amplitude
+bits 0-1  video mode
+```
+
+Port `0x05` is shared in the same way: divisor bits 8-11, sound and timer
+enables, and the two cassette motors (see [Sound and timer](#sound-and-timer)
+and [Cassette interface](#cassette-interface)).
+
 ### Status ports `0x59` and `0x5D`
 
 ```text
-bit 7  printer ACK/status
-bit 6  color/monochrome monitor status
+bit 7  printer ready (SB7): 1 when the printer can take a byte
+bit 6  colour-killer switch
 bit 5  cassette input level (ECIN)
 bit 4  shared cursor/sound interrupt, active low
 bits 0-3 expansion slot interrupt inputs, active low
 ```
 
 The two addresses are mirrors.
+
+Bit 6 reports the colour-killer push switch on the case. Pressed, it removes
+the PAL colour subcarrier for black-and-white sets, and the firmware picks
+grey-distinguishable default colours at reset; BASIC `GRAPHICS` also honours
+it. The hardware book does not state which level means pressed.
 
 ### Expansion identification, `0x5A` and `0x5E`
 
@@ -383,10 +474,16 @@ interrupt at approximately 50 Hz.
 Writing any value to port `0x07` acknowledges and clears the shared bit-4
 request. Expansion cards have card-specific acknowledgement rules.
 
-An emulator must keep the request latched until acknowledged. It should present
-the request to the Z80 according to normal Z80 interrupt-enable and interrupt
-mode behavior; a request is not lost merely because interrupts are temporarily
-disabled.
+The CPU sees all these sources through one `/INT` line and runs in IM 1, so
+the handler at `0x0038` reads `0x59` to tell them apart. Software enables or
+disables the cursor interrupt by writing the cursor mode bits of CRTC R10
+(bits 5-6; `01` turns the cursor and thus the interrupt off), and the sound
+interrupt with port `0x05` bit 5. The hardware book lists the R10 write as
+part of interrupt handling for this reason.
+
+The request stays latched until it is acknowledged, so it is not lost while
+the CPU has interrupts disabled. The CPU takes it according to the normal Z80
+interrupt-enable rules.
 
 ## Video System
 
@@ -461,13 +558,11 @@ Splitting this CRTC memory address into cursor registers gives `R14=0x0E` and
 shared interrupt on raster line 3 of the last displayed character row: the last
 active scanline.
 
-Do not assume all running software keeps this cursor address. For example, the
-checked-in clean VT-DOS boot snapshot (`snapshots/boot12dos.rtvcsnap.zip`)
-currently contains `R14-R15 = 0x0AFF` with the same `R10=3`, which places the
-cursor interrupt at character row 43, column 63, raster line 3. This value is
-programmed by the VT-DOS disk ROM while it is temporarily mapped at `0xC000`;
-the routine writes CRTC registers from a DOS table rather than leaving the
-startup firmware's `0x0EFF` cursor address intact.
+Not all software keeps this cursor address. After a VT-DOS 1.2 boot, for
+example, `R14-R15 = 0x0AFF` with the same `R10=3`, which places the cursor
+interrupt at character row 43, column 63, raster line 3. The VT-DOS disk ROM
+writes this value from a DOS table while it is temporarily mapped at `0xC000`,
+replacing the startup firmware's `0x0EFF`.
 
 The difference is visible to raster-timed code. A program that changes the
 border or palette from the cursor interrupt and expects the interrupt on the
@@ -559,9 +654,35 @@ bit 2  red
 bit 0  blue
 ```
 
-The unused alternating bits are ignored for palette colors. Intensity clear
-means the dim level; intensity set means the bright level. A digital renderer
-may use `0x7F` and `0xFF` for the two nonzero channel levels.
+The unused alternating bits are ignored for palette colors. Only data lines
+BD0, BD2, BD4, and BD6 reach the 4-bit palette registers, and A0-A1 select the
+register, so each register repeats every four ports through `0x60-0x6F`.
+
+Intensity scales every lit channel: on the RGB output, into 75 ohms, a lit
+channel is 1 V with intensity set and 0.6 V with it clear; black is 0 V. The
+user manual's colour table gives the relative levels as 1 and 0.57, and the
+luminance a monochrome set shows:
+
+| Colour | Palette byte | G | R | B | Y |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 black | `0x00` | 0 | 0 | 0 | 0 |
+| 1 dark blue | `0x01` | 0 | 0 | 0.57 | 0.06 |
+| 2 dark red | `0x04` | 0 | 0.57 | 0 | 0.17 |
+| 3 dark magenta | `0x05` | 0 | 0.57 | 0.57 | 0.23 |
+| 4 dark green | `0x10` | 0.57 | 0 | 0 | 0.34 |
+| 5 dark cyan | `0x11` | 0.57 | 0 | 0.57 | 0.40 |
+| 6 dark yellow | `0x14` | 0.57 | 0.57 | 0 | 0.51 |
+| 7 grey | `0x15` | 0.57 | 0.57 | 0.57 | 0.57 |
+| 8 black | `0x40` | 0 | 0 | 0 | 0 |
+| 9 blue | `0x41` | 0 | 0 | 1 | 0.11 |
+| 10 red | `0x44` | 0 | 1 | 0 | 0.30 |
+| 11 magenta | `0x45` | 0 | 1 | 1 | 0.41 |
+| 12 green | `0x50` | 1 | 0 | 0 | 0.59 |
+| 13 cyan | `0x51` | 1 | 0 | 1 | 0.70 |
+| 14 yellow | `0x54` | 1 | 1 | 0 | 0.89 |
+| 15 white | `0x55` | 1 | 1 | 1 | 1 |
+
+Intensity with no colour bit set is still black.
 
 Port `0x00` sets the border color. Bits 7, 5, 3, and 1 of the written value are
 the significant intensity, green, red, and blue bits; each is duplicated into
@@ -637,18 +758,13 @@ R4/R7 values and not from the normal 100-by-314 firmware geometry.
 The hardware cursor is primarily used as a timing signal. Normal software
 draws its text and visible cursor into bitmap memory itself. R14-R15 and the
 cursor raster setting define where CURSOR requests the shared interrupt.
-Startup firmware documents the cursor at the final byte of the active display,
-but software may move it; an emulator must derive the interrupt position from
-the live CRTC registers rather than from a fixed frame boundary.
+Startup firmware places the cursor at the final byte of the active display,
+but software may move it, and the interrupt moves with it.
 
 VT-DOS is a normal example of such software-visible state: it may leave
 R14-R15 at `0x0AFF`, moving the shared cursor/sound interrupt from the last
 active paper line to row 43. Programs that do not reprogram the CRTC inherit
 that timing.
-
-An emulator that only raises an interrupt at a fixed host-frame boundary will
-miss programs that change CRTC geometry or time raster work from the cursor
-pulse.
 
 ### MC6845 variant behavior relevant to TVC
 
@@ -904,6 +1020,10 @@ port 0x05 bit 5      enable timer interrupt
 port 0x06 bits 2-5   four-bit amplitude/DAC value
 ```
 
+The same divider chain also produces `Tx/RxCLK`, the baud clock for a serial
+card, on the expansion connector. Changing the divisor therefore changes the
+serial rate as well.
+
 Let `n` be the 12-bit divisor:
 
 ```text
@@ -929,9 +1049,9 @@ When port `0x05` bit 4 is set, that square wave gates the four-bit amplitude.
 When bit 4 is clear, the amplitude value is presented directly as a DAC level,
 allowing software-generated stepped waveforms.
 
-The physical audio path is unipolar before AC coupling. A faithful audio output
-model should remove DC rather than treating a static DAC level as permanent
-speaker displacement.
+The amplitude stage is unipolar; the output is AC coupled, so a static DAC
+level produces no lasting signal. The sound also reaches the RF modulator and
+pin 5 of the composite video connector.
 
 ### Timer restart and interrupt
 
@@ -969,9 +1089,8 @@ IN 0x59 or 0x5D
 bit 5 = current cassette input level
 ```
 
-Loading software measures transition intervals to distinguish the FSK tones.
-For cycle-accurate emulation, change bit 5 at the recorded pulse boundaries,
-not at audio-buffer boundaries.
+Loading software measures transition intervals to distinguish the FSK tones,
+so each level change matters at CPU-cycle resolution.
 
 ### Output
 
@@ -988,7 +1107,31 @@ transport advances while either output is active:
 motor_on = (port05 & 0xC0) != 0
 ```
 
-An emulator should freeze tape position while both bits are clear.
+Each output is an open-collector transistor on one of the two tape
+connectors (see [Tape](#tape-6-7)).
+
+## Printer Interface
+
+The printer port is an output-only Centronics-type interface: eight data
+lines, a strobe (`NDSTRB`) to the printer, and an acknowledge (`NACK`) from it.
+It has no BUSY or paper-out input.
+
+- Port `0x01` write loads the 8-bit data register. Reset clears it, so the
+  printer sees NUL.
+- Every write to port `0x06` loads bit 7 into the strobe D flip-flop. A 0
+  drives `NDSTRB` low, and a 1 leaves or returns it high. While `NDSTRB` is
+  low the ready latch is held clear, so status bit 7 reads 0.
+- The printer's low `NACK` pulse returns `NDSTRB` high, so the CPU does not
+  have to end the strobe.
+- The rising edge of `NACK` sets the ready latch, and status bit 7 reads 1
+  again. Reset also sets it.
+
+A driver therefore writes the byte to `0x01`, writes `0x06` with bit 7 clear
+(keeping the mode and amplitude bits), and waits for bit 7 of `0x59` before
+sending the next byte. Because any port `0x06` write with bit 7 clear starts a
+strobe, other software keeps bit 7 set when it changes the video mode or the
+amplitude. With no printer attached, nothing pulses `NACK`, so the ready bit
+presumably stays 0 after the first strobe; the book does not say.
 
 ## Expansion System
 
@@ -1013,15 +1156,18 @@ bits 6-7 select slots 0-3. The `0xE000-0xFFFF` half remains EXTH ROM.
 
 ### Connector signals
 
-Each connector carries the full address and data bus, read/write strobes,
-reset and clock, plus these per-slot signals:
+Each connector carries the full address bus, the buffered data bus, the
+buffered strobes, reset, and clocks, plus these per-slot signals (pinout in
+[Expansion slots](#expansion-slots-10)):
 
 | Signal | Meaning for a card |
 | --- | --- |
 | `NSLOTn` | I/O select for the slot's 16 ports; the card decodes the low address bits. |
 | `NEXPn` | memory select for `0xC000-0xDFFF` while page 3 maps EXT and port `0x03` bits 6-7 select the slot |
-| ID lines | the two identifier bits read through `0x5A`/`0x5E` |
-| interrupt | active-low request, visible in `0x59`/`0x5D` bits 0-3 |
+| `IDNA`, `IDNB` | the two identifier bits read through `0x5A`/`0x5E` |
+| `INTn` | interrupt request, visible in `0x59`/`0x5D` bits 0-3 |
+| `NCLRINTn` | pulse from the main board when software writes the slot's `0x58-0x5B` port |
+| `NINT`, `NWAIT`, `NBUSRQ` | the CPU's own inputs, bused to all slots |
 | `NNMI` | non-maskable interrupt request |
 | `NSLOWEXP` | opcode-fetch wait-state request (32k/64k boards; see [Opcode fetch wait state](#opcode-fetch-wait-state-on-32k-and-64k-boards)) |
 
@@ -1157,6 +1303,181 @@ bits 5-4 = 01 ROM page 1
 bits 5-4 = 10 ROM page 2
 bits 5-4 = 11 ROM page 3
 ```
+
+## Connectors
+
+Pinouts come from the TVC user manual (*Kezelési útmutató*, technical data
+section 7, with the drawings on page 56). The drawings show each connector
+from outside the case. Signal names starting with `N` are active low. Pins
+marked `-` are unused, and the manual forbids using them.
+
+The back panel carries, in the manual's numbering: antenna (2), RGB (4),
+composite video (5), two tape connectors (6, 7), power (8), printer (9),
+four expansion slots under snap-off covers (10), cartridge (11), and the left
+and right joystick connectors (12, 13). The colour-killer switch (3) and the
+RESET button (1) are on the case.
+
+### Antenna (2)
+
+UHF channels 25-40, PAL colour, sound carrier at vision carrier + 6.5 MHz
+(FM). The colour subcarrier can be switched off with the colour-killer switch.
+
+### RGB output (4)
+
+Five-pin DIN socket:
+
+| Pin | Signal |
+| ---: | --- |
+| 1 | blue |
+| 2 | ground |
+| 3 | red |
+| 4 | composite sync |
+| 5 | green |
+
+R, G, and B are positive, into 75 ohms: 1 V for bright colours, 0.6 V for
+dark colours, 0 V for black. Sync is 1.4 Vpp into 75 ohms, negative.
+
+### Composite video output (5)
+
+| Pin | Signal |
+| ---: | --- |
+| 1 (centre) | ground |
+| 2 | composite video |
+| 3 | composite video through a coupling capacitor |
+| 4 | +12 V |
+| 5 | sound, at most 1.1 Vpp |
+
+The video is 1 Vpp into 75 ohms, positive with negative sync, with switchable
+PAL colour. On the DC-coupled pin 2 the black level is about +2 V into
+75 ohms.
+
+### Tape (6, 7)
+
+Both connectors carry the same output and input; each has its own motor
+line, so two recorders can be controlled independently.
+
+| Pin | Signal |
+| ---: | --- |
+| 1 | output, 200 mVpp |
+| 2 | ground |
+| 3 | input, 0.8-5 Vpp |
+| 4 | +5 V |
+| 5 | motor control |
+
+Motor control is the collector of a grounded-emitter transistor (30 V, 300 mA
+maximum). The manual warns that it does not suit every recorder's remote input
+and suggests a relay. Which motor bit of port `0x05` drives which connector is
+not stated.
+
+### Power (8)
+
+| Pins | Supply |
+| --- | --- |
+| 1, 2 | +5 V |
+| 4, 5 | -12 V |
+| 6, 7 | ground |
+| 9, 10 | +12 V |
+
+Pins 3 and 8 are not listed. Pins 1-5 are the top row and 6-10 the bottom
+row.
+
+### Printer (9)
+
+Card-edge connector. The A side is the solder side, the B side the component
+side.
+
+| Pin | Signal |
+| --- | --- |
+| A1-A8 | D7-D0 (A1 = D7, A8 = D0) |
+| A23 | NDSTRB |
+| A25 | NACK |
+| B1-B25 | ground |
+
+See [Printer interface](#printer-interface).
+
+### Joystick (12, 13)
+
+Nine-pin connector, pins 1-5 in the bottom row and 6-9 in the top row:
+
+| Pin | Signal |
+| ---: | --- |
+| 1 | up |
+| 2 | down |
+| 3 | left |
+| 4 | right |
+| 5 | unused |
+| 6 | fire |
+| 7 | unused |
+| 8 | common |
+| 9 | accelerate, or second fire |
+
+The manual tells a single player to use the right-hand connector (13). The
+directions and buttons read through keyboard rows 8 and 9 (see
+[Keyboard](#keyboard)).
+
+### Expansion slots (10)
+
+Each of the four slots has the same 2 x 43 pin card-edge connector. Pins
+with `n` carry the slot's own signal (slot 0-3); the others are bused.
+
+| Pin | Signal | Pin | Signal |
+| --- | --- | --- | --- |
+| A01 | GND | B01 | GND |
+| A02 | +5 V | B02 | +5 V |
+| A03 | +12 V | B03 | +12 V |
+| A04 | -12 V | B04 | -12 V |
+| A05 | -5 V | B05 | -5 V |
+| A06 | HSYNC | B06 | - |
+| A07 | VSYNC | B07 | 3M125 |
+| A08 | BORDER | B08 | - |
+| A09 | - | B09 | LPEN |
+| A10 | MUX | B10 | DEB |
+| A11 | A3 | B11 | 6M25 |
+| A12 | EC3 | B12 | A1 |
+| A13 | EC1 | B13 | EC0 |
+| A14 | EC2 | B14 | NEXTC |
+| A15 | Tx/RxCLK | B15 | NPHANTOM |
+| A16 | SOUND | B16 | - |
+| A17 | - | B17 | BD0 |
+| A18 | - | B18 | BD1 |
+| A19 | - | B19 | BD2 |
+| A20 | - | B20 | BD3 |
+| A21 | - | B21 | BD4 |
+| A22 | - | B22 | BD5 |
+| A23 | - | B23 | BD6 |
+| A24 | A15 | B24 | BD7 |
+| A25 | A5 | B25 | A14 |
+| A26 | A12 | B26 | A8 |
+| A27 | A6 | B27 | A7 |
+| A28 | A11 | B28 | A9 |
+| A29 | A10 | B29 | A4 |
+| A30 | A2 | B30 | A13 |
+| A31 | A0 | B31 | NVIDLSB |
+| A32 | NP3 | B32 | NEXP |
+| A33 | NBUSRQ | B33 | - |
+| A34 | NSLOWEXP | B34 | NP2 |
+| A35 | NRESET | B35 | NCLRINTn |
+| A36 | NNMI | B36 | IDNA |
+| A37 | NWAIT | B37 | INTn |
+| A38 | NINT | B38 | IDNB |
+| A39 | NSLOTn | B39 | NEXPn |
+| A40 | NBIORQ | B40 | NBMI (printed; probably NBM1) |
+| A41 | BO (printed; probably B0) | B41 | BRES |
+| A42 | NBMREQ | B42 | NBWR |
+| A43 | NBRFSH | B43 | NBRD |
+
+The data bus on the slots is the buffered BD0-BD7, and the strobes are the
+buffered `NBIORQ`, `NBMREQ`, `NBRD`, `NBWR`, and `NBRFSH`. See
+[Connector signals](#connector-signals) for what the per-slot signals do. The
+video timing signals (HSYNC, VSYNC, BORDER, DEB, MUX, EC0-EC3, NVIDLSB) and
+`SOUND` let a card such as the video game module mix into the picture and
+sound; the user manual does not describe them further.
+
+### Cartridge (11)
+
+The user manual gives no pinout for the cartridge connector. A cartridge is a
+16 KiB ROM selected by `NCART`. It can request an opcode-fetch wait state
+through `FAST` on 32K and 64K boards.
 
 ## CAS Cassette Representation
 
@@ -1317,7 +1638,7 @@ The logical ROM banks are:
 | CART | 16 KiB | page 0 or page 3 when selected |
 | EXTH | 8 KiB | `0xE000-0xFFFF` when page 3 selects EXT |
 
-Common dumped filenames used by rtvc are included only to clarify placement:
+Common dump filenames, given only to clarify placement:
 
 | Firmware | Placement |
 | --- | --- |
@@ -1331,6 +1652,242 @@ Common dumped filenames used by rtvc are included only to clarify placement:
 | `VT-DOS12-CART.crt` | CART bank |
 
 These names are preservation conventions, not hardware identifiers.
+
+## Firmware
+
+This section describes what the BASIC 1.2 system ROM sets up: the boot
+sequence, the default interrupt handler, the U0 RAM workspace, and the calling
+conventions other software relies on. It was read from the ROM code, using the
+annotated listings [TVC12_D4.64K.asm](../roms/TVC12_D4.64K.asm),
+[TVC12_D3.64K.asm](../roms/TVC12_D3.64K.asm), and
+[TVC12_D7.64K.asm](../roms/TVC12_D7.64K.asm). Addresses are for BASIC 1.2;
+BASIC 2.2 has not been checked.
+
+### Paging values used by the firmware
+
+The firmware uses a handful of port `0x02` values. Each lists pages 0-3:
+
+| Value | Page 0 | Page 1 | Page 2 | Page 3 | Use |
+| --- | --- | --- | --- | --- | --- |
+| `0x70` | U0 | U1 | U2 | SYS | normal BASIC running map |
+| `0xF0` | U0 | U1 | U2 | EXT | extension ROM and cards |
+| `0x50` | U0 | U1 | VID | SYS | video access |
+| `0x40` | SYS | U1 | VID | SYS | reset, running from page 0 |
+| `0xC0` | SYS | U1 | VID | EXT | reset, calling the extension ROM |
+| `0xD0` | U0 | U1 | VID | EXT | extension ROM initialization |
+| `0x80` | SYS | U1 | VID | U3 | U3 memory test |
+| `0x20` | SYS | U1 | U2 | CART | cartridge check and entry |
+
+The firmware keeps the current value in `P_SAVE` (U0 `0x0003`), because port
+`0x02` cannot be read back. Code that changes the map and may be interrupted
+must update `P_SAVE` first: the interrupt handler restores the map from it.
+
+Both upper ROM halves end with the same gateway, so code can switch between
+SYS and EXT at the same address:
+
+```text
+SYS FFF0H: PUSH AF / LD A,F0H / LD (0003H),A / OUT (02H),A / POP AF / JP (HL)
+EXT FFF0H: PUSH AF / LD A,70H / LD (0003H),A / OUT (02H),A / POP AF / JP (HL)
+FFF9H:     JP (HL)  (in both halves)
+```
+
+A call through `FFF0H` with `HL` = target lands in the other ROM half. A jump
+to `FFF9H` calls `HL` without changing the map; the card discovery code uses it
+to enter card ROM.
+
+### Boot sequence
+
+At reset page 0 holds SYS, so the CPU starts in the ROM:
+
+1. `0x0000`: `JP 0229H`. The code runs `DI` and `IM 1`, then maps EXT and
+   calls the extension ROM's integrity check (EXT `F13DH`).
+2. **Warm or cold.** The check compares the RAM bridge code at U0
+   `0x0B23-0x0B40` with its ROM template. A good copy means RAM survived a
+   RESET. If `WARM_FLAG` (U0 `0x0B21`) is clear it is set to
+   `0xFF` and the boot goes warm; if it is already set, or the copy is bad,
+   the flag is cleared and the boot goes cold. After power-on the copy is
+   garbage, so the first boot is always cold.
+3. **Both paths:** map `0x50`, clear palette registers `0x60-0x63` to black,
+   program CRTC R15 down to R0 (the values in
+   [Normal firmware CRTC programming](#normal-firmware-crtc-programming)),
+   and write `0x80` to port `0x06` (2-colour mode, amplitude 0, printer strobe
+   inactive).
+4. **Cold path, memory test.** Each 16 KiB page is filled with `0x55`, checked,
+   filled with `0xAA`, checked, and left cleared to `0x00`:
+   - U0 first. If U0 fails, the ROM loops forever writing a changing value to
+     the border port, so the border flickers.
+   - Video RAM, then U1 and U2. `HI_MEM` (U0 `0x0B19`) is set to the last
+     good address: `0xBFFF` with 64 KiB, `0x7FFF` on a 32K machine without
+     the RAM expansion.
+   - U3, mapped into page 3. The result goes to `U3_STAT` (U0 `0x0B1B`):
+     `0x00` good, `0xFF` failed or missing.
+5. **Warm path.** No RAM is tested or cleared. The ROM waits in a 65,536-pass
+   loop, about half a second. A second RESET in this window, or any time
+   before BASIC clears `WARM_FLAG` again, finds the flag set and so boots
+   cold. This is the "press RESET twice to clear memory" behaviour of the
+   user manual.
+6. **Extension ROM initialization** (EXT `F000H`, map `0xD0`, `SP = 0x16AC`):
+   - copies 32 ten-byte character matrices to U0 `0x0740` and clears the
+     next 64 (both paths, so user-defined characters do not survive a warm
+     reset);
+   - copies the default device assignments to `0x0B00-0x0B0F`, the RST and
+     interrupt stubs to `0x0030-0x003F`, and the bridge code to
+     `0x0B23-0x0B48` (see [U0 workspace](#u0-workspace));
+   - sets `INT_DES = 0xFC`, `PORT06_MIRROR = 0x80`, `IRQ_STAT = 0x01`, and the
+     paint stack floor to `0x0F10`;
+   - discovers expansion cards and calls their init routines (see
+     [Operating system card discovery](#operating-system-card-discovery)).
+7. **Hardware reset in SYS** (`C2D3H`): port `0x03 = 0`, a write to `0x07`
+   clears the cursor/sound request, `0x00` to ports `0x58-0x5B` disables and
+   clears all four slot interrupts, border black, port `0x06 = 0x80`. Then the
+   built-in devices are initialized in order: video (4-colour mode, default
+   palette, screen cleared), keyboard, sound (nothing to do), cassette.
+8. **Cartridge check** (map `0x20`): if the cartridge starts with the ASCII
+   bytes `MOPS`, the ROM jumps to cartridge address `0xC004` (see
+   [Cartridge autostart](#cartridge-autostart)).
+9. Otherwise map `0x70`, `P_SAVE = 0x70`, `EI`, and BASIC starts. A cold
+   start clears the BASIC workspace from `0x1700`, copies the RST 08H-18H
+   stubs to U0 `0x0008-0x002E`, and shows the animated sign-on screen until a
+   key is pressed. A warm start skips this and goes straight to the BASIC
+   prompt with the program intact. BASIC then clears `WARM_FLAG`.
+
+The default palette depends on status bit 6 (the colour-killer switch). With
+bit 6 = 1 the 4-colour palette is black, green, red, blue (`0x00`, `0x50`,
+`0x44`, `0x41`). With bit 6 = 0 it is black, white, green, red (`0x00`,
+`0x55`, `0x50`, `0x44`), which stay distinguishable as greys. This suggests
+that bit 6 reads 1 when the switch is in the colour position.
+
+### Default interrupt handling
+
+The firmware runs in IM 1 and the CRTC cursor interrupt is its 50 Hz tick
+(see [Interrupt system](#interrupt-system)). During normal running page 0 is
+U0, so `0x0038` is RAM. The stub there, copied at reset, is:
+
+```text
+0038H  PUSH AF
+       LD A,70H        ; U0 U1 U2 SYS (P_SAVE is left alone)
+       OUT (02H),A
+       JP C412H        ; IRQ_HANDLER in SYS
+```
+
+The handler saves `P_SAVE` and every register, including IX, IY, and the
+alternate set, and then:
+
+1. sets `INT_FLAG` (U0 `0x0B20`) to `0xFF` for the duration;
+2. increments the 16-bit `TIME` counter (U0 `0x0B1D`);
+3. rewrites the border port from `BORDER` (U0 `0x0B4F`), so a border colour
+   written straight to port `0x00` lasts only until the next tick;
+4. reads `0x59` and writes `0x07` to clear the cursor/sound request;
+5. if bit 4 was active, calls function 0 of each internal device whose bit in
+   `INT_DES` (U0 `0x0B10`) is 0:
+
+   | `INT_DES` bit | Device | Function 0 |
+   | ---: | --- | --- |
+   | 0 | video | nothing |
+   | 1 | keyboard | scans the matrix, auto-repeat, CTRL+ESC |
+   | 2 | editor | blinks the cursor; enabled only while waiting for a key |
+   | 3 | sound | counts down a timed `SOUND` and stops it |
+   | 4-7 | cards 0-3 | card function 0, through the extension ROM |
+
+   The reset value `0xFC` enables video and keyboard;
+6. for every slot requesting service in `0x59` bits 0-3, writes `0x80` (or
+   `0x00` if `IRQ_STAT` does not enable that slot) to its port `0x58-0x5B`,
+   then calls the card's interrupt routine (see
+   [Interrupts and identification](#interrupts-and-identification));
+7. clears `INT_FLAG`, restores the registers, and returns through the U0 tail
+   at `0x0B41`: `LD (0003H),A / OUT (02H),A / POP AF / EI / RET`.
+
+The cassette routines replace the first byte of the `0x0038` stub with their
+own handler while loading or saving and keep the original at U0 `0x0BF2`.
+
+Software that keeps the firmware's interrupt running must leave U0 in page 0
+whenever interrupts are enabled, keep the stub, the bridges, and the
+workspace below `0x0B49` intact, and keep `P_SAVE` equal to the current map.
+
+### Cartridge autostart
+
+After the built-in devices are initialized, the ROM maps the cartridge into
+page 3 (map `0x20`: SYS, U1, U2, CART) and compares `0xC000-0xC003` with
+`MOPS`. On a match it jumps to `0xC004` with:
+
+- interrupts disabled and IM 1;
+- SYS ROM in page 0, so `0x0038` is ROM, not the firmware's interrupt stub;
+- U0 initialized (assignments, bridges, card table) but not mapped;
+- `SP = 0x16AC`, which with SYS in page 0 points into ROM, so the cartridge
+  must load its own `SP` before it pushes anything;
+- BASIC not initialized.
+
+A cartridge that wants interrupts must map U0 into page 0 first or bring its
+own handler. If the signature is missing, the boot continues to BASIC.
+
+### U0 workspace
+
+U0 is the RAM page the firmware maps into page 0 while BASIC runs. The main
+areas:
+
+| Address | Contents |
+| --- | --- |
+| `0x0003` | `P_SAVE`, the current port `0x02` value |
+| `0x0008-0x002E` | RST 08H, 10H, 18H stubs and `USRTAB` (`0x0021`), copied by BASIC |
+| `0x0030-0x0032` | `JP 0B23H`: the RST 30H system call entry |
+| `0x0038-0x003F` | interrupt stub (above) |
+| `0x0040-0x00FF` | expansion card table, `0x30` bytes per slot |
+| `0x0740-0x0AFF` | character matrices for codes `0x80-0xDF`, 10 bytes each |
+| `0x0B00-0x0B0F` | device assignment table (input `0x0B00`, output `0x0B08`) |
+| `0x0B10-0x0B22` | interrupt masks, port mirrors, `HI_MEM`, `TIME`, reset flags |
+| `0x0B23-0x0B48` | RST 30H bridge (`0x0B23`), its return (`0x0B37`), interrupt return tail (`0x0B41`) |
+| `0x0B49-0x0BEF` | video, graphics, keyboard, sound, and serial variables |
+| `0x0BF0-0x0E32` | cassette variables and two 256-byte buffers |
+| `0x0E48-0x0E96` | editor and cursor state |
+| `0x0EAC-0x16AB` | CPU stack, top at `0x16AC` |
+| `0x1700-0x19EE` | BASIC variables and buffers |
+| `0x19EF` | start of the BASIC program |
+
+Selected variables:
+
+| Address | Name | Meaning |
+| --- | --- | --- |
+| `0x0B10` | `INT_DES` | active-low tick service mask (see above) |
+| `0x0B11` | `PORT03_MIRROR` | last value written to port `0x03` |
+| `0x0B12` | `PORT05_MIRROR` | last value written to port `0x05` |
+| `0x0B13` | `PORT06_MIRROR` | last value written to port `0x06` |
+| `0x0B16` | `STOP_FLAG` | `0xFF` after CTRL+ESC |
+| `0x0B19` | `HI_MEM` | highest RAM address BASIC may use |
+| `0x0B1B` | `U3_STAT` | `0x00` if U3 passed the memory test |
+| `0x0B1D` | `TIME` | 16-bit tick counter |
+| `0x0B1F` | `IRQ_STAT` | bits 2-5 enable card interrupts for slots 0-3 |
+| `0x0B20` | `INT_FLAG` | `0xFF` while the interrupt handler runs |
+| `0x0B21` | `WARM_FLAG` | `0xFF` from a warm reset until BASIC is ready |
+| `0x0B22` | `COLD_FLAG` | `0xFF` forces the next reset to be cold |
+| `0x0B4F` | `BORDER` | border value rewritten on every tick |
+| `0x0B73` | `COLOR_MODE` | `0`, `1`, `2` for 2, 4, 16 colours |
+
+Ports `0x02`, `0x03`, `0x05`, and `0x06` cannot be read, so the firmware keeps
+mirrors. Software that writes one of these ports directly should update the
+mirror too, or the next firmware call will undo the change: for example,
+stopping a tape motor or changing the video mode back.
+
+### System calls
+
+`RST 30H` followed by a function byte calls the operating system:
+
+```text
+bit 7     1 = input, 0 = output
+bits 6-4  class: 0 video, 1 keyboard, 2 editor, 3 sound, 4 printer,
+          5 cassette, 6 expansion cards, 7 kernel
+bits 3-0  function number
+```
+
+Parameters go in `BC` and `DE`; `A` returns the status, `0x00` for success.
+The U0 bridge at `0x0B23` saves `P_SAVE`, maps `0x70`, dispatches, and
+restores the caller's map on return, so the call works from any map that has
+U0 in page 0. For classes 0-5, the assignment table at `0x0B00-0x0B0F` can
+redirect functions 0-2 (interrupt, character, block I/O) to another class or
+to an expansion card. [Operating system card discovery](#operating-system-card-discovery)
+describes the redirection to cards and the cassette functions.
+
+`RST 08H`, `10H`, and `18H` are BASIC's error and bytecode entries and exist
+only after BASIC has initialized.
 
 ## Minimum Emulator Model
 
@@ -1348,6 +1905,19 @@ A practical first implementation should:
 
 A frame-at-once renderer can boot ordinary software, but raster effects and
 cursor-interrupt timing require interleaved CRTC advancement.
+
+Practical consequences of the hardware described above:
+
+- Schedule host work in whole frames if convenient, but derive the cursor
+  interrupt and the picture from the live CRTC registers, not from a fixed
+  frame boundary or the firmware geometry.
+- Change the cassette input bit at the recorded pulse boundaries, not at
+  audio-buffer boundaries, and freeze the tape while both motor bits are
+  clear.
+- Remove DC from the sound output: the DAC level is unipolar before AC
+  coupling, so a static amplitude is not a permanent speaker displacement.
+- A digital renderer can use `0x99` and `0xFF` (0.6 and 1.0) for the dim and
+  bright channel levels.
 
 ## Accuracy-Sensitive Behavior
 

@@ -1,0 +1,247 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 980" width="1400" height="980" font-family="Arial, Helvetica, sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker><marker id="ahs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z"/></marker></defs>
+<rect x="1" y="1" width="1398" height="978" fill="#fff" stroke="#000" stroke-width="2"/>
+<polygon points="56,49 1210,49 1210,75 56,75 56,82 40,62 56,42" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="760" y="67" font-size="14" text-anchor="middle" font-weight="bold" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">Addresses A0 – A15  (74LS244 buffered)</text>
+<polygon points="617,76 617,168 612,168 625,180 638,168 633,168 633,76" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="637" y="132.0" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">A0–13</text>
+<polygon points="772,76 772,168 767,168 780,180 793,168 788,168 788,76" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="792" y="132.0" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">A0–15</text>
+<polygon points="907,76 907,308 902,308 915,320 928,308 923,308 923,76" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="927" y="202.0" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">A0–13</text>
+<polygon points="1022,76 1022,308 1017,308 1030,320 1043,308 1038,308 1038,76" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="1042" y="202.0" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">A0–13</text>
+<polygon points="1132,76 1132,118 1127,118 1140,130 1153,118 1148,118 1148,76" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="1152" y="107.0" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">A13–15</text>
+<polygon points="1191,76 1191,688 1186,688 1198,700 1210,688 1205,688 1205,76" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polygon points="246,508 1194,508 1194,501 1210,520 1194,539 1194,532 246,532 246,539 230,520 246,501" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="380" y="525" font-size="14" text-anchor="middle" font-weight="bold" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">Data D0 – D7  (direct, CPU side)</text>
+<polygon points="36,628 1374,628 1374,621 1390,640 1374,659 1374,652 36,652 36,659 20,640 36,621" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="380" y="645" font-size="14" text-anchor="middle" font-weight="bold" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">Buffered data BD0 – BD7</text>
+<rect x="1000" y="552" width="80" height="46" fill="#7070ff" stroke="#000" stroke-width="2"/>
+<text x="1040.0" y="571.85" font-size="14" font-weight="bold" text-anchor="middle">74LS245</text>
+<text x="1040.0" y="585.85" font-size="10" font-weight="normal" text-anchor="middle">bidir.</text>
+<polygon points="1033,544 1033,552 1047,552 1047,544 1052,544 1040,532 1028,544" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polygon points="1033,598 1033,616 1028,616 1040,628 1052,616 1047,616 1047,598" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<rect x="1210" y="100" width="100" height="520" fill="#ff8040" stroke="#000" stroke-width="2"/>
+<text x="1260.0" y="356.1" font-size="19" font-weight="bold" text-anchor="middle">Z80A</text>
+<text x="1260.0" y="375.1" font-size="15" font-weight="normal" text-anchor="middle">3.125 MHz</text>
+<text x="1215" y="122" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">A0–A15</text>
+<text x="1215" y="160" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">CLK φ</text>
+<text x="1215" y="489" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">/MREQ /RD /WR</text>
+<text x="1215" y="524" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">D0–D7</text>
+<text x="1215" y="575" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">/NMI /WAIT</text>
+<text x="1215" y="612" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">/INT</text>
+<rect x="1320" y="100" width="72" height="200" fill="#40ffff" stroke="#000" stroke-width="2"/>
+<text x="1356.0" y="145.0" font-size="13" font-weight="bold" text-anchor="middle">Timing</text>
+<text x="1356.0" y="158.0" font-size="9" font-weight="normal" text-anchor="middle">25 MHz</text>
+<text x="1356.0" y="171.0" font-size="9" font-weight="normal" text-anchor="middle">XTAL</text>
+<text x="1356.0" y="184.0" font-size="9" font-weight="normal" text-anchor="middle">÷2 ÷4 ÷8</text>
+<text x="1356.0" y="197.0" font-size="9" font-weight="normal" text-anchor="middle">12.5 / 6.25</text>
+<text x="1356.0" y="210.0" font-size="9" font-weight="normal" text-anchor="middle">/ 3.125</text>
+<text x="1356.0" y="223.0" font-size="9" font-weight="normal" text-anchor="middle">MHz</text>
+<text x="1356.0" y="236.0" font-size="9" font-weight="normal" text-anchor="middle">CPU clock</text>
+<text x="1356.0" y="249.0" font-size="9" font-weight="normal" text-anchor="middle">stretch</text>
+<text x="1356.0" y="262.0" font-size="9" font-weight="normal" text-anchor="middle">(VRAM sync)</text>
+<polyline points="1320,160 1310,160" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<polyline points="1356,100 1356,90 445,90 445,120" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="1340" y="86" font-size="10" text-anchor="end" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">CCLK 1.5625 MHz</text>
+<polyline points="1210,485 600,485" fill="none" stroke="#000" stroke-width="1.4"/>
+<text x="1185" y="480" font-size="10" text-anchor="end" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">/MREQ /RD /WR /RFSH</text>
+<polyline points="600,485 600,460" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<polyline points="780,485 780,460" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<rect x="1080" y="130" width="100" height="120" fill="#7070ff" stroke="#000" stroke-width="2"/>
+<text x="1130.0" y="167.5" font-size="13" font-weight="bold" text-anchor="middle">Paging</text>
+<text x="1130.0" y="180.5" font-size="9" font-weight="normal" text-anchor="middle">74LS139</text>
+<text x="1130.0" y="193.5" font-size="9" font-weight="normal" text-anchor="middle">74LS175</text>
+<text x="1130.0" y="206.5" font-size="9" font-weight="normal" text-anchor="middle">port 02h, 03h b6–7</text>
+<text x="1130.0" y="219.5" font-size="9" font-weight="normal" text-anchor="middle">(/WR2 /WR3)</text>
+<polyline points="1110,250 1110,285 580,285" fill="none" stroke="#000" stroke-width="1.4"/>
+<text x="1102" y="279" font-size="10" text-anchor="end" font-weight="bold" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">memory selects</text>
+<polyline points="580,285 580,320" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="576" y="308" font-size="9" text-anchor="end" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">/VRAM</text>
+<polyline points="740,285 740,320" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="736" y="308" font-size="9" text-anchor="end" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">/P0–3</text>
+<polyline points="890,285 890,320" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="886" y="308" font-size="9" text-anchor="end" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">/ROM /ROM5</text>
+<polyline points="1005,285 1005,320" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="1001" y="308" font-size="9" text-anchor="end" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">/CART</text>
+<circle cx="740" cy="285" r="2.5"/><circle cx="890" cy="285" r="2.5"/><circle cx="1005" cy="285" r="2.5"/>
+<rect x="560" y="180" width="130" height="70" fill="#7070ff" stroke="#000" stroke-width="2"/>
+<text x="625.0" y="199.0" font-size="13" font-weight="bold" text-anchor="middle">Video addr MUX</text>
+<text x="625.0" y="212.0" font-size="9" font-weight="normal" text-anchor="middle">74LS153</text>
+<text x="625.0" y="225.0" font-size="9" font-weight="normal" text-anchor="middle">CRTC ↔ CPU</text>
+<text x="625.0" y="238.0" font-size="9" font-weight="normal" text-anchor="middle">+ page reg 0Ch (64K+)</text>
+<rect x="720" y="180" width="120" height="70" fill="#7070ff" stroke="#000" stroke-width="2"/>
+<text x="780.0" y="199.0" font-size="13" font-weight="bold" text-anchor="middle">RAM MUX</text>
+<text x="780.0" y="212.0" font-size="9" font-weight="normal" text-anchor="middle">74157 ×2</text>
+<text x="780.0" y="225.0" font-size="9" font-weight="normal" text-anchor="middle">RAS / CAS</text>
+<text x="780.0" y="238.0" font-size="9" font-weight="normal" text-anchor="middle">refresh</text>
+<rect x="560" y="320" width="130" height="140" fill="#ffff40" stroke="#000" stroke-width="2"/>
+<text x="625.0" y="356.7" font-size="15" font-weight="bold" text-anchor="middle">Video RAM</text>
+<text x="625.0" y="371.7" font-size="11" font-weight="normal" text-anchor="middle">16K</text>
+<text x="625.0" y="386.7" font-size="11" font-weight="normal" text-anchor="middle">4116 ×8</text>
+<text x="625.0" y="401.7" font-size="11" font-weight="normal" text-anchor="middle"></text>
+<text x="625.0" y="416.7" font-size="11" font-weight="normal" text-anchor="middle">64K+: 4×16K</text>
+<text x="625.0" y="431.7" font-size="11" font-weight="normal" text-anchor="middle">4164</text>
+<rect x="720" y="320" width="120" height="140" fill="#ffff40" stroke="#000" stroke-width="2"/>
+<text x="780.0" y="371.7" font-size="15" font-weight="bold" text-anchor="middle">RAM</text>
+<text x="780.0" y="386.7" font-size="11" font-weight="normal" text-anchor="middle">32K / 64K</text>
+<text x="780.0" y="401.7" font-size="11" font-weight="normal" text-anchor="middle">U0 – U3</text>
+<text x="780.0" y="416.7" font-size="11" font-weight="normal" text-anchor="middle">4116 / 4164</text>
+<rect x="870" y="320" width="90" height="140" fill="#30ff60" stroke="#000" stroke-width="2"/>
+<text x="915.0" y="364.2" font-size="15" font-weight="bold" text-anchor="middle">ROM</text>
+<text x="915.0" y="379.2" font-size="11" font-weight="normal" text-anchor="middle">16K SYS</text>
+<text x="915.0" y="394.2" font-size="11" font-weight="normal" text-anchor="middle">+ 8K EXT</text>
+<text x="915.0" y="409.2" font-size="11" font-weight="normal" text-anchor="middle">2764</text>
+<text x="915.0" y="424.2" font-size="11" font-weight="normal" text-anchor="middle">27128</text>
+<rect x="985" y="320" width="80" height="140" fill="#30ff60" stroke="#000" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="1025.0" y="365.85" font-size="14" font-weight="bold" text-anchor="middle">CART</text>
+<text x="1025.0" y="379.85" font-size="10" font-weight="normal" text-anchor="middle">16K</text>
+<text x="1025.0" y="393.85" font-size="10" font-weight="normal" text-anchor="middle">program</text>
+<text x="1025.0" y="407.85" font-size="10" font-weight="normal" text-anchor="middle">module</text>
+<text x="1025.0" y="421.85" font-size="10" font-weight="normal" text-anchor="middle">connector</text>
+<polygon points="618,250 618,308 613,308 625,320 637,308 632,308 632,250" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="637" y="310" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">VDA0–7</text>
+<polygon points="773,250 773,308 768,308 780,320 792,308 787,308 787,250" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="792" y="310" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">DA0–7</text>
+<polygon points="569,472 569,508 581,508 581,472 586,472 575,460 564,472" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polygon points="664,460 664,616 659,616 670,628 681,616 676,616 676,460" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="680" y="548.0" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">out → BD</text>
+<polygon points="734,472 734,508 746,508 746,472 751,472 740,460 729,472" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polygon points="814,460 814,616 809,616 820,628 831,616 826,616 826,460" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="830" y="548.0" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">out → BD</text>
+<polygon points="908,460 908,496 903,496 915,508 927,496 922,496 922,460" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polygon points="1018,460 1018,496 1013,496 1025,508 1037,496 1032,496 1032,460" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<rect x="380" y="120" width="130" height="140" fill="#ff8040" stroke="#000" stroke-width="2"/>
+<text x="445.0" y="158.85" font-size="14" font-weight="bold" text-anchor="middle">CRTC</text>
+<text x="445.0" y="172.85" font-size="10" font-weight="normal" text-anchor="middle">MC6845</text>
+<text x="445.0" y="186.85" font-size="10" font-weight="normal" text-anchor="middle">ports 70h–7Fh</text>
+<text x="445.0" y="200.85" font-size="10" font-weight="normal" text-anchor="middle">MA0–11, RA0–1</text>
+<text x="445.0" y="214.85" font-size="10" font-weight="normal" text-anchor="middle">HS VS DE</text>
+<text x="445.0" y="228.85" font-size="10" font-weight="normal" text-anchor="middle">CD (cursor)</text>
+<polygon points="510,208 544,208 544,201 560,215 544,229 544,222 510,222" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polygon points="488,272 488,496 483,496 495,508 507,496 502,496 502,272 507,272 495,260 483,272" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<rect x="360" y="330" width="115" height="100" fill="#7070ff" stroke="#000" stroke-width="2"/>
+<text x="417.5" y="357.5" font-size="13" font-weight="bold" text-anchor="middle">Shift reg</text>
+<text x="417.5" y="370.5" font-size="9" font-weight="normal" text-anchor="middle">P/S convert</text>
+<text x="417.5" y="383.5" font-size="9" font-weight="normal" text-anchor="middle">mode 06h b0–1</text>
+<text x="417.5" y="396.5" font-size="9" font-weight="normal" text-anchor="middle">2 / 4 / 16 col.</text>
+<text x="417.5" y="409.5" font-size="9" font-weight="normal" text-anchor="middle">12.5/6.25/3.125</text>
+<polygon points="491,382 560,382 560,398 491,398 491,405 475,390 491,375" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<rect x="200" y="330" width="135" height="100" fill="#7070ff" stroke="#000" stroke-width="2"/>
+<text x="267.5" y="357.5" font-size="13" font-weight="bold" text-anchor="middle">Palette</text>
+<text x="267.5" y="370.5" font-size="9" font-weight="normal" text-anchor="middle">74LS670</text>
+<text x="267.5" y="383.5" font-size="9" font-weight="normal" text-anchor="middle">ports 60h–63h</text>
+<text x="267.5" y="396.5" font-size="9" font-weight="normal" text-anchor="middle">border 00h (DE low)</text>
+<text x="267.5" y="409.5" font-size="9" font-weight="normal" text-anchor="middle">video register</text>
+<polygon points="351,374 360,374 360,386 351,386 351,393 335,380 351,367" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polygon points="261,442 261,508 275,508 275,442 280,442 268,430 256,442" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polyline points="225,330 225,300" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="225" y="294" font-size="10" text-anchor="middle" font-weight="bold" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">RGBI out</text>
+<rect x="30" y="330" width="135" height="100" fill="#40ffff" stroke="#000" stroke-width="2"/>
+<text x="97.5" y="362.85" font-size="14" font-weight="bold" text-anchor="middle">PAL encoder</text>
+<text x="97.5" y="376.85" font-size="10" font-weight="normal" text-anchor="middle">LM1886</text>
+<text x="97.5" y="390.85" font-size="10" font-weight="normal" text-anchor="middle">4.43 MHz PLL</text>
+<text x="97.5" y="404.85" font-size="10" font-weight="normal" text-anchor="middle">HBP card</text>
+<polygon points="181,374 200,374 200,386 181,386 181,393 165,380 181,367" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<rect x="30" y="150" width="135" height="80" fill="#40ffff" stroke="#000" stroke-width="2"/>
+<text x="97.5" y="179.85" font-size="14" font-weight="bold" text-anchor="middle">UHF mod</text>
+<text x="97.5" y="193.85" font-size="10" font-weight="normal" text-anchor="middle">TDA5660</text>
+<text x="97.5" y="207.85" font-size="10" font-weight="normal" text-anchor="middle">ch. 36 + sound</text>
+<polygon points="91,242 91,330 103,330 103,242 108,242 97,230 86,242" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<text x="108" y="285" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">CVBS</text>
+<polyline points="97,150 97,104" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="97" y="98" font-size="14" text-anchor="middle" font-weight="bold" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">TV</text>
+<polyline points="380,140 182,140 182,412 165,412" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="280" y="134" font-size="10" text-anchor="middle" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">HS VS → sync (74LS123)</text>
+<rect x="195" y="160" width="120" height="80" fill="#7070ff" stroke="#000" stroke-width="2"/>
+<text x="255.0" y="185.15" font-size="12" font-weight="bold" text-anchor="middle">Blanking</text>
+<text x="255.0" y="197.15" font-size="8" font-weight="normal" text-anchor="middle">line: HS → 25.26 µs mono</text>
+<text x="255.0" y="209.15" font-size="8" font-weight="normal" text-anchor="middle">frame: R-S latch</text>
+<text x="255.0" y="221.15" font-size="8" font-weight="normal" text-anchor="middle">set VS, reset MA9</text>
+<polyline points="380,175 315,175" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="347" y="170" font-size="9" text-anchor="middle" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">HS</text>
+<polyline points="380,200 315,200" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="347" y="195" font-size="9" text-anchor="middle" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">VS</text>
+<polyline points="380,225 315,225" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="347" y="220" font-size="9" text-anchor="middle" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">MA9</text>
+<polyline points="280,240 280,330" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="284" y="288" font-size="9" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">/VRCL</text>
+<text x="284" y="300" font-size="9" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">(disable)</text>
+<polyline points="380,252 331,252 331,330" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="354" y="265" font-size="9" text-anchor="middle" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">DE</text>
+<rect x="20" y="700" width="150" height="90" fill="#40ffff" stroke="#000" stroke-width="2"/>
+<text x="95.0" y="729.0" font-size="13" font-weight="bold" text-anchor="middle">Keyboard</text>
+<text x="95.0" y="742.0" font-size="9" font-weight="normal" text-anchor="middle">10 × 8 matrix</text>
+<text x="95.0" y="755.0" font-size="9" font-weight="normal" text-anchor="middle">row: 03h  read: 58h</text>
+<text x="95.0" y="768.0" font-size="9" font-weight="normal" text-anchor="middle">+ 2 joysticks</text>
+<rect x="190" y="700" width="140" height="90" fill="#40ffff" stroke="#000" stroke-width="2"/>
+<text x="260.0" y="729.0" font-size="13" font-weight="bold" text-anchor="middle">Cassette</text>
+<text x="260.0" y="742.0" font-size="9" font-weight="normal" text-anchor="middle">out: 50h toggle</text>
+<text x="260.0" y="755.0" font-size="9" font-weight="normal" text-anchor="middle">in: 59h bit 5</text>
+<text x="260.0" y="768.0" font-size="9" font-weight="normal" text-anchor="middle">motor: 05h b6–7</text>
+<rect x="350" y="700" width="140" height="90" fill="#40ffff" stroke="#000" stroke-width="2"/>
+<text x="420.0" y="729.0" font-size="13" font-weight="bold" text-anchor="middle">Printer</text>
+<text x="420.0" y="742.0" font-size="9" font-weight="normal" text-anchor="middle">Centronics</text>
+<text x="420.0" y="755.0" font-size="9" font-weight="normal" text-anchor="middle">data 01h</text>
+<text x="420.0" y="768.0" font-size="9" font-weight="normal" text-anchor="middle">strobe 06h b7</text>
+<rect x="510" y="700" width="150" height="90" fill="#40ffff" stroke="#000" stroke-width="2"/>
+<text x="585.0" y="729.0" font-size="13" font-weight="bold" text-anchor="middle">Sound</text>
+<text x="585.0" y="742.0" font-size="9" font-weight="normal" text-anchor="middle">12-bit divider</text>
+<text x="585.0" y="755.0" font-size="9" font-weight="normal" text-anchor="middle">04h, 05h</text>
+<text x="585.0" y="768.0" font-size="9" font-weight="normal" text-anchor="middle">4-bit DAC 06h b2–5</text>
+<rect x="690" y="700" width="180" height="90" fill="#40ffff" stroke="#000" stroke-width="2"/>
+<text x="780.0" y="729.0" font-size="13" font-weight="bold" text-anchor="middle">IT / status</text>
+<text x="780.0" y="742.0" font-size="9" font-weight="normal" text-anchor="middle">IT latch → /INT, ack 07h</text>
+<text x="780.0" y="755.0" font-size="9" font-weight="normal" text-anchor="middle">status 59h</text>
+<text x="780.0" y="768.0" font-size="9" font-weight="normal" text-anchor="middle">ident 5Ah</text>
+<rect x="900" y="700" width="250" height="90" fill="#7070ff" stroke="#000" stroke-width="2"/>
+<text x="1025.0" y="729.0" font-size="13" font-weight="bold" text-anchor="middle">I/O decoder</text>
+<text x="1025.0" y="742.0" font-size="9" font-weight="normal" text-anchor="middle">primary + secondary</text>
+<text x="1025.0" y="755.0" font-size="9" font-weight="normal" text-anchor="middle">A0–7 /IORQ /RD /WR /M1</text>
+<text x="1025.0" y="768.0" font-size="9" font-weight="normal" text-anchor="middle">→ /WR0–7  /CRTC  SLOT0–3</text>
+<rect x="1180" y="700" width="210" height="90" fill="#c8c8c8" stroke="#000" stroke-width="2"/>
+<text x="1285.0" y="729.0" font-size="13" font-weight="bold" text-anchor="middle">Expansion</text>
+<text x="1285.0" y="742.0" font-size="9" font-weight="normal" text-anchor="middle">4 slots, 16 ports each</text>
+<text x="1285.0" y="755.0" font-size="9" font-weight="normal" text-anchor="middle">8K memory window</text>
+<text x="1285.0" y="768.0" font-size="9" font-weight="normal" text-anchor="middle">/EXP1–4 from paging</text>
+<polygon points="88,664 88,688 83,688 95,700 107,688 102,688 102,664 107,664 95,652 83,664" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polygon points="253,664 253,688 248,688 260,700 272,688 267,688 267,664 272,664 260,652 248,664" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polygon points="413,664 413,688 408,688 420,700 432,688 427,688 427,664 432,664 420,652 408,664" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polygon points="578,664 578,688 573,688 585,700 597,688 592,688 592,664 597,664 585,652 573,664" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polygon points="773,664 773,688 768,688 780,700 792,688 787,688 787,664 792,664 780,652 768,664" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polygon points="1333,664 1333,688 1328,688 1340,700 1352,688 1347,688 1347,664 1352,664 1340,652 1328,664" fill="#c8c8c8" stroke="#000" stroke-width="1.5"/>
+<polyline points="510,245 530,245 530,672 720,672 720,700" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="534" y="580" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">CURSOR (CD)</text>
+<text x="700" y="667" font-size="9" text-anchor="middle" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">IT</text>
+<polyline points="660,745 690,745" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="675" y="739" font-size="9" text-anchor="middle" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">IT</text>
+<polyline points="840,700 840,612 1210,612" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<polyline points="1260,700 1260,620" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="1266" y="680" font-size="10" text-anchor="start" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">/WAIT /NMI</text>
+<polyline points="1210,790 1210,804 850,804 850,790" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="1030" y="818" font-size="10" text-anchor="middle" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">/INT0–3</text>
+<polyline points="310,790 310,804 740,804 740,790" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<polyline points="470,790 470,804" fill="none" stroke="#000" stroke-width="1.4"/>
+<circle cx="470" cy="804" r="2.5"/>
+<text x="600" y="818" font-size="10" text-anchor="middle" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">ECIN, SB7 → status 59h</text>
+<polyline points="1020,790 1020,840 60,840" fill="none" stroke="#000" stroke-width="1.4"/>
+<polyline points="60,840 60,790" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<polyline points="230,840 230,790" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<polyline points="390,840 390,790" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<polyline points="550,840 550,790" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<polyline points="790,840 790,790" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="1012" y="856" font-size="10" text-anchor="end" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">I/O select  /WR0–/WR7, /RDTSZT, /RDINT, /MFCK …</text>
+<polyline points="630,790 630,826 12,826 12,190 30,190" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="140" y="822" font-size="10" text-anchor="middle" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">audio</text>
+<polyline points="270,790 270,900" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<polyline points="210,900 210,790" fill="none" stroke="#000" stroke-width="1.4" marker-end="url(#ah)"/>
+<text x="210" y="915" font-size="11" text-anchor="middle" font-weight="bold" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">EAR</text>
+<text x="270" y="915" font-size="11" text-anchor="middle" font-weight="bold" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">MIC</text>
+<rect x="1180" y="870" width="210" height="96" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1285" y="893" font-size="15" text-anchor="middle" font-weight="bold" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">Block Diagram</text>
+<text x="1285" y="912" font-size="13" text-anchor="middle" font-weight="bold" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">Videoton TV Computer</text>
+<text x="1285" y="930" font-size="11" text-anchor="middle" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">32K / 64K / 64K+</text>
+<text x="1285" y="954" font-size="10" text-anchor="middle" font-weight="normal" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">after the TVC hardware book</text>
+</svg>

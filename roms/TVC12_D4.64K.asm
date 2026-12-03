@@ -46,7 +46,7 @@
 ; nibble and enable bits.
 ; Port 05: bits 3-0 are PITCH high nibble, bit 4 enables sound, bit 5 enables sound IRQ, bit 6
 ; controls the left cassette motor, and bit 7 controls the right cassette motor.
-; Port 06: bits 6-2 select sound volume, bit 7 produces the printer STROBE pulse, and bits 1-0
+; Port 06: bits 5-2 select sound volume, bit 6 is unused, bit 7 = 0 drives printer STROBE low, and bits 1-0
 ; select the colour mode (00=2 colour, 01=4 colour, 10 or 11=16 colour).
 ; Ports 10/11, 20/21, 30/31, and 40/41 are the four serial-card USART data and command/status
 ; pairs. The slot's card IOMEM must be selected before accessing its pair.
@@ -818,7 +818,7 @@ LC233:
     DJNZ C253H
     LD A,80H
 
-; Send one STROBE pulse.
+; Port 06 = 80H: 2-colour mode, volume 0, printer STROBE at its idle high level.
     OUT (06H),A
     LD A,(COLD_FLAG)
     INC A

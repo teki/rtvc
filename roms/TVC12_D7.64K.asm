@@ -58,8 +58,9 @@
 ; =============================================================================
 ; RESET COPIES AND U0 TEMPLATE LAYOUT
 ; =============================================================================
-; On a cold reset EXT_INIT copies 32 ten-byte accented or semigraphic character matrices from the
-; extension ROM into U0 character RAM at 0740H, then clears the remaining 64 user-character slots.
+; On every reset, warm or cold, EXT_INIT copies 32 ten-byte accented or semigraphic character
+; matrices from the extension ROM into U0 character RAM at 0740H, then clears the remaining 64
+; user-character slots. User-defined characters therefore do not survive a warm reset.
 ; The initialization template supplies the default input assignment bytes at U0 0B00H-0B07H and
 ; output assignment bytes at 0B08H-0B0FH. It also supplies the RST30 and interrupt entry bytes at
 ; U0 0030H-003FH.
@@ -70,8 +71,9 @@
 ; arrangement, and reaches the SYS dispatcher. Its return restores page and AF; callers must
 ; return through that RAM code.
 ; Cold initialization starts INT-DES with the built-in video/keyboard sources active, initializes
-; the port mirrors, and writes 0F10H as the graphics stack floor at 0B17H-0B18H. Warm reset
-; preserves tested RAM state where the integrity check permits it.
+; the port mirrors, and writes 0F10H as the graphics stack floor at 0B17H-0B18H. A warm reset
+; skips the SYS memory test, so the BASIC program and U3-STAT survive; the U0 templates and
+; character matrices are still rewritten.
 ; Card descriptors are built in four U0 records beginning at 0040H, 0070H, 00A0H, and 00D0H. Each
 ; record has a fixed stride of 30H bytes; name/type data and an assigned unit number are kept in
 ; the record for later dispatch.
@@ -506,7 +508,7 @@ EXT_INIT:
     OR A
 
 ; On cold reset, save the U3 RAM-good/bad status in U3-STAT; warm reset preserves the existing
-; value.
+; value. Both paths continue with the character matrix copy below.
     JR NZ,EXT_COPY_CHAR_MATRICES
     EX AF,AF'
 
@@ -514,8 +516,8 @@ EXT_INIT:
 ; 0740H.
     LD (U3_STAT),A
 
-; Cold reset copies 32 ten-byte character matrices to U0 0740H, then clears the remaining 64
-; user-character slots. Warm reset deliberately leaves user matrices intact.
+; Every reset copies 32 ten-byte character matrices to U0 0740H, then clears the remaining 64
+; user-character slots: the warm path jumps here and the cold path falls through.
 
 ; -----------------------------------------------------------------------------
 ; COPY BUILT-IN CHARACTER MATRICES
@@ -523,14 +525,15 @@ EXT_INIT:
 ;
 ; Copies the accented/semigraphic matrices into U0 and clears the remaining user slots.
 ;
-; The cold-reset path enters this stage after selecting the U0-U1-VID-EXT map. The first LDIR
+; Both reset paths enter this stage after selecting the U0-U1-VID-EXT map. The first LDIR
 ; copies 32 ten-byte matrices from the extension data area at FB6BH to U0 0740H.
 ;
-; The second loop copies the remaining user-character area as zero bytes. This gives the character
-; generator deterministic contents before the video initializer selects its mode.
+; The second loop copies the same ten zero bytes from FCABH 64 times, clearing U0 0880H-0AFFH.
+; This gives the character generator deterministic contents before the video initializer selects
+; its mode.
 ;
 ; Entry:
-;   Cold reset selected; U0 character RAM is writable.
+;   Warm or cold reset; U0 character RAM is writable.
 ;
 ; Exit:
 ;   U0 0740H onward contains the built-in matrices and cleared free slots.
@@ -542,7 +545,8 @@ EXT_INIT:
 ;   AF, BC, DE, HL.
 ;
 ; Note:
-;   Warm reset skips the destructive copy so user-defined matrices survive.
+;   Warm reset does not skip this copy, so user-defined matrices (codes 80H-DFH) are lost on
+;   every RESET.
 ; -----------------------------------------------------------------------------
 EXT_COPY_CHAR_MATRICES:
     LD HL,FB6BH
