@@ -173,8 +173,12 @@ Pitfalls of the probe:
   written number, so "left" is towards higher digits.
 - [books/tvchardver/tvchardver.md](../../../books/tvchardver/tvchardver.md):
   the TVC hardware book (ports, paging, interrupts, timing, CRTC, Z80 tables).
-  Corrections to the print are in `books/tvchardver/ERRATA.md`. See
-  [books/README.md](../../../books/README.md) for how both are laid out.
+  Corrections to the print are in `books/tvchardver/ERRATA.md`.
+- [books/kezelesiutmutato/kezelesiutmutato.md](../../../books/kezelesiutmutato/kezelesiutmutato.md):
+  the user guide shipped with the TVC: editor control keys, BASIC usage,
+  the error message list and the keyboard code tables, useful for naming
+  editor, error and keyboard routines. See
+  [books/README.md](../../../books/README.md) for how the books are laid out.
 - `/Users/teki/dev/tvcdocs/TVC_ROM/TVC_ROM.md` (Lüdányi: explanations; leaves
   some routines, such as `PAINT`, unexplained). This is a raw OCR conversion of
   poor quality, so use it only as a hint.

@@ -84,10 +84,12 @@ workflow findings.
 
 ## OCR reference corpus
 
-Two books are in this tree, proofread against their scans, in
+Three books are in this tree, proofread against their scans, in
 [books/](../books/README.md):
 - the commented system ROM listing (Kaszanyiczki);
-- the TVC hardware book (Benedek–Monok), with its figures and an errata list.
+- the TVC hardware book (Benedek–Monok), with its figures and an errata list;
+- the user guide shipped with the TVC (*Kezelési útmutató*): connector pinouts,
+  editor control keys, error messages, the note table and the keyboard code tables.
 
 Other scanned manuals, converted with a local OCR model and not proofread,
 live in the sibling [`tvcdocs`](https://github.com/teki/tvcdocs) repository.
