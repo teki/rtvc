@@ -1,0 +1,365 @@
+# rtvc
+
+Language: English | [Magyar](README.md)
+
+`rtvc` is an open source, cross-platform emulator for the Videoton TV Computer
+(TVC), a Hungarian 8-bit home and school computer from the 1980s.
+
+The emulator is still in active development. It can already run TVC 64K and
+64K+ machines with keyboard input, video, sound, cassette loading, HBF/VT-DOS
+disk images, snapshots, and a native desktop UI.
+
+Try the browser demo: [teki.one/rtvc](https://teki.one/rtvc/)
+
+## About the TVC
+
+The Videoton TV Computer, usually shortened to TVC, was a Hungarian 8-bit home
+and school computer produced by Videoton in the second half of the 1980s. It
+used a Z80 CPU, built-in BASIC, cassette storage, graphics modes instead of a
+separate text-only display mode, and optional expansions such as floppy disk
+support.
+
+More historical background is available on the
+[VIDEOTON TVC website](http://tvc.hu/html/tvc_attekintes.html) (Hungarian).
+
+The [TVC block diagram](info/tvc-block-diagram.svg) shows how the machine is
+built, based on the figures of the TVC hardware book.
+
+## Features
+
+- TVC 64K and 64K+ machine variants.
+- ROM 1.2 and ROM 2.2 machine selections, with optional VT-DOS/HBF cards and cartridge.
+- Host file expansion card: BASIC `LOAD`/`SAVE` straight to a host folder.
+- Z80 CPU emulation with FUSE and ZEX validation test harnesses.
+- MC6845-based video output with fast-frame and interleaved rendering modes.
+- Native keyboard, video, and sound through the desktop UI.
+- CAS cassette loading and DSK disk image support.
+- Snapshot save/load using `.rtvcsnap` and `.rtvcsnap.zip`.
+- Full browser-based egui web application, plus lightweight snapshot bundles
+  for standalone demos.
+- TCP socket debugger for native GUI and headless use.
+
+## Documentation
+
+- [TVC Technical Reference](info/tvc.md) — detailed machine specification for
+  emulator authors and low-level developers.
+- [TVC BASIC Reference](info/basic.md) — TVC BASIC language commands,
+  statements, functions, graphics, sound, and system variables.
+- [VT-DOS Compatible Floppy Disk System](info/vt-dos.md) — user guide for
+  the TVC floppy disk subsystem: setup, BASIC usage, and CLI commands.
+- [rtvc Implementation and Usage Reference](info/rtvc.md) — emulator
+  architecture, media, snapshots, debugger, UI, and build targets.
+- [C80 Language Reference](info/c80.md) — language, generated code,
+  optimization, diagnostics, and library entry. **Work in progress:** C80 is experimental
+  and may change without notice.
+- [C80 Tutorial](info/c80/tutorial.md) — walkthrough with compilable examples
+  (work in progress).
+- [rtvc Assembler Reference](info/assembler.md) — helper assembler and
+  disassembler syntax, formats, and debugger workflow.
+- [Reference Books (Hungarian)](books/README.md) — proofread Markdown
+  editions of three classic TVC books:
+  - Kaszanyiczki László's commented system ROM listing
+    ([*A Videoton TV-Computer ROM listája*](books/tvc_rom-kaszanyiczki.md));
+  - Benedek–Monok's [*TV-Computer hardver*](books/tvchardver/tvchardver.md),
+    with its schematics, timing diagrams, tables and an errata list;
+  - Videoton's [*TV-Computer kezelési útmutató*](books/kezelesiutmutato/kezelesiutmutato.md),
+    the user guide shipped with the computer, with connector pinouts, the note
+    table and the keyboard code tables.
+
+## Download
+
+Download the latest release from the
+[GitHub Releases page](https://github.com/teki/rtvc/releases).
+
+Release archives are available for:
+
+- Windows x64
+- macOS x64
+- macOS Apple Silicon
+- Linux x64
+- Linux arm64
+
+Extract the archive and run:
+
+- `rtvc.exe` on Windows
+- `RTVC.app` on macOS
+- `./rtvc` on Linux
+
+See [Linux First Launch](#linux-first-launch) for requirements.
+
+The release packages include the emulator, ROM files, bundled programs, the
+complete English and Hungarian documentation trees under `info/` and
+`info.hu/`, and a full browser version in `web/`.
+
+### Command-line tools
+
+The Windows, macOS, and Linux packages also include these small utilities. They are in
+the package root with an `.exe` suffix on Windows, under `bin/` on macOS, and in the package root on Linux;
+run any tool with `--help` for its complete options:
+
+| Tool | Purpose | Example |
+| --- | --- | --- |
+| `rtvc-dsk` | Create, inspect, and modify TVC FAT12 disk images. | `rtvc-dsk dir disk.dsk` |
+| `rtvc-asm` | Assemble small Z80 sources to TOML, CAS, or raw binary. | `rtvc-asm --format cas demo.asm -o demo.cas` |
+| `rtvc-c80` | (Experimental, work in progress.) Compile C80 sources or a project manifest to assembly, `rtvc-asm-v1` segments, or raw binary. | `rtvc-c80 build main.c80 --origin 0x8000 --emit-asm out.asm` |
+| `rtvc-basic` | Compile numbered TVC BASIC source to CAS or raw program bytes. | `rtvc-basic demo.bas -o demo.cas` |
+| `rtvc-tocas` | Convert `.bas`, `.asm`, and `rtvc-asm-v1` TOML sources to sibling `.cas` files. | `rtvc-tocas demo.bas helper.asm program.toml` |
+| `rtvc-disasm` | Convert binary or ROM bytes to round-trippable assembler source. | `rtvc-disasm --origin C000H rom.bin -o rom.asm` |
+| `rtvc-cas2wav` | Convert a TVC CAS cassette image to a 44.1 kHz WAV file. | `rtvc-cas2wav input.cas output.wav` |
+| `rtvc-tap2toml` | Convert a ZX Spectrum TAP image to structured TOML for analysis and porting tools. | `rtvc-tap2toml game.tap -o game.toml` |
+
+See the [assembler reference](info/assembler.md) for the assembler and
+disassembler syntax and output formats, and the
+[TVC BASIC reference](info/basic.md#tokenized-program-format) for `rtvc-basic`.
+`rtvc-tocas` converts `.bas`, `.asm`, and `rtvc-asm-v1` TOML files to sibling `.cas`
+images. TOML flattening requires a BASIC stub at `19EFH`.
+
+### macOS First Launch
+
+The macOS app is ad hoc signed, not notarized. If macOS blocks it after
+download, remove the browser quarantine flag from the extracted directory:
+
+```bash
+xattr -dr com.apple.quarantine rtvc-macos-arm64
+```
+
+Use `rtvc-macos-x64` instead when you downloaded the Intel build. Applying the
+command to the containing directory also covers the command-line tools.
+
+You can also download the archive from Terminal, which usually avoids the
+browser quarantine flag:
+
+```bash
+curl -L https://github.com/teki/rtvc/releases/latest/download/rtvc-macos-arm64.zip | ditto -x -k - $HOME/Downloads/rtvc
+```
+
+### Linux First Launch
+
+The Linux builds run on distributions with glibc 2.35 or newer: Ubuntu 22.04,
+Debian 12, Fedora 36, or later. Pick `rtvc-linux-x64` for Intel and AMD PCs and
+`rtvc-linux-arm64` for 64-bit ARM machines (`uname -m` prints `x86_64` or
+`aarch64`). Download, extract, and start it from a terminal:
+
+```bash
+curl -L https://github.com/teki/rtvc/releases/latest/download/rtvc-linux-x64.tar.gz | tar xz -C $HOME
+```
+
+```bash
+cd $HOME/rtvc-linux-x64 && ./rtvc
+```
+
+The emulator uses X11 or Wayland with OpenGL, ALSA for sound (PipeWire and
+PulseAudio provide it), and `xdg-desktop-portal` for the open and save
+dialogs. Desktop installs normally have all of these. On a minimal install,
+add them with your package manager, for example on Ubuntu or Debian:
+
+```bash
+sudo apt install libasound2t64 libgl1 libxkbcommon0 xdg-desktop-portal-gtk
+```
+
+On Debian 12 and Ubuntu 22.04 the sound package is `libasound2`. In a virtual
+machine without 3D acceleration, `libEGL` and `MESA` warnings in the terminal
+are harmless: the emulator falls back to software rendering.
+
+## Using the Emulator
+
+The native app provides menus for selecting the machine type, loading cassette
+or disk images, saving and loading snapshots, and saving screenshots. The
+default Simple view stays focused on the TVC screen. Enable **View > Developer
+tools** (``Ctrl+` ``) to use dockable panes; open or close them through
+**View > Panes**, or pick **View > IDE Layout** or **View > Debugger Layout**
+to reset the arrangement.
+Click the Screen pane to capture TVC keyboard input and press Escape to release
+it.
+
+Choose **View > Debugger Layout** for integrated CPU, disassembly, memory,
+breakpoint, BASIC 1.2 ROM-symbol, event, screen, and IO-log panes. The debugger
+is available in both the native app and full browser app; each pane can also be
+opened individually through **View > Panes**.
+
+Supported user files:
+
+| File type | Purpose |
+| --- | --- |
+| `.cas` | TVC cassette image. |
+| `.dsk` | Floppy disk image for HBF/VT-DOS. |
+| `.zip` | Program archive containing a `.cas` or `.dsk` file. |
+| `.rtvcsnap` | Raw rtvc snapshot. |
+| `.rtvcsnap.zip` | Compressed rtvc snapshot. |
+
+Snapshots are the easiest way to preserve the current machine state. The native
+app can save compressed `.rtvcsnap.zip` files, load `.rtvcsnap` or
+`.rtvcsnap.zip` files, and start directly from a snapshot path.
+
+### Host files
+
+The **Host files** expansion card loads and saves programs in a folder on your
+computer instead of on tape. In **Machine > Expansion**, pick an empty slot
+(for example `ex1`) and choose **Host files**. The machine id then
+contains `+ex1:hostfile`. With **Use as default cassette device** ticked (the
+default), BASIC's `LOAD "NAME"` and `SAVE "NAME"` and the other cassette
+commands use the folder instead of the tape:
+
+- `SAVE "HELLO"` writes `hello.cas`, a normal CAS image that also loads as a
+  tape.
+- `LOAD "HELLO"` reads `hello.cas`, or a file named exactly `hello`. Names are
+  matched without regard to case.
+- A name with an extension, such as `SAVE "HELLO.BIN"`, is kept as is and
+  stored without the 128-byte CAS container block.
+
+The card has two drives. `SAVE "B:HELLO"` and `LOAD "B:HELLO"` use drive B:;
+names without a drive use A:. Each drive is a folder inside the rtvc root
+folder (`~/Documents/rtvc` by default, changed with **Choose root
+folder...** in the same submenu): `A` and `B` unless you mount another one
+from the drive's entry at the top of the **Disk** menu. Folders saved with an
+older version (`files/`, or the folder in `host_file_dir`) stay mounted on A:.
+The browser version stores the files in the browser and offers **Upload
+file...** and **Download** in the Expansion submenu. A changed default-device
+setting applies after reset.
+
+With Developer tools on, **View > IDE Layout** (or **View > Panes > IDE A:**)
+opens a code editor on drive A:. Pick or create a `.bas` or `.asm` file, then press
+**Run** (`Ctrl+R`, or `Ctrl+Enter` in the browser): it starts a clean
+BASIC 1.2 machine with the host file card, loads the program and types
+`RUN`. **Build** (`Ctrl+B`) writes `NAME.cas` next to the source, so
+`LOAD "NAME"` loads it at the TVC prompt. IDE Layout shows the editors for
+A: and B: beside the screen.
+A `.gfx` file opens in an image editor (pen, line, rectangle, fill, the
+TVC palette and modes); assembly pulls its sprites in with
+`INCGFX "ship.gfx"` (see [info/assembler.md](info/assembler.md)).
+
+**File > File Manager...** shows the root folder in two panels. It opens
+`.dsk` images as folders, so you can copy files between drive folders and
+disk images (F5 copy, F6 move, F8 delete, Tab to switch panels).
+
+## Run From Source
+
+Install a recent Rust toolchain, then run:
+
+```bash
+cargo run --bin rtvc
+```
+
+Start from a snapshot:
+
+```bash
+cargo run --bin rtvc -- snapshots/boot12dos.rtvcsnap.zip
+```
+
+`snapshots/boot12dos.rtvcsnap.zip` contains a clean, fully booted TVC 1.2
+VT-DOS machine. It is useful for testing when waiting for the normal machine
+boot is unnecessary.
+
+Load media on startup:
+
+```bash
+# Mount a floppy disk image
+cargo run --bin rtvc -- -d path/to/disk.dsk
+
+# Mount a cassette tape for standard loading
+cargo run --bin rtvc -- -t path/to/tape.cas
+
+# Inject a cassette tape directly into memory
+cargo run --bin rtvc -- -i path/to/tape.cas
+```
+
+A non-zero CAS autostart byte makes `-i` type `RUN`. Combine with a booted
+snapshot for mixed C80 examples (C80 is experimental):
+
+```bash
+cargo run --bin rtvc -- snapshots/boot12dos.rtvcsnap.zip -i info/c80/out/pong.cas
+```
+
+When running from source, place ROM files in `roms/`. Optional program archives
+and media files can go in `progs/`.
+
+## Web Emulator
+
+The release archive includes a full browser version of the emulator. To use it,
+serve the `web/` directory and open it in a browser:
+
+```bash
+cd web
+python -m http.server 8000
+```
+
+Developers can build the same web application and serve it locally with:
+
+```bash
+cargo install wasm-bindgen-cli --version 0.2.130
+# Build the web bundle into docs/
+cargo xtask bundle-web-full docs
+# Serve the docs/ directory (on macOS/Linux)
+python scripts/serve_docs.py
+# Or serve the docs/ directory (on Windows)
+scripts\serve_docs.bat
+```
+
+The native and web File menus provide a TVC Gamebase browser whose catalog,
+screenshots, and selected game archive are fetched on demand. Its name filter is
+case-insensitive and treats Hungarian accented vowels as their unaccented
+equivalents; press Escape to close the dialog. The web emulator can also open
+local CAS, DSK, ZIP, and snapshot files. CAS, DSK, or ZIP files placed in
+`docs/bundled/` before running `cargo xtask bundle-web-full docs` are shipped
+with the web build and listed in its Tape and Disk menus; prefer ZIP so large
+disk images are committed compressed. Add `?run=<file>` to the page URL to
+start a game straight away, for example `index.html?run=lasersqd_tvc.zip`;
+`<file>` can be a bundled name, a path relative to the page, or a URL on a
+server that allows cross-origin requests. Small web preferences use
+`localStorage`; recent tape and disk bytes use IndexedDB. Gamebase media is
+saved under `gamebase/` in the rtvc root folder (`~/Documents/rtvc` on the
+desktop, browser storage on the web). Loading a Gamebase
+title automatically starts from the clean, embedded TVC 1.2 VT-DOS snapshot,
+attaches or injects its media, and types `RUN` for CAS or `LOAD "*"` for DSK.
+Dragging a CAS, DSK, or ZIP onto the emulator window starts it the same way;
+dropped snapshots load directly.
+
+## Developer Notes
+
+Useful commands:
+
+```bash
+cargo build
+cargo run --bin fuse_test
+cargo run --bin perf_test
+```
+
+The socket debugger is available in both native GUI and headless modes:
+
+```bash
+# Native UI with debugger on port 8089
+cargo run --bin rtvc -- -p 8089
+
+# Headless emulator with debugger on port 8080
+cargo run --bin rtvc -- -H -p 8080
+```
+
+For the full development workflow, see
+[.agents/skills/development/SKILL.md](.agents/skills/development/SKILL.md).
+
+## Contributing
+
+Issues and pull requests are welcome. Emulator accuracy reports are most useful
+when they include a small reproduction: the machine type, media file, snapshot,
+command typed on the TVC, and any relevant port or interrupt logs.
+
+Please keep emulator behavior changes covered by focused tests where practical,
+and update the appropriate consolidated reference in `info/` when changing TVC
+behavior, core architecture, snapshot format, media handling, or build
+workflows.
+
+## Acknowledgements
+
+`rtvc` was ported from the earlier JavaScript implementation
+[teki/jstvc](https://github.com/teki/jstvc). The CPU test flow uses public Z80
+validation material such as FUSE and ZEX test programs. The project also relies
+on historical TVC hardware information and preservation material.
+
+## License
+
+The emulator code is licensed under the [MIT License](LICENSE).
+
+ROMs, cassette/disk images, snapshots, screenshots, manuals, and other
+historical or third-party machine materials are included for preservation,
+compatibility testing, or convenience where present. They are not covered by the
+MIT license unless explicitly stated.

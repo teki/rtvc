@@ -16,7 +16,7 @@ Refer to the following resources for detailed documentation on the system:
 - [Hungarian rtvc Assembler Reference](info.hu/assembler.md) — Hungarian-language reference for the helper assembler, disassembler, output formats, and debugger workflow.
 - [Reference Books](books/README.md) — Proofread Markdown conversions of three Hungarian TVC books: Kaszanyiczki's commented system ROM listing ([books/tvc_rom-kaszanyiczki.md](books/tvc_rom-kaszanyiczki.md)), Benedek–Monok's *TV-Computer hardver* ([books/tvchardver/tvchardver.md](books/tvchardver/tvchardver.md)) and the Videoton user guide *TV-Computer kezelési útmutató* ([books/kezelesiutmutato/kezelesiutmutato.md](books/kezelesiutmutato/kezelesiutmutato.md): connectors, editor keys, sound, error messages, key codes), with figures, tables and errata lists. They are secondary sources: verified facts belong in `info/tvc.md`.
 - [rtvc Developer Notes](info/developer.md) — Practical repo-specific findings, experimental workflows, debugger tricks, and development sharp edges that should be preserved but do not belong in hardware references.
-- [User README](README.md) — User-facing run, snapshot, and web bundle commands.
+- [User README](README.md) — User-facing run, snapshot, and web bundle commands (Hungarian; English version in [README.en.md](README.en.md)).
 - [Release Notes](CHANGES.md) — Concise release notes starting with the next release; older releases are intentionally not backfilled.
 - [Open Issues and Desired Work](TODO.md) — High-level backlog of fixes, features, and emulator capabilities that are not yet complete.
 - [Implementation Plans](.agents/plans/README.md) — Detailed, actionable plans for substantial work listed at a high level in `TODO.md`.

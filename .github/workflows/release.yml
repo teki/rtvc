@@ -48,7 +48,7 @@ jobs:
           Copy-Item target/release/rtvc-cas2wav.exe $PackageDir/
           Copy-Item target/release/rtvc-tap2toml.exe $PackageDir/
           Copy-Item README.md $PackageDir/
-          Copy-Item README.hu.md $PackageDir/
+          Copy-Item README.en.md $PackageDir/
           Copy-Item LICENSE $PackageDir/
           Copy-Item info $PackageDir -Recurse
           Copy-Item info.hu $PackageDir -Recurse
@@ -162,7 +162,7 @@ jobs:
           for bin in rtvc rtvc-dsk rtvc-asm rtvc-basic rtvc-tocas rtvc-disasm rtvc-cas2wav rtvc-tap2toml; do
             install -m 755 "target/release/$bin" "$dir/"
           done
-          cp README.md README.hu.md LICENSE "$dir/"
+          cp README.md README.en.md LICENSE "$dir/"
           cp -R info info.hu roms progs "$dir/"
           tar -C package -czf "$FOLDER.tar.gz" "$FOLDER"
 

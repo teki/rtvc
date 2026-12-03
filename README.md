@@ -1,74 +1,51 @@
 # rtvc
 
-Language: [English](README.md) | [Magyar](README.hu.md)
+Nyelv: Magyar | [English](README.en.md)
 
-`rtvc` is an open source, cross-platform emulator for the Videoton TV Computer
-(TVC), a Hungarian 8-bit home and school computer from the 1980s.
+Az `rtvc` egy nyílt forráskódú, több platformon futó emulátor a Videoton TV
+Computerhez (TVC), az 1980-as évek magyar 8 bites otthoni és iskolai
+számítógépéhez.
 
-The emulator is still in active development. It can already run TVC 64K and
-64K+ machines with keyboard input, video, sound, cassette loading, HBF/VT-DOS
-disk images, snapshots, and a native desktop UI.
+Az emulátor aktív fejlesztés alatt áll. Már futtat TVC 64K és 64K+ gépeket
+billentyűzetkezeléssel, videóval, hanggal, kazettabetöltéssel, HBF/VT-DOS
+lemezképekkel, snapshotokkal és natív asztali felülettel.
 
-Try the browser demo: [teki.one/rtvc](https://teki.one/rtvc/)
+Próbáld ki a webes demót: [teki.one/rtvc](https://teki.one/rtvc/)
 
-## About the TVC
+## A TVC-ről
 
-The Videoton TV Computer, usually shortened to TVC, was a Hungarian 8-bit home
-and school computer produced by Videoton in the second half of the 1980s. It
-used a Z80 CPU, built-in BASIC, cassette storage, graphics modes instead of a
-separate text-only display mode, and optional expansions such as floppy disk
-support.
+A Videoton TV Computer, röviden TVC, egy magyar 8 bites otthoni és iskolai
+számítógép volt, amelyet a Videoton gyártott az 1980-as évek második felében.
+Z80 CPU-t, beépített BASIC-et, kazettás tárolást, külön szöveges mód helyett
+grafikus megjelenítési módokat, valamint opcionális bővítéseket, például
+floppy támogatást használt.
 
-More historical background is available on the
-[VIDEOTON TVC website](http://tvc.hu/html/tvc_attekintes.html) (Hungarian).
+További történeti háttér a
+[VIDEOTON TVC weboldalon](http://tvc.hu/html/tvc_attekintes.html) olvasható.
 
-## Features
+A gép felépítését a [TVC blokkvázlat](info/tvc-block-diagram.svg) mutatja, amely a
+TVC hardverkönyv ábrái alapján készült.
 
-- TVC 64K and 64K+ machine variants.
-- ROM 1.2 and ROM 2.2 machine selections, with optional VT-DOS/HBF cards and cartridge.
-- Host file expansion card: BASIC `LOAD`/`SAVE` straight to a host folder.
-- Z80 CPU emulation with FUSE and ZEX validation test harnesses.
-- MC6845-based video output with fast-frame and interleaved rendering modes.
-- Native keyboard, video, and sound through the desktop UI.
-- CAS cassette loading and DSK disk image support.
-- Snapshot save/load using `.rtvcsnap` and `.rtvcsnap.zip`.
-- Full browser-based egui web application, plus lightweight snapshot bundles
-  for standalone demos.
-- TCP socket debugger for native GUI and headless use.
+## Funkciók
 
-## Documentation
+- TVC 64K és 64K+ gépváltozatok.
+- ROM 1.2 és ROM 2.2 gépválasztás, opcionális VT-DOS/HBF kártyákkal és programmodullal.
+- Gazdagépes fájlkártya: a BASIC `LOAD`/`SAVE` közvetlenül egy mappába dolgozik.
+- Z80 CPU-emuláció FUSE és ZEX validációs tesztkészletekkel.
+- MC6845-alapú videokimenet gyors képkockás és interleaved renderelési móddal.
+- Natív billentyűzet-, video- és hangkezelés az asztali felületen.
+- CAS kazettabetöltés és DSK lemezkép-támogatás.
+- Snapshot mentés/betöltés `.rtvcsnap` és `.rtvcsnap.zip` formátumban.
+- Teljes böngészős egui webalkalmazás, valamint könnyű snapshot-csomagok
+  önálló demókhoz.
+- TCP socket hibakereső natív GUI és headless használathoz.
 
-- [TVC Technical Reference](info/tvc.md) — detailed machine specification for
-  emulator authors and low-level developers.
-- [TVC BASIC Reference](info/basic.md) — TVC BASIC language commands,
-  statements, functions, graphics, sound, and system variables.
-- [VT-DOS Compatible Floppy Disk System](info/vt-dos.md) — user guide for
-  the TVC floppy disk subsystem: setup, BASIC usage, and CLI commands.
-- [rtvc Implementation and Usage Reference](info/rtvc.md) — emulator
-  architecture, media, snapshots, debugger, UI, and build targets.
-- [C80 Language Reference](info/c80.md) — language, generated code,
-  optimization, diagnostics, and library entry. **Work in progress:** C80 is experimental
-  and may change without notice.
-- [C80 Tutorial](info/c80/tutorial.md) — walkthrough with compilable examples
-  (work in progress).
-- [rtvc Assembler Reference](info/assembler.md) — helper assembler and
-  disassembler syntax, formats, and debugger workflow.
-- [Reference Books (Hungarian)](books/README.md) — proofread Markdown
-  editions of three classic TVC books:
-  - Kaszanyiczki László's commented system ROM listing
-    ([*A Videoton TV-Computer ROM listája*](books/tvc_rom-kaszanyiczki.md));
-  - Benedek–Monok's [*TV-Computer hardver*](books/tvchardver/tvchardver.md),
-    with its schematics, timing diagrams, tables and an errata list;
-  - Videoton's [*TV-Computer kezelési útmutató*](books/kezelesiutmutato/kezelesiutmutato.md),
-    the user guide shipped with the computer, with connector pinouts, the note
-    table and the keyboard code tables.
+## Letöltés
 
-## Download
+Töltsd le a legfrissebb kiadást a
+[GitHub Releases oldalon](https://github.com/teki/rtvc/releases).
 
-Download the latest release from the
-[GitHub Releases page](https://github.com/teki/rtvc/releases).
-
-Release archives are available for:
+Release archívumok ezekhez érhetők el:
 
 - Windows x64
 - macOS x64
@@ -76,66 +53,68 @@ Release archives are available for:
 - Linux x64
 - Linux arm64
 
-Extract the archive and run:
+Csomagold ki az archívumot, majd indítsd el:
 
-- `rtvc.exe` on Windows
-- `RTVC.app` on macOS
-- `./rtvc` on Linux
+- Windows alatt az `rtvc.exe` fájlt
+- macOS alatt az `RTVC.app` alkalmazást
+- Linux alatt a `./rtvc` programot
 
-See [Linux First Launch](#linux-first-launch) for requirements.
+A Linux követelményeit az [Első indítás Linuxon](#első-indítás-linuxon) rész írja le.
 
-The release packages include the emulator, ROM files, bundled programs, the
-complete English and Hungarian documentation trees under `info/` and
-`info.hu/`, and a full browser version in `web/`.
+A release csomagok tartalmazzák az emulátort, a ROM-fájlokat, mellékelt
+programokat, a teljes angol és magyar dokumentációt az `info/` és `info.hu/`
+könyvtárban, valamint a teljes böngészős verziót a `web/` könyvtárban.
 
-### Command-line tools
+### Parancssori segédprogramok
 
-The Windows, macOS, and Linux packages also include these small utilities. They are in
-the package root with an `.exe` suffix on Windows, under `bin/` on macOS, and in the package root on Linux;
-run any tool with `--help` for its complete options:
+A Windows-, macOS- és Linux-csomag az alábbi kis segédprogramokat is tartalmazza. Windows
+alatt `.exe` utótaggal a csomag gyökerében, macOS alatt a `bin/` könyvtárban,
+Linux alatt a csomag gyökerében találhatók. A teljes opciólistát az adott program `--help` kapcsolójával lehet
+megjeleníteni:
 
-| Tool | Purpose | Example |
+| Program | Feladat | Példa |
 | --- | --- | --- |
-| `rtvc-dsk` | Create, inspect, and modify TVC FAT12 disk images. | `rtvc-dsk dir disk.dsk` |
-| `rtvc-asm` | Assemble small Z80 sources to TOML, CAS, or raw binary. | `rtvc-asm --format cas demo.asm -o demo.cas` |
-| `rtvc-c80` | (Experimental, work in progress.) Compile C80 sources or a project manifest to assembly, `rtvc-asm-v1` segments, or raw binary. | `rtvc-c80 build main.c80 --origin 0x8000 --emit-asm out.asm` |
-| `rtvc-basic` | Compile numbered TVC BASIC source to CAS or raw program bytes. | `rtvc-basic demo.bas -o demo.cas` |
-| `rtvc-tocas` | Convert `.bas`, `.asm`, and `rtvc-asm-v1` TOML sources to sibling `.cas` files. | `rtvc-tocas demo.bas helper.asm program.toml` |
-| `rtvc-disasm` | Convert binary or ROM bytes to round-trippable assembler source. | `rtvc-disasm --origin C000H rom.bin -o rom.asm` |
-| `rtvc-cas2wav` | Convert a TVC CAS cassette image to a 44.1 kHz WAV file. | `rtvc-cas2wav input.cas output.wav` |
-| `rtvc-tap2toml` | Convert a ZX Spectrum TAP image to structured TOML for analysis and porting tools. | `rtvc-tap2toml game.tap -o game.toml` |
+| `rtvc-dsk` | TVC FAT12 lemezképek létrehozása, vizsgálata és módosítása. | `rtvc-dsk dir lemez.dsk` |
+| `rtvc-asm` | Kis Z80 források fordítása TOML, CAS vagy nyers bináris formátumba. | `rtvc-asm --format cas demo.asm -o demo.cas` |
+| `rtvc-basic` | Számozott TVC BASIC forrás fordítása CAS vagy nyers programbájtokká. | `rtvc-basic demo.bas -o demo.cas` |
+| `rtvc-tocas` | `.bas`, `.asm` és `rtvc-asm-v1` TOML források fordítása melléjük írt `.cas` fájlokká. | `rtvc-tocas demo.bas helper.asm program.toml` |
+| `rtvc-disasm` | Bináris vagy ROM-adatok visszafordítása újra lefordítható assembly forrássá. | `rtvc-disasm --origin C000H rom.bin -o rom.asm` |
+| `rtvc-cas2wav` | TVC CAS kazettakép átalakítása 44,1 kHz-es WAV fájllá. | `rtvc-cas2wav bemenet.cas kimenet.wav` |
+| `rtvc-tap2toml` | ZX Spectrum TAP kazettakép átalakítása elemzési és portolási TOML formátumba. | `rtvc-tap2toml jatek.tap -o jatek.toml` |
 
-See the [assembler reference](info/assembler.md) for the assembler and
-disassembler syntax and output formats, and the
-[TVC BASIC reference](info/basic.md#tokenized-program-format) for `rtvc-basic`.
-`rtvc-tocas` converts `.bas`, `.asm`, and `rtvc-asm-v1` TOML files to sibling `.cas`
-images. TOML flattening requires a BASIC stub at `19EFH`.
+Az assembler és disassembler szintaxisát és kimeneti formátumait az
+[assembler referencia](info.hu/assembler.md) ismerteti. Az `rtvc-basic`
+használatát a [TVC BASIC referencia](info.hu/basic.md#tokenizált-programformátum)
+írja le. Az `rtvc-tocas` `.bas`, `.asm` és `rtvc-asm-v1` TOML fájlokat fordít
+melléjük írt `.cas` képekké. A TOML-lapítás BASIC stubot vár `19EFH`-n.
 
-### macOS First Launch
+### Első indítás macOS-en
 
-The macOS app is ad hoc signed, not notarized. If macOS blocks it after
-download, remove the browser quarantine flag from the extracted directory:
+A macOS alkalmazás ad hoc aláírást kap, nincs notarizálva. Ha a macOS blokkolja
+letöltés után, töröld a böngésző által hozzáadott karantén jelölést a
+kicsomagolt könyvtárról:
 
 ```bash
 xattr -dr com.apple.quarantine rtvc-macos-arm64
 ```
 
-Use `rtvc-macos-x64` instead when you downloaded the Intel build. Applying the
-command to the containing directory also covers the command-line tools.
+Intel build esetén az `rtvc-macos-x64` könyvtárnevet használd. A parancs így a
+parancssori segédprogramokról is eltávolítja a karanténjelölést.
 
-You can also download the archive from Terminal, which usually avoids the
-browser quarantine flag:
+A kiadási archívum terminálból is letölthető, ami általában elkerüli a
+böngészős karantén jelölést:
 
 ```bash
 curl -L https://github.com/teki/rtvc/releases/latest/download/rtvc-macos-arm64.zip | ditto -x -k - $HOME/Downloads/rtvc
 ```
 
-### Linux First Launch
+### Első indítás Linuxon
 
-The Linux builds run on distributions with glibc 2.35 or newer: Ubuntu 22.04,
-Debian 12, Fedora 36, or later. Pick `rtvc-linux-x64` for Intel and AMD PCs and
-`rtvc-linux-arm64` for 64-bit ARM machines (`uname -m` prints `x86_64` or
-`aarch64`). Download, extract, and start it from a terminal:
+A Linux buildek glibc 2.35 vagy újabb rendszeren futnak: Ubuntu 22.04,
+Debian 12, Fedora 36 vagy újabb. Intel és AMD gépekre az `rtvc-linux-x64`,
+64 bites ARM gépekre az `rtvc-linux-arm64` csomagot válaszd (az `uname -m`
+parancs `x86_64` vagy `aarch64` értéket ír ki). Letöltés, kicsomagolás és
+indítás terminálból:
 
 ```bash
 curl -L https://github.com/teki/rtvc/releases/latest/download/rtvc-linux-x64.tar.gz | tar xz -C $HOME
@@ -145,175 +124,155 @@ curl -L https://github.com/teki/rtvc/releases/latest/download/rtvc-linux-x64.tar
 cd $HOME/rtvc-linux-x64 && ./rtvc
 ```
 
-The emulator uses X11 or Wayland with OpenGL, ALSA for sound (PipeWire and
-PulseAudio provide it), and `xdg-desktop-portal` for the open and save
-dialogs. Desktop installs normally have all of these. On a minimal install,
-add them with your package manager, for example on Ubuntu or Debian:
+Az emulátor X11-et vagy Waylandet és OpenGL-t használ, a hanghoz ALSA-t
+(ezt a PipeWire és a PulseAudio is biztosítja), a megnyitás és mentés
+ablakokhoz pedig `xdg-desktop-portal`-t. Asztali telepítésen ezek általában
+mind megvannak. Minimális telepítésen a csomagkezelővel pótolhatók, például
+Ubuntun vagy Debianon:
 
 ```bash
 sudo apt install libasound2t64 libgl1 libxkbcommon0 xdg-desktop-portal-gtk
 ```
 
-On Debian 12 and Ubuntu 22.04 the sound package is `libasound2`. In a virtual
-machine without 3D acceleration, `libEGL` and `MESA` warnings in the terminal
-are harmless: the emulator falls back to software rendering.
+Debian 12 és Ubuntu 22.04 alatt a hangcsomag neve `libasound2`. 3D-gyorsítás
+nélküli virtuális gépen a terminálban megjelenő `libEGL` és `MESA`
+figyelmeztetések ártalmatlanok: az emulátor szoftveres megjelenítésre vált.
 
-## Using the Emulator
+## Az emulátor használata
 
-The native app provides menus for selecting the machine type, loading cassette
-or disk images, saving and loading snapshots, and saving screenshots. The
-default Simple view stays focused on the TVC screen. Enable **View > Developer
-tools** (``Ctrl+` ``) to use dockable panes; open or close them through
-**View > Panes**, or pick **View > IDE Layout** or **View > Debugger Layout**
-to reset the arrangement.
-Click the Screen pane to capture TVC keyboard input and press Escape to release
-it.
+A natív alkalmazás menüket ad a géptípus kiválasztásához, kazetta- vagy
+lemezképek betöltéséhez, snapshotok mentéséhez és betöltéséhez,
+valamint képernyőmentések mentéséhez. Az alapértelmezett egyszerű nézet csak a
+TVC képernyőjét mutatja. A dokkolható Screen és IO Log panelek a **View >
+Developer Workspace** menüponttal kapcsolhatók be; az I/O napló a **View >
+Panes > IO Log** alatt nyitható meg újra. A TVC billentyűzetének használatához
+kattints a Screen panelre, felengedéséhez nyomd meg az Escape billentyűt.
 
-Choose **View > Debugger Layout** for integrated CPU, disassembly, memory,
-breakpoint, BASIC 1.2 ROM-symbol, event, screen, and IO-log panes. The debugger
-is available in both the native app and full browser app; each pane can also be
-opened individually through **View > Panes**.
+A **View > Debugger Layout** megnyitja a beépített CPU-, disassembly-, memória-,
+töréspont-, BASIC 1.2 ROM-szimbólum-, esemény-, képernyő- és I/O-napló
+paneleket. A hibakereső a natív és a teljes böngészős alkalmazásban is
+elérhető; a panelek külön is megnyithatók a **View > Panes** menüből.
 
-Supported user files:
+Támogatott felhasználói fájlok:
 
-| File type | Purpose |
+| Fájltípus | Cél |
 | --- | --- |
-| `.cas` | TVC cassette image. |
-| `.dsk` | Floppy disk image for HBF/VT-DOS. |
-| `.zip` | Program archive containing a `.cas` or `.dsk` file. |
-| `.rtvcsnap` | Raw rtvc snapshot. |
-| `.rtvcsnap.zip` | Compressed rtvc snapshot. |
+| `.cas` | TVC kazettakép. |
+| `.dsk` | Floppy lemezkép HBF/VT-DOS használathoz. |
+| `.zip` | Programarchívum, amely `.cas` vagy `.dsk` fájlt tartalmaz. |
+| `.rtvcsnap` | Nyers rtvc snapshot. |
+| `.rtvcsnap.zip` | Tömörített rtvc snapshot. |
 
-Snapshots are the easiest way to preserve the current machine state. The native
-app can save compressed `.rtvcsnap.zip` files, load `.rtvcsnap` or
-`.rtvcsnap.zip` files, and start directly from a snapshot path.
+A snapshot a legegyszerűbb módja az aktuális gépállapot megőrzésének. A natív
+alkalmazás tud tömörített `.rtvcsnap.zip` fájlokat menteni, `.rtvcsnap` és
+`.rtvcsnap.zip` fájlokat betölteni, és közvetlenül snapshot-útvonalról indulni.
 
-### Host files
+### Gazdagépes fájlok
 
-The **Host files** expansion card loads and saves programs in a folder on your
-computer instead of on tape. In **Machine > Expansion**, pick an empty slot
-(for example `ex1`) and choose **Host files**. The machine id then
-contains `+ex1:hostfile`. With **Use as default cassette device** ticked (the
-default), BASIC's `LOAD "NAME"` and `SAVE "NAME"` and the other cassette
-commands use the folder instead of the tape:
+A **Host files** bővítőkártya a programokat kazetta helyett a számítógéped egy
+mappájába menti, és onnan tölti be. A **Machine > Expansion** almenüben
+válassz egy üres csatlakozót (például `ex1`), majd a **Host files** kártyát.
+A gépazonosítóban ekkor megjelenik a `+ex1:hostfile` rész. Ha a **Use as
+default cassette device** be van jelölve (ez az alapértelmezés), a BASIC
+`LOAD "NÉV"` és `SAVE "NÉV"` utasításai és a többi kazettás parancs a mappát
+használják a kazetta helyett:
 
-- `SAVE "HELLO"` writes `hello.cas`, a normal CAS image that also loads as a
-  tape.
-- `LOAD "HELLO"` reads `hello.cas`, or a file named exactly `hello`. Names are
-  matched without regard to case.
-- A name with an extension, such as `SAVE "HELLO.BIN"`, is kept as is and
-  stored without the 128-byte CAS container block.
+- `SAVE "HELLO"` a `hello.cas` fájlt írja, amely szabályos CAS kép, így
+  kazettaként is betölthető.
+- `LOAD "HELLO"` a `hello.cas` fájlt olvassa, vagy a pontosan `hello` nevű
+  fájlt. A nevek összevetése kis- és nagybetűtől független.
+- A kiterjesztéssel megadott név, például `SAVE "HELLO.BIN"`, változatlan
+  marad, és a fájl a 128 bájtos CAS-tárolóblokk nélkül kerül mentésre.
 
-The card has two drives. `SAVE "B:HELLO"` and `LOAD "B:HELLO"` use drive B:;
-names without a drive use A:. Each drive is a folder inside the rtvc root
-folder (`~/Documents/rtvc` by default, changed with **Choose root
-folder...** in the same submenu): `A` and `B` unless you mount another one
-from the drive's entry at the top of the **Disk** menu. Folders saved with an
-older version (`files/`, or the folder in `host_file_dir`) stay mounted on A:.
-The browser version stores the files in the browser and offers **Upload
-file...** and **Download** in the Expansion submenu. A changed default-device
-setting applies after reset.
+A natív alkalmazás alapértelmezésben a `files/` mappát használja; ugyanennek
+az almenünek a **Choose folder...** gombjával másik választható, ez az `rtvc.toml`
+`host_file_dir` kulcsába kerül. A böngészős változat a böngészőben tárolja a
+fájlokat, és ugyanebben a menüben **Upload file...** és **Download** pontot
+kínál. Az alapértelmezett eszköz beállításának változása újraindítás (reset)
+után lép életbe.
 
-With Developer tools on, **View > IDE Layout** (or **View > Panes > IDE A:**)
-opens a code editor on drive A:. Pick or create a `.bas` or `.asm` file, then press
-**Run** (`Ctrl+R`, or `Ctrl+Enter` in the browser): it starts a clean
-BASIC 1.2 machine with the host file card, loads the program and types
-`RUN`. **Build** (`Ctrl+B`) writes `NAME.cas` next to the source, so
-`LOAD "NAME"` loads it at the TVC prompt. IDE Layout shows the editors for
-A: and B: beside the screen.
-A `.gfx` file opens in an image editor (pen, line, rectangle, fill, the
-TVC palette and modes); assembly pulls its sprites in with
-`INCGFX "ship.gfx"` (see [info/assembler.md](info/assembler.md)).
+## Futtatás forrásból
 
-**File > File Manager...** shows the root folder in two panels. It opens
-`.dsk` images as folders, so you can copy files between drive folders and
-disk images (F5 copy, F6 move, F8 delete, Tab to switch panels).
-
-## Run From Source
-
-Install a recent Rust toolchain, then run:
+Telepíts egy friss Rust toolchaint, majd futtasd:
 
 ```bash
 cargo run --bin rtvc
 ```
 
-Start from a snapshot:
+Indítás snapshotból:
 
 ```bash
 cargo run --bin rtvc -- snapshots/boot12dos.rtvcsnap.zip
 ```
 
-`snapshots/boot12dos.rtvcsnap.zip` contains a clean, fully booted TVC 1.2
-VT-DOS machine. It is useful for testing when waiting for the normal machine
-boot is unnecessary.
+A `snapshots/boot12dos.rtvcsnap.zip` egy tiszta, teljesen elindított TVC 1.2
+VT-DOS gépállapot. Olyan tesztekhez használható, amelyeknél nem szükséges
+kivárni a gép normál indulását.
 
-Load media on startup:
+Média betöltése indításkor:
 
 ```bash
-# Mount a floppy disk image
-cargo run --bin rtvc -- -d path/to/disk.dsk
+# Floppy lemezkép csatlakoztatása
+cargo run --bin rtvc -- -d utvonal/lemez.dsk
 
-# Mount a cassette tape for standard loading
-cargo run --bin rtvc -- -t path/to/tape.cas
+# Kazetta csatlakoztatása standard betöltéshez
+cargo run --bin rtvc -- -t utvonal/kazetta.cas
 
-# Inject a cassette tape directly into memory
-cargo run --bin rtvc -- -i path/to/tape.cas
+# Kazetta közvetlen memóriába töltése
+cargo run --bin rtvc -- -i utvonal/kazetta.cas
 ```
 
-A non-zero CAS autostart byte makes `-i` type `RUN`. Combine with a booted
-snapshot for mixed C80 examples (C80 is experimental):
+Nem nulla CAS autostart bájt esetén a `-i` begépeli a `RUN`-t. A kevert (kísérleti,
+fejlesztés alatt álló) C80 példákhoz indított snapshottal együtt:
 
 ```bash
 cargo run --bin rtvc -- snapshots/boot12dos.rtvcsnap.zip -i info/c80/out/pong.cas
 ```
 
-When running from source, place ROM files in `roms/`. Optional program archives
-and media files can go in `progs/`.
+Forrásból futtatáskor helyezd a ROM-fájlokat a `roms/` könyvtárba. Az
+opcionális programarchívumok és médiafájlok a `progs/` könyvtárba kerülhetnek.
 
-## Web Emulator
+## Webes emulátor
 
-The release archive includes a full browser version of the emulator. To use it,
-serve the `web/` directory and open it in a browser:
+A release archívum tartalmazza az emulátor teljes böngészős verzióját.
+Használatához szolgáld ki a `web/` könyvtárat, majd nyisd meg böngészőben:
 
 ```bash
 cd web
 python -m http.server 8000
 ```
 
-Developers can build the same web application and serve it locally with:
+Fejlesztők ugyanezt a webalkalmazást így építhetik és szolgálhatják ki helyben:
 
 ```bash
 cargo install wasm-bindgen-cli --version 0.2.130
-# Build the web bundle into docs/
+# A webes csomag felépítése a docs/ könyvtárba
 cargo xtask bundle-web-full docs
-# Serve the docs/ directory (on macOS/Linux)
+# A docs/ könyvtár kiszolgálása (macOS/Linux alatt)
 python scripts/serve_docs.py
-# Or serve the docs/ directory (on Windows)
+# Vagy a docs/ könyvtár kiszolgálása (Windows alatt)
 scripts\serve_docs.bat
 ```
 
-The native and web File menus provide a TVC Gamebase browser whose catalog,
-screenshots, and selected game archive are fetched on demand. Its name filter is
-case-insensitive and treats Hungarian accented vowels as their unaccented
-equivalents; press Escape to close the dialog. The web emulator can also open
-local CAS, DSK, ZIP, and snapshot files. CAS, DSK, or ZIP files placed in
-`docs/bundled/` before running `cargo xtask bundle-web-full docs` are shipped
-with the web build and listed in its Tape and Disk menus; prefer ZIP so large
-disk images are committed compressed. Add `?run=<file>` to the page URL to
-start a game straight away, for example `index.html?run=lasersqd_tvc.zip`;
-`<file>` can be a bundled name, a path relative to the page, or a URL on a
-server that allows cross-origin requests. Small web preferences use
-`localStorage`; recent tape and disk bytes use IndexedDB. Gamebase media is
-saved under `gamebase/` in the rtvc root folder (`~/Documents/rtvc` on the
-desktop, browser storage on the web). Loading a Gamebase
-title automatically starts from the clean, embedded TVC 1.2 VT-DOS snapshot,
-attaches or injects its media, and types `RUN` for CAS or `LOAD "*"` for DSK.
-Dragging a CAS, DSK, or ZIP onto the emulator window starts it the same way;
-dropped snapshots load directly.
+A natív és webes **File** menü TVC Gamebase böngészőt is tartalmaz. A katalógus,
+a képernyőképek és a kiválasztott játékarchívum igény szerint töltődik le. A
+névszűrő nem érzékeny a kis- és nagybetűkre, a magyar ékezetes magánhangzókat
+pedig az ékezet nélküli megfelelőikkel azonosként kezeli; az ablak az Escape
+billentyűvel zárható be. A webes emulátor helyi CAS, DSK, ZIP és snapshot
+fájlokat is meg tud nyitni. A kisebb beállítások `localStorage`-ba kerülnek; a
+legutóbbi kazetta- és lemezadatok IndexedDB-ben tárolódnak. A natív Gamebase
+média az aktív `rtvc.toml` melletti `rtvc-media/` könyvtárba kerül.
 
-## Developer Notes
+Gamebase program indításakor az emulátor automatikusan visszaállítja az
+alkalmazásba ágyazott tiszta TVC 1.2 VT-DOS snapshotot, csatlakoztatja vagy
+injektálja a médiát, elindítja az emulációt, majd CAS esetén beírja a `RUN`,
+DSK esetén pedig a `LOAD "*"` parancsot. Ha egy CAS, DSK vagy ZIP fájlt az
+emulátor ablakára húzol, ugyanígy indul; a ráhúzott snapshotok közvetlenül
+töltődnek be.
 
-Useful commands:
+## Fejlesztői jegyzetek
+
+Hasznos parancsok:
 
 ```bash
 cargo build
@@ -321,42 +280,73 @@ cargo run --bin fuse_test
 cargo run --bin perf_test
 ```
 
-The socket debugger is available in both native GUI and headless modes:
+A socket hibakereső natív GUI-val és headless módban is használható:
 
 ```bash
-# Native UI with debugger on port 8089
+# Natív UI hibakeresővel a 8089-es porton
 cargo run --bin rtvc -- -p 8089
 
-# Headless emulator with debugger on port 8080
+# Headless emulátor hibakeresővel a 8080-as porton
 cargo run --bin rtvc -- -H -p 8080
 ```
 
-For the full development workflow, see
+A teljes fejlesztési munkafolyamathoz lásd:
 [.agents/skills/development/SKILL.md](.agents/skills/development/SKILL.md).
 
-## Contributing
+## Dokumentáció
 
-Issues and pull requests are welcome. Emulator accuracy reports are most useful
-when they include a small reproduction: the machine type, media file, snapshot,
-command typed on the TVC, and any relevant port or interrupt logs.
+- [C80 nyelvleírás (angol)](info/c80.md) — **fejlesztés alatt:** a C80
+  kísérleti, előzetes értesítés nélkül változhat.
+- [C80 tutorial (angol)](info/c80/tutorial.md) — fejlesztés alatt.
+- [rtvc assembler referencia](info.hu/assembler.md)
+- [Az rtvc implementációja és használata (angol)](info/rtvc.md)
+- [Részletes TVC hardverreferencia (angol)](info/tvc.md)
+- [TVC BASIC referencia (magyar)](info.hu/basic.md)
+- [VT-DOS kompatibilis floppy diszkes rendszer (magyar)](info.hu/vt-dos.md)
+- [Snapshotformátum és webes csomagok (angol)](info/rtvc.md#snapshot-format)
+- [TVC gépmag](info.hu/tvc.md)
+- [Z80 CPU és busz (angol)](info/tvc.md#cpu-and-bus-conventions)
+- [Memóriakezelés (angol)](info/tvc.md#memory-map)
+- [Videorendszer (angol)](info/tvc.md#video-system)
+- [Hang (angol)](info/tvc.md#sound-and-timer)
+- [Billentyűzetmátrix (angol)](info/tvc.md#keyboard)
+- [Kazettatámogatás (angol)](info/tvc.md#cassette-interface)
+- [HBF floppy kártya és FD1793 vezérlő (angol)](info/tvc.md#hbf-floppy-interface)
+- [Socket hibakereső (angol)](info/rtvc.md#tcp-debugger)
+- [Könyvek](books/README.md): három klasszikus TVC-könyv a szkennelt
+  oldalakkal összeolvasott, javított Markdown-kiadásban:
+  - Kaszanyiczki László: [*A Videoton TV-Computer ROM listája*](books/tvc_rom-kaszanyiczki.md)
+    (a rendszer-ROM kommentált listája);
+  - Benedek–Monok: [*TV-Computer hardver*](books/tvchardver/tvchardver.md),
+    kapcsolási rajzokkal, idődiagramokkal, táblázatokkal és hibajegyzékkel;
+  - Videoton: [*TV-Computer kezelési útmutató*](books/kezelesiutmutato/kezelesiutmutato.md),
+    a géphez adott kezelési útmutató csatlakozókiosztásokkal, hangtáblázattal és
+    billentyűkód-táblázatokkal.
 
-Please keep emulator behavior changes covered by focused tests where practical,
-and update the appropriate consolidated reference in `info/` when changing TVC
-behavior, core architecture, snapshot format, media handling, or build
-workflows.
+## Közreműködés
 
-## Acknowledgements
+Hibajegyeket és pull requesteket szívesen fogadunk. Az
+emulátorpontossági jelentések akkor a leghasznosabbak, ha tartalmaznak egy kis
+reprodukciót: géptípust, médiafájlt, snapshotot, a TVC-n beírt parancsot,
+valamint minden releváns port- vagy interruptnaplót.
 
-`rtvc` was ported from the earlier JavaScript implementation
-[teki/jstvc](https://github.com/teki/jstvc). The CPU test flow uses public Z80
-validation material such as FUSE and ZEX test programs. The project also relies
-on historical TVC hardware information and preservation material.
+Kérjük, az emulátor viselkedését érintő változtatásokat ahol ésszerű, fedd le
+célzott tesztekkel, és frissítsd az `info/` dokumentációt, ha az
+alaparchitektúra, a snapshotformátum, a médiakezelés vagy a buildfolyamat
+változik.
 
-## License
+## Köszönetnyilvánítás
 
-The emulator code is licensed under the [MIT License](LICENSE).
+Az `rtvc` a korábbi [teki/jstvc](https://github.com/teki/jstvc) JavaScript
+implementáció portolásából indult. A CPU-tesztelési folyamat nyilvános Z80
+validációs anyagokat használ, például FUSE és ZEX tesztprogramokat. A projekt
+történeti TVC hardverinformációkra és megőrzési anyagokra is támaszkodik.
 
-ROMs, cassette/disk images, snapshots, screenshots, manuals, and other
-historical or third-party machine materials are included for preservation,
-compatibility testing, or convenience where present. They are not covered by the
-MIT license unless explicitly stated.
+## Licenc
+
+Az emulátor kódja az [MIT licenc](LICENSE) alatt érhető el.
+
+A ROM-ok, kazetta- és lemezképek, snapshotok, képernyőmentések, kézikönyvek és
+más történeti vagy harmadik féltől származó gépanyagok megőrzési,
+kompatibilitástesztelési vagy kényelmi céllal szerepelhetnek a projektben.
+Ezekre nem vonatkozik az MIT licenc, hacsak ez nincs külön jelezve.

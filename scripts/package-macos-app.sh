@@ -45,7 +45,7 @@ cp -R roms "$package_dir/$app_name/Contents/MacOS/roms"
 cp -R progs "$package_dir/$app_name/Contents/MacOS/progs"
 mv "$package_dir/web" "$package_dir/$app_name/Contents/MacOS/web"
 cp README.md "$package_dir/"
-cp README.hu.md "$package_dir/"
+cp README.en.md "$package_dir/"
 cp LICENSE "$package_dir/"
 cp -R info info.hu "$package_dir/"
 

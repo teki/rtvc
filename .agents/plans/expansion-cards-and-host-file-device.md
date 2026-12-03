@@ -287,7 +287,7 @@ status, and the ROM checks status after each block.
   (replace "Only one HBF card is attached" in Configuration and Persistence and
   document the `+ex<n>:<card>` id parts), snapshot chunks, host file card
   protocol, file name mapping, storage backends.
-- [README.md](../../README.md) and [README.hu.md](../../README.hu.md): how to
+- [README.md](../../README.md) (Hungarian) and [README.en.md](../../README.en.md): how to
   enable the card and choose the directory.
 - Hungarian references under `info.hu/` following `L10N.md`.
 - [TODO.md](../../TODO.md): tick the entry when done.

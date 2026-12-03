@@ -33,6 +33,7 @@ const LINK_DOCS: &[&str] = &[
     "info/c80.md",
     "info/c80/tutorial.md",
     "README.md",
+    "README.en.md",
     "TODO.md",
     "CHANGES.md",
     ".agents/plans/README.md",
