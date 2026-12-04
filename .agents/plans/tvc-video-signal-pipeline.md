@@ -2,10 +2,11 @@
 
 Link to backlog: [TODO.md](../../TODO.md#video-emulation).
 
-This plan supersedes the register-derived monitor work proposed in Phase 4 of
-[vid-hardening.md](vid-hardening.md). The hardening work remains valid for
-overflow safety, address wrapping, decoding, and adversarial CRTC values; only
-the proposed monitor architecture is replaced here.
+This plan superseded the register-derived monitor work of the earlier video
+hardening plan. That plan's overflow, wrapping and adversarial-CRTC fixes are
+done and covered by
+[tvc_vid_tests.rs](../../src/emulator/tvc_vid_tests.rs); the plan itself was
+removed.
 
 ## Goal
 

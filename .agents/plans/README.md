@@ -26,6 +26,24 @@ implementation order, limitations, and focused validation.
   next concrete steps. Update it whenever a work session materially changes
   the implementation state.
 
+## Implementation Order
+
+Decided 2026-12-05 for the device, workspace and tape work:
+
+1. [Devices Menu and Active Device](devices-menu.md). Needed by the
+   workspace plan's `run = "load"` (it switches the device) and by the tape
+   plan's UI (Devices › Tape).
+2. [Play and Developer Views, Projects](workspace-modes.md), steps 1-5, 7
+   and 8. Step 6 is done by the Devices menu.
+3. [TVC Tapes as TZX](tvc-tzx-tape.md). Steps 1-4 touch only the emulator
+   tape code and can run in parallel with 1 and 2. Step 5 (block list, Save
+   tape) follows the Devices menu; steps 6-8 come last.
+4. The remaining [Integrated Editors](editors-progress.md) work (image
+   editor select/move, grab from screen), after the workspace plan replaces
+   the two IDE panes with one.
+
+The C80 plans are a separate track: C80 is not part of the IDE yet.
+
 ## Current Plans
 
 - [C80 Compiler and Integrated Source View](c80-compiler.md)
@@ -56,7 +74,6 @@ implementation order, limitations, and focused validation.
   ([progress](frame-history-debugger-progress.md))
 - [Focused Execution Trace](instruction-trace.md)
   ([existing implementation progress](instruction-trace-progress.md))
-- [Multi-System Architecture](multi-system-architecture.md)
 - [rtvc-asm Repetition and Cycle Timing](rtvc-asm-repetition-and-timing.md)
   ([progress](rtvc-asm-repetition-and-timing-progress.md))
 - [rtvc-asm Workflow Improvements](rtvc-asm-workflow-improvements.md) —
