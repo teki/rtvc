@@ -347,7 +347,7 @@ Each step builds and passes tests on its own.
    Run as `boot_to_prompt` + inject on the project's machine (boot warp,
    `boot_to_prompt` and `--machine` are done); Run full screen.
 5. **Host file card on the project folder.** Drop the second drive, prefix
-   stripping, card snapshot v3, Disk menu label, settings migration.
+   stripping, card snapshot v3, Devices menu label, settings migration.
 6. **LOAD/SAVE device selector.** Done by the
    [Devices Menu plan](devices-menu.md) instead. Originally: U0 write helper, menu and status label,
    read-back, port 8 selector value in `host_file.rs` and

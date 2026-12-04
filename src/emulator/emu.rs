@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use crate::cas::TapeBitstreamGenerator;
 use crate::cpc::Cpc;
+use crate::devices::{ActiveDevice, Device};
 use crate::disasm::DisassembledInstruction;
 #[cfg(target_arch = "wasm32")]
 use crate::files::MemoryRoot;
@@ -109,7 +110,12 @@ pub struct Emu {
     warp_loading: bool,
     /// Frames run since the fast boot that is being warped started.
     boot_warp_frames: Option<u32>,
-    host_file_default: bool,
+    /// Device set at the BASIC prompt after each reset; `None` leaves the
+    /// card init's choice.
+    default_device: Option<Device>,
+    /// The boot default waits for the BASIC prompt. No time limit: a cold
+    /// boot without fast boot waits on the splash screen for a key.
+    default_device_pending: bool,
     /// The rtvc root folder; host file card drives are folders inside it.
     files: Arc<dyn FileStore>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -161,7 +167,8 @@ impl Emu {
             tvc_fast_boot: false,
             warp_loading: false,
             boot_warp_frames: None,
-            host_file_default: true,
+            default_device: None,
+            default_device_pending: false,
             files,
             #[cfg(not(target_arch = "wasm32"))]
             root_dir,
@@ -251,23 +258,58 @@ impl Emu {
             .map(|store| Arc::new(store) as Arc<dyn HostFileStore>)
     }
 
-    pub fn host_file_default(&self) -> bool {
-        self.host_file_default
+    /// The device BASIC's `LOAD`/`SAVE` use now, read from the class 5
+    /// selectors. Machines other than the TVC only have the tape.
+    pub fn active_device(&self) -> ActiveDevice {
+        match self.tvc() {
+            Some(tvc) => {
+                let (input, output) = tvc.device_selectors();
+                ActiveDevice::from_selectors(input, output, &self.machine_type)
+            }
+            None => ActiveDevice::Single(Device::Tape),
+        }
     }
 
-    /// Whether the host file card claims channel 5 at boot; applies after reset.
-    pub fn set_host_file_default(&mut self, enabled: bool) {
-        self.host_file_default = enabled;
-        self.configure_host_file_cards();
+    /// The devices of the current machine: Tape, then each fitted card.
+    pub fn devices(&self) -> Vec<Device> {
+        if self.system() == System::Tvc {
+            crate::devices::devices(&self.machine_type)
+        } else {
+            vec![Device::Tape]
+        }
+    }
+
+    /// Makes `device` the input and output device of BASIC's file statements.
+    /// Refused while the selectors are not set up (during boot) or when the
+    /// machine does not have the device.
+    pub fn set_active_device(&mut self, device: Device) -> Result<(), String> {
+        if self.active_device() == ActiveDevice::Unknown {
+            return Err("the BASIC device table is not set up yet".to_string());
+        }
+        if !self.devices().contains(&device) {
+            return Err(format!("{device:?} is not fitted"));
+        }
+        let tvc = self.tvc_mut().ok_or("only the TVC has a device choice")?;
+        tvc.set_device_selector(device.selector());
+        Ok(())
+    }
+
+    /// The device set at the BASIC prompt after each reset, or `None`
+    /// when the card init decides.
+    pub fn default_device(&self) -> Option<Device> {
+        self.default_device
+    }
+
+    /// Sets the boot default; it applies from the next reset.
+    pub fn set_default_device(&mut self, device: Option<Device>) {
+        self.default_device = device;
     }
 
     fn configure_host_file_cards(&mut self) {
         let drives = [self.drive_store(0), self.drive_store(1)];
-        let default_device = self.host_file_default;
         if let Some(tvc) = self.machine.tvc_mut() {
             for card in tvc.host_file_cards_mut() {
                 card.set_drives(drives.clone());
-                card.set_default_device(default_device);
             }
         }
     }
@@ -355,6 +397,7 @@ impl Emu {
     fn start_boot_warp(&mut self) {
         if self.machine_type.cart.is_some() {
             self.boot_warp_frames = None;
+            self.default_device_pending = false;
             return;
         }
         let boots_fast = self
@@ -363,6 +406,32 @@ impl Emu {
         self.boot_warp_frames = boots_fast.then_some(0);
         if let Some(tvc) = self.tvc_mut() {
             tvc.watch_keyboard_wait(boots_fast);
+        }
+        self.start_default_device();
+    }
+
+    /// Arms the boot default for the reset that just began. Card init
+    /// rewrites the device selectors on every reset, so the default is set
+    /// once the boot reaches the BASIC prompt.
+    fn start_default_device(&mut self) {
+        let waits = self.default_device.is_some()
+            && self.machine_type.cart.is_none()
+            && self.tvc().is_some_and(Tvc::knows_keyboard_wait);
+        self.default_device_pending = waits;
+        if waits && let Some(tvc) = self.tvc_mut() {
+            tvc.watch_keyboard_wait(true);
+        }
+    }
+
+    /// Sets the boot default once the boot has reached the prompt.
+    fn advance_default_device(&mut self) {
+        if !self.default_device_pending || !self.tvc().is_some_and(Tvc::keyboard_wait_seen) {
+            return;
+        }
+        self.default_device_pending = false;
+        if let Some(device) = self.default_device {
+            // A device that is not fitted any more is left alone.
+            let _ = self.set_active_device(device);
         }
     }
 
@@ -619,6 +688,7 @@ impl Emu {
     fn activate_machine(&mut self, machine: Machine) {
         self.tvc_fast_boot = self.fast_boot();
         self.boot_warp_frames = None;
+        self.default_device_pending = false;
         self.machine = machine;
         self.roms_loaded = true;
         self.loaded_tape = None;
@@ -648,6 +718,7 @@ impl Emu {
         if !hit_breakpoint {
             self.advance_timed_keys();
             self.advance_boot_warp();
+            self.advance_default_device();
         }
         hit_breakpoint
     }
@@ -671,6 +742,8 @@ impl Emu {
             self.start_boot_warp();
         } else {
             self.boot_warp_frames = None;
+            // A warm reset runs the card init too.
+            self.start_default_device();
         }
     }
 
@@ -823,6 +896,7 @@ impl Emu {
         self.tvc_fast_boot = fast_boot;
         tvc.load_snapshot(data)?;
         self.boot_warp_frames = None;
+        self.default_device_pending = false;
         self.loaded_tape = None;
         self.loaded_disk = Default::default();
         self.loaded_tape_file_name = None;

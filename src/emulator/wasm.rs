@@ -346,9 +346,7 @@ impl WebHandle {
         }
         emu.set_fast_boot(app_state_file.state.fast_boot);
         emu.set_warp_loading(app_state_file.state.warp_loading);
-        if let Some(enabled) = app_state_file.state.host_file_default {
-            emu.set_host_file_default(enabled);
-        }
+        emu.set_default_device(app_state_file.state.default_device);
         for (drive, mount) in app_state_file.state.drive_mounts.iter().enumerate() {
             if let Some(mount) = mount
                 .as_ref()

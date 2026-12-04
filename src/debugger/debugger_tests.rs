@@ -201,3 +201,41 @@ fn tcp_debugger_bumps_past_an_occupied_port() {
 
     assert!(bound > port);
 }
+
+#[test]
+fn tcp_debugger_reports_and_sets_the_load_save_device() {
+    let mut emu = Emu::new(MachineType::from_id("64kplus,tvc12,ex1:vtdos12").unwrap());
+    let command = |emu: &mut Emu, line: &str| {
+        serde_json::from_str::<serde_json::Value>(&handle_command(
+            emu,
+            line,
+            FrameStatsSnapshot::default(),
+        ))
+        .unwrap()
+    };
+
+    // Before boot the table is not set up: no device, and no change.
+    emu.write_raw_bank("u0", crate::devices::INPUT_SELECTOR, &[0]);
+    emu.write_raw_bank("u0", crate::devices::OUTPUT_SELECTOR, &[0]);
+    let response = command(&mut emu, r#"{"cmd":"devices"}"#);
+    assert_eq!(response["input"], serde_json::Value::Null);
+    assert_eq!(
+        response["devices"],
+        serde_json::json!([
+            { "id": "tape", "label": "Tape" },
+            { "id": "ex1", "label": "ex1: VT-DOS" },
+        ])
+    );
+    let response = command(&mut emu, r#"{"cmd":"set_device","device":"tape"}"#);
+    assert_eq!(response["status"], "error");
+
+    // As after VT-DOS init.
+    emu.write_raw_bank("u0", crate::devices::INPUT_SELECTOR, &[0x81]);
+    emu.write_raw_bank("u0", crate::devices::OUTPUT_SELECTOR, &[0x81]);
+    let response = command(&mut emu, r#"{"cmd":"set_device","device":"tape"}"#);
+    assert_eq!(response["input"], "tape");
+    assert_eq!(response["output"], "tape");
+    assert_eq!(response["selectors"], serde_json::json!([5, 5]));
+    let response = command(&mut emu, r#"{"cmd":"set_device","device":"ex2"}"#);
+    assert_eq!(response["status"], "error", "empty slot");
+}

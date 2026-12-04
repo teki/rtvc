@@ -4,6 +4,14 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+- The Tape and Disk menus are one **Devices** menu: Tape, then each fitted
+  VT-DOS or host folder card, with what is inserted. The status bar shows the
+  active LOAD/SAVE device (the ROM's `0B05H`/`0B0DH` selectors) instead of
+  fixed Tape and Disk labels, and a playing tape even when a disk is active.
+  Clicking it, or **Active device** in the menu, switches device without a
+  `POKE`; **Make default after reset** sets it again after every reset. The
+  `default_device` setting replaces `host_file_default` (migrated). The TCP
+  debugger adds `devices` and `set_device`.
 - The BASIC 1.2 ROM listing (`roms/TVC12_D3.64K.asm`) explains the
   floating-point arithmetic and the expression evaluator instruction by
   instruction: addition, multiplication, division, comparison, normalizing

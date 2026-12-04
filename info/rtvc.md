@@ -225,12 +225,12 @@ pauses.
   loaders start and stop it. 0x2A is ignored. A load counts as active once the
   motor has run for 0.25 s, since games may pulse the relay after loading.
 
-These tapes go through `Emu::insert_machine_tape`. Tapes opened from the
-Tape menu join the recent-tape list that TVC CAS files use; each machine's
-Tape menu lists only the entries it can load (`.cas`/`.zip` on the TVC,
+These tapes go through `Emu::insert_machine_tape`. Tapes opened from
+Devices > Tape join the recent-tape list that TVC CAS files use; each machine's
+Tape submenu lists only the entries it can load (`.cas`/`.zip` on the TVC,
 `.tzx`/`.tap` on the Zx82, `.tzx`/`.cdt` on the CPC). Unlike CAS files they
 are not restored at startup. Native `--tape` mounts them after `--cpc` or
-`--zx82`, and the Tape menu offers Open, the recent tapes, Play, Stop,
+`--zx82`, and Devices > Tape offers Open, the recent tapes, Play, Stop,
 Rewind, and Eject. Tape progress is reported as playing time, not as
 a share of blocks, so long pauses and pilot tones count by their length.
 
@@ -606,13 +606,14 @@ the name buffer and the parameter register are saved in the card's snapshot
 chunk; the store contents and mounts are not, so a restored card uses the
 current mounts.
 
-When a host file card is fitted, the Disk menu lists **Host file drives**
-first: one `A:`/`B:` submenu each, showing the mounted folder, with the root's
-folders as nested entries to mount, **Other folder...** on native (outside
-the root it is stored as an absolute path), and **Reset to A**/**B**. Opening
-the submenu creates the root's `A` and `B` folders. With an HBF card fitted as
-well, the DSK drive entries move into a **VT-DOS Disks** submenu. Machine >
-Expansion keeps the default-device checkbox (applied at the next reset) and:
+When a host file card is fitted, its Devices menu entry (`ex<n>: Host
+folder`) holds one `A:`/`B:` submenu each, showing the mounted folder, with the
+root's folders as nested entries to mount, **Other folder...** on native
+(outside the root it is stored as an absolute path), and **Reset to A**/**B**.
+Opening the submenu creates the root's `A` and `B` folders. The card always
+claims the LOAD/SAVE device at its init; the boot default (see
+[Devices Menu and Active Device](#devices-menu-and-active-device)) overrides
+it. Machine > Expansion keeps:
 
 - Native: the root folder and a Choose root folder button.
 - Full web: Upload file (into drive A:'s folder) and Download (any root
@@ -986,6 +987,43 @@ the status bar.
 
 ## Native and Web UI
 
+### Devices Menu and Active Device
+
+The TVC's **active device** is the one BASIC's `LOAD`, `SAVE`, `OPEN` and
+`VERIFY` use: the class 5 selectors at U0 `0B05H` (input) and `0B0DH`
+(output), `05H` for the cassette or `80H|slot` for a card
+([devices.rs](../src/emulator/devices.rs)). `Emu::active_device()` reads them
+each repaint, so a change by card init, a program or a `POKE` shows at once.
+It is `Single`, `Mixed` (input and output differ) or `Unknown` (a byte names
+no device of this machine, as before the OS has set up its table).
+
+The **Devices** menu replaces the Tape and Disk menus
+([devices_menu.rs](../src/ui/devices_menu.rs)):
+
+- **Default after reset** (TVC): *Card decides* or a device. The default is
+  `default_device` in `rtvc.toml` (`auto`, `tape` or `ex<n>`). After each
+  reset, cold or warm, `Emu` waits for the BASIC keyboard wait (the same
+  per-instruction watch as fast boot) and then sets the device, however long that takes (a cold boot
+  without fast boot waits on the splash screen for a key). A cartridge is
+  left alone. It replaces `host_file_default`, which is migrated: `true` becomes
+  `auto` and `false` the device that was active without the host file card
+  (the highest other card, or the tape).
+- One submenu per device, marked ● when active: **Tape**, then one entry per
+  fitted card, `ex1: VT-DOS` or `ex2: Host folder`, with a summary of what is
+  inserted. Each starts with **Active device** (enabled once the selectors
+  are set up; it writes both bytes) and **Make default after reset** (sets
+  the default and the active device), then the media items: tape
+  Open/recent/built-in/Inject/Play/Stop, the VT-DOS drive submenus and
+  built-in disks, or the host folder drives.
+- On the Zx82 and CPC the menu holds only Tape.
+
+The status bar's device section shows the active device and opens the same
+list when clicked: the tape LED, name, progress and Warp for Tape; the card
+and its media; `In: … Out: …` when mixed; `Device: —` while unknown. A
+playing tape is shown after a card device as well, since a game's own loader
+reads the cassette port whatever the selectors say. The hover text gives the
+selector bytes and the boot default.
+
 ### Modes and panes
 
 Simple mode shows the 4:3 TVC screen. View > Developer tools (``Ctrl+` ``)
@@ -996,9 +1034,9 @@ arrangement.
 
 The status bar starts with the controls and speed so they stay visible on a
 portrait phone: Reset, a Run/Pause button, and `FPS: <emulated frames/s>
-(<repaints/s> Hz, <ms emulation per TVC frame>)`. Then come the tape LED with
-the loaded tape's name and its progress while it plays, the Warp checkbox,
-disks, the machine, and audio or file messages.
+(<repaints/s> Hz, <ms emulation per TVC frame>)`. Then come the device
+section (see [Devices Menu and Active Device](#devices-menu-and-active-device)),
+the machine, and audio or file messages.
 
 rtvc is a TVC emulator; the Zx82 and CPC 464 are aids for converting games.
 The Machine menu's System selector (TVC, Zx82, CPC 464) therefore appears
@@ -1171,6 +1209,13 @@ equivalent `trace start [capacity] [beam]`, `trace stop`, `trace clear`,
 `trace status`, and `trace list [count] [ports]` commands; `itrace` is an
 alias.
 
+`{"cmd":"devices"}` reports the TVC's LOAD/SAVE device: `selectors`
+(`[input, output]` bytes, `null` on other machines), `input` and `output`
+(`tape`, `ex<n>`, or `null` while unknown) and `devices` (`id` and `label`
+of each). `{"cmd":"set_device","device":"ex1"}` makes a device active (both
+selectors) and replies the same way; it is an error during boot or for an
+empty slot.
+
 `{"cmd":"warp","enabled":true}` turns on warp while loading. The interactive
 client provides `warp`, `warp on`, `warp off`, and `warp wait [seconds]`,
 which prints progress until no load has been active for 2 s. Started with
@@ -1247,9 +1292,10 @@ card makes the id invalid. The same id is `machine_type` in `rtvc.toml` and
 the value of `--machine`. The `+`-separated ids of 0.8.11 and older
 (`64k+tvc12+ex0:vtdos12`, where `64k+` is the model) are still read.
 
-`rtvc.toml` also stores the host file card settings beside the machine id:
-`host_file_default` (claim channel 5 at boot; default `true`, applied after
-reset), `root_dir` (native), and the drive mounts `drive_a` and `drive_b`.
+`rtvc.toml` also stores `default_device` (`auto` when absent, `tape` or
+`ex<n>`; set after each reset, see
+[Devices Menu and Active Device](#devices-menu-and-active-device)) and the
+host file card settings beside the machine id: `root_dir` (native), and the drive mounts `drive_a` and `drive_b`.
 The legacy `host_file_dir` is read as the A: mount. A
 cartridge image is a 16 KiB `.crt` file in `roms/`. BASIC autostarts an image
 whose first four bytes are `MOPS`, which covers `pack_man.crt` and

@@ -82,6 +82,12 @@ enum DebuggerCommand {
     /// Sets (when `enabled` is given) and reports warp while loading.
     #[serde(rename = "warp")]
     Warp { enabled: Option<bool> },
+    /// The TVC's LOAD/SAVE device selectors, the active device and the list.
+    #[serde(rename = "devices")]
+    Devices,
+    /// Makes `device` (`tape` or `ex<slot>`) the active LOAD/SAVE device.
+    #[serde(rename = "set_device")]
+    SetDevice { device: String },
     #[serde(rename = "instruction_trace_start")]
     InstructionTraceStart {
         capacity: Option<usize>,
@@ -433,6 +439,33 @@ fn video_stats_json(stats: &crate::tvc_vid::VideoStats) -> serde_json::Value {
     })
 }
 
+fn devices_response(emu: &Emu) -> serde_json::Value {
+    use crate::devices::{ActiveDevice, Device};
+    let machine = emu.machine_type;
+    let (input, output) = match emu.active_device() {
+        ActiveDevice::Single(device) => (Some(device), Some(device)),
+        ActiveDevice::Mixed { input, output } => (Some(input), Some(output)),
+        ActiveDevice::Unknown => (None, None),
+    };
+    let devices: Vec<_> = emu
+        .devices()
+        .into_iter()
+        .map(|device: Device| {
+            serde_json::json!({ "id": device.id(), "label": device.label(&machine) })
+        })
+        .collect();
+    serde_json::json!({
+        "status": "ok",
+        "selectors": emu.tvc().map(|tvc| {
+            let (input, output) = tvc.device_selectors();
+            [input, output]
+        }),
+        "input": input.map(Device::id),
+        "output": output.map(Device::id),
+        "devices": devices,
+    })
+}
+
 fn handle_command(emu: &mut Emu, line: &str, stats: FrameStatsSnapshot) -> String {
     let parsed: Result<DebuggerCommand, serde_json::Error> = serde_json::from_str(line);
     let response_val = match parsed {
@@ -771,6 +804,16 @@ fn handle_command(emu: &mut Emu, line: &str, stats: FrameStatsSnapshot) -> Strin
                 }
                 _ => serde_json::json!({ "status": "error", "message": "Unknown key action" }),
             },
+            DebuggerCommand::Devices => devices_response(emu),
+            DebuggerCommand::SetDevice { device } => {
+                match crate::devices::Device::parse_id(&device)
+                    .ok_or_else(|| format!("unknown device {device:?}; use tape or ex<slot>"))
+                    .and_then(|device| emu.set_active_device(device))
+                {
+                    Ok(()) => devices_response(emu),
+                    Err(err) => serde_json::json!({ "status": "error", "message": err }),
+                }
+            }
             DebuggerCommand::Warp { enabled } => {
                 if let Some(enabled) = enabled {
                     emu.set_warp_loading(enabled);

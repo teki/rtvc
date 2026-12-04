@@ -812,6 +812,33 @@ impl Tvc {
         self.keyboard_wait_watch == Some(true) || self.at_keyboard_wait()
     }
 
+    /// The class 5 selector bytes (input, output) in U0 RAM, whatever the
+    /// current page map is. See [`crate::devices`].
+    pub fn device_selectors(&self) -> (u8, u8) {
+        let byte = |offset| {
+            self.bus
+                .mmu
+                .read_raw_bank("u0", offset, 1)
+                .and_then(|bytes| bytes.first().copied())
+                .unwrap_or(0)
+        };
+        (
+            byte(crate::devices::INPUT_SELECTOR),
+            byte(crate::devices::OUTPUT_SELECTOR),
+        )
+    }
+
+    /// Writes `value` to both class 5 selectors, as
+    /// `POKE 2821,value : POKE 2829,value` would.
+    pub fn set_device_selector(&mut self, value: u8) {
+        for offset in [
+            crate::devices::INPUT_SELECTOR,
+            crate::devices::OUTPUT_SELECTOR,
+        ] {
+            self.bus.mmu.write_raw_bank("u0", offset, &[value]);
+        }
+    }
+
     pub fn knows_keyboard_wait(&self) -> bool {
         self.bus.mmu.knows_keyboard_wait()
     }

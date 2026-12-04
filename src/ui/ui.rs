@@ -639,16 +639,7 @@ impl EmuApp {
 
     fn draw_host_file_options(&mut self, ui: &mut egui::Ui) {
         ui.label("Host files");
-        let mut default_device = self.emu.host_file_default();
-        if ui
-            .checkbox(&mut default_device, "Use as default cassette device")
-            .on_hover_text("Takes effect after reset")
-            .changed()
-        {
-            self.emu.set_host_file_default(default_device);
-            self.save_app_state();
-        }
-        ui.label("Drive folders are chosen in the Disk menu.");
+        ui.label("Drive folders and the LOAD/SAVE device are chosen in the Devices menu.");
         #[cfg(not(target_arch = "wasm32"))]
         self.draw_root_dir_options(ui);
         #[cfg(target_arch = "wasm32")]
@@ -668,76 +659,6 @@ impl EmuApp {
                 self.save_app_state();
             }
         }
-    }
-
-    /// Folder entries for host file drives A: and B:, shown at the top of the
-    /// Disk menu while a host file card is fitted.
-    fn draw_host_drive_menus(&mut self, ui: &mut egui::Ui) {
-        for drive in 0..DRIVES {
-            let letter = (b'A' + drive as u8) as char;
-            let title = format!("{letter}: {}", self.drive_mount_label(drive));
-            ui.menu_button(title, |ui| {
-                ui.label("Mount folder:");
-                let files = self.emu.files().clone();
-                // The default drive folders always exist, so the list is never empty.
-                for folder in crate::files::DRIVE_FOLDERS {
-                    if let Err(err) = files.mkdir(folder) {
-                        ui.label(format!("Root folder unavailable: {err}"));
-                        break;
-                    }
-                }
-                let current = self.emu.drive_root_path(drive);
-                if let Some(chosen) =
-                    draw_folder_choices(ui, files.as_ref(), "", current.as_deref(), 0)
-                {
-                    self.mount_drive(drive, chosen);
-                    ui.close();
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                if ui.button("Other folder...").clicked() {
-                    ui.close();
-                    if let Some(dir) = rfd::FileDialog::new()
-                        .set_directory(self.emu.drive_host_dir(drive))
-                        .pick_folder()
-                    {
-                        let mount = match dir.strip_prefix(self.emu.root_dir()) {
-                            Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
-                            Err(_) => dir.to_string_lossy().into_owned(),
-                        };
-                        self.mount_drive(drive, mount);
-                    }
-                }
-                ui.separator();
-                let default = crate::files::DRIVE_FOLDERS[drive];
-                if ui
-                    .add_enabled(
-                        self.emu.drive_mount(drive) != default,
-                        egui::Button::new(format!("Reset to {default}")),
-                    )
-                    .clicked()
-                {
-                    self.mount_drive(drive, default.to_string());
-                    ui.close();
-                }
-            });
-        }
-        ui.label("Unprefixed names use A:; LOAD \"B:NAME\" uses B:.");
-    }
-
-    fn drive_mount_label(&self, drive: usize) -> String {
-        match self.emu.drive_root_path(drive) {
-            Some(path) if path.is_empty() => "(root)".to_string(),
-            Some(path) => path,
-            None => self.emu.drive_mount(drive).to_string(),
-        }
-    }
-
-    fn mount_drive(&mut self, drive: usize, mount: String) {
-        if crate::files::normalize(&mount).is_ok() {
-            let _ = self.emu.files().mkdir(&mount);
-        }
-        self.emu.set_drive_mount(drive, mount);
-        self.save_app_state();
     }
 
     pub fn set_audio_status(&mut self, status: String) {
@@ -1588,8 +1509,7 @@ impl EmuApp {
             egui::MenuBar::new().ui(ui, |ui| {
                 self.draw_file_menu(ui);
                 self.draw_machine_menu(ui);
-                self.draw_tape_menu(ui);
-                self.draw_disk_menu(ui);
+                self.draw_devices_menu(ui);
                 self.draw_view_menu(ui);
                 self.draw_help_menu(ui);
             });
@@ -1746,353 +1666,6 @@ impl EmuApp {
                 ui.close();
             }
             _ => {}
-        }
-    }
-
-    fn draw_tape_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("Tape", |ui| {
-            if self.emu.system() != System::Tvc {
-                self.draw_machine_tape_menu(ui);
-                return;
-            }
-            if ui.button("Open Tape File...").clicked() {
-                self.load_tape_dialog(ui.ctx().clone());
-                ui.close();
-            }
-
-            self.draw_recent_tapes(ui);
-
-            ui.separator();
-
-            let entries = media_entries(&self.emu.progs, |entry| entry.is_cas);
-            if entries.is_empty() {
-                ui.add_enabled(false, egui::Label::new("No tape images"));
-            } else {
-                for (index, name) in entries {
-                    if ui
-                        .selectable_label(self.emu.selected_prog == index, name)
-                        .clicked()
-                    {
-                        self.emu.selected_prog = index;
-                        self.emu.play_tape();
-                        self.save_app_state();
-                        ui.close();
-                    }
-                }
-            }
-
-            ui.separator();
-            let tape_selected = selected_media_matches(&self.emu, |entry| entry.is_cas);
-            let tape_injectable = self.emu.can_inject_tape();
-            if ui
-                .add_enabled(tape_injectable, egui::Button::new("Inject"))
-                .clicked()
-            {
-                match self.emu.inject_tape() {
-                    Ok(()) => {
-                        self.file_status = self
-                            .emu
-                            .loaded_tape
-                            .as_ref()
-                            .map(|name| format!("Injected tape: {name}"));
-                        self.save_app_state();
-                    }
-                    Err(err) => {
-                        self.file_status = Some(format!("Tape injection failed: {err}"));
-                    }
-                }
-                ui.close();
-            }
-
-            if self.emu.tvc().is_some_and(|tvc| tvc.bus.tape_play_active()) {
-                if ui.button("Stop").clicked() {
-                    self.emu.stop_tape();
-                    self.save_app_state();
-                    ui.close();
-                }
-            } else if ui
-                .add_enabled(tape_selected, egui::Button::new("Play"))
-                .clicked()
-            {
-                self.emu.play_tape();
-                self.save_app_state();
-                ui.close();
-            }
-        });
-    }
-
-    /// Recent tapes that the current system can load.
-    fn draw_recent_tapes(&mut self, ui: &mut egui::Ui) {
-        let system = self.emu.system();
-
-        #[cfg(target_arch = "wasm32")]
-        {
-            let recents: Vec<_> = self
-                .emu
-                .recent_tapes_wasm
-                .iter()
-                .filter(|recent| is_tape_for_system(&recent.name, system))
-                .cloned()
-                .collect();
-            if !recents.is_empty() {
-                ui.separator();
-                ui.label("Recent Tapes:");
-                for recent in recents {
-                    if ui.button(&recent.name).clicked() {
-                        if let Err(err) = self.emu.play_tape_bytes(&recent.name, &recent.bytes) {
-                            self.file_status = Some(format!("Tape load failed: {}", err));
-                        } else {
-                            self.persist_wasm_recent("tape", recent, ui.ctx().clone());
-                        }
-                        ui.close();
-                    }
-                }
-                if ui.button("Clear Recent Tapes").clicked() {
-                    self.clear_wasm_recents("tape", ui.ctx().clone());
-                    ui.close();
-                }
-            }
-        }
-
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let recents: Vec<_> = self
-                .emu
-                .recent_tapes
-                .iter()
-                .filter(|path| is_tape_for_system(path, system))
-                .cloned()
-                .collect();
-            if !recents.is_empty() {
-                ui.separator();
-                ui.label("Recent Tapes:");
-                for path_str in recents {
-                    let display_name = std::path::Path::new(&path_str)
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| path_str.clone());
-
-                    if ui.button(display_name).clicked() {
-                        let path = std::path::Path::new(&path_str);
-                        if let Err(err) = self.emu.play_tape_file_path(path) {
-                            self.file_status = Some(format!("Tape load failed: {}", err));
-                        } else {
-                            self.save_app_state();
-                        }
-                        ui.close();
-                    }
-                }
-            }
-        }
-    }
-
-    /// Tape menu for the Zx82 and CPC, which play TZX/CDT/TAP images.
-    fn draw_machine_tape_menu(&mut self, ui: &mut egui::Ui) {
-        if ui.button("Open Tape File...").clicked() {
-            self.load_tape_dialog(ui.ctx().clone());
-            ui.close();
-        }
-        self.draw_recent_tapes(ui);
-        let Some(player) = self.emu.tape_player() else {
-            ui.separator();
-            ui.add_enabled(false, egui::Label::new("No tape inserted"));
-            return;
-        };
-        let (playing, finished) = (player.is_playing(), player.is_finished());
-        ui.separator();
-        for description in &player.tape().descriptions {
-            ui.label(description);
-        }
-        if playing {
-            if ui.button("Stop").clicked() {
-                if let Some(player) = self.emu.tape_player_mut() {
-                    player.stop();
-                }
-                ui.close();
-            }
-        } else if ui
-            .add_enabled(!finished, egui::Button::new("Play"))
-            .clicked()
-        {
-            if let Some(player) = self.emu.tape_player_mut() {
-                player.play();
-            }
-            ui.close();
-        }
-        if ui.button("Rewind").clicked() {
-            let is_cpc = self.emu.system() == System::Cpc;
-            if let Some(player) = self.emu.tape_player_mut() {
-                player.rewind();
-                if is_cpc {
-                    // The CPC's PLAY key stays down; the motor relay gates it.
-                    player.play();
-                }
-            }
-            ui.close();
-        }
-        if ui.button("Eject").clicked() {
-            self.emu.eject_machine_tape();
-            ui.close();
-        }
-    }
-
-    fn draw_disk_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("Disk", |ui| {
-            if self.emu.system() != System::Tvc {
-                ui.label(format!(
-                    "Disk controls are not implemented for {}.",
-                    self.emu.system_label()
-                ));
-                return;
-            }
-
-            let host_drives = !self
-                .emu
-                .machine_type
-                .slots_with(ExpansionCard::HostFile)
-                .is_empty();
-            if host_drives {
-                ui.label("Host file drives:");
-                self.draw_host_drive_menus(ui);
-                if self.emu.disk_unit_count() > 0 {
-                    ui.separator();
-                    ui.menu_button("VT-DOS Disks", |ui| self.draw_disk_image_entries(ui));
-                }
-                return;
-            }
-            self.draw_disk_image_entries(ui);
-        });
-    }
-
-    fn draw_disk_image_entries(&mut self, ui: &mut egui::Ui) {
-        {
-            for drive in 0..self.emu.disk_unit_count().max(2) {
-                ui.menu_button(format!("Drive {}", self.emu.disk_unit_label(drive)), |ui| {
-                    if ui.button("Open Disk File...").clicked() {
-                        self.load_disk_dialog(drive, ui.ctx().clone());
-                        ui.close();
-                    }
-                    for geometry in [DiskGeometry::TVC_360K, DiskGeometry::TVC_720K] {
-                        if ui.button(format!("New {} Disk", geometry.label)).clicked() {
-                            if let Err(err) = self.emu.insert_empty_disk_drive(drive, geometry) {
-                                self.file_status = Some(format!("Failed to create disk: {}", err));
-                            } else {
-                                self.save_app_state();
-                            }
-                            ui.close();
-                        }
-                    }
-
-                    let has_disk = self.emu.loaded_disk[drive].is_some();
-                    if ui
-                        .add_enabled(has_disk, egui::Button::new("Save Disk..."))
-                        .clicked()
-                    {
-                        self.save_disk_dialog(drive);
-                        ui.close();
-                    }
-                    if ui
-                        .add_enabled(has_disk, egui::Button::new("Eject"))
-                        .clicked()
-                    {
-                        self.emu.eject_disk(drive);
-                        self.save_app_state();
-                        ui.close();
-                    }
-
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        if !self.emu.recent_disks_wasm.is_empty() {
-                            ui.separator();
-                            ui.label("Recent Disks:");
-                            for recent in self.emu.recent_disks_wasm.clone() {
-                                if ui.button(&recent.name).clicked() {
-                                    if let Err(err) = self.emu.insert_disk_bytes_drive(
-                                        drive,
-                                        &recent.name,
-                                        &recent.bytes,
-                                    ) {
-                                        self.file_status =
-                                            Some(format!("Disk load failed: {}", err));
-                                    } else {
-                                        self.persist_wasm_recent("disk", recent, ui.ctx().clone());
-                                    }
-                                    ui.close();
-                                }
-                            }
-                        }
-                        if !self.emu.recent_disks_wasm.is_empty() {
-                            if ui.button("Clear Recent Disks").clicked() {
-                                self.clear_wasm_recents("disk", ui.ctx().clone());
-                                ui.close();
-                            }
-                        }
-                    }
-
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        if !self.emu.recent_disks.is_empty() {
-                            ui.separator();
-                            ui.label("Recent Disks:");
-                            for path_str in self.emu.recent_disks.clone() {
-                                let display_name = std::path::Path::new(&path_str)
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy().to_string())
-                                    .unwrap_or_else(|| path_str.clone());
-
-                                if ui.button(display_name).clicked() {
-                                    let path = std::path::Path::new(&path_str);
-                                    if let Err(err) =
-                                        self.emu.insert_disk_file_path_drive(drive, path)
-                                    {
-                                        self.file_status =
-                                            Some(format!("Disk load failed: {}", err));
-                                    } else {
-                                        self.save_app_state();
-                                    }
-                                    ui.close();
-                                }
-                            }
-                        }
-                    }
-
-                    if let Some(name) = self.emu.loaded_disk[drive].clone() {
-                        ui.separator();
-                        ui.label(format!("Loaded: {name}"));
-                    }
-                });
-            }
-
-            ui.separator();
-
-            let entries = media_entries(&self.emu.progs, |entry| entry.is_disk);
-            if entries.is_empty() {
-                ui.add_enabled(false, egui::Label::new("No built-in disk images"));
-            } else {
-                ui.label("Built-in Disks:");
-                for (index, name) in entries {
-                    if ui
-                        .selectable_label(self.emu.selected_prog == index, name)
-                        .clicked()
-                    {
-                        self.emu.selected_prog = index;
-                        self.emu.insert_selected_disk();
-                        self.save_app_state();
-                        ui.close();
-                    }
-                }
-            }
-
-            ui.separator();
-            let disk_selected = selected_media_matches(&self.emu, |entry| entry.is_disk);
-            if ui
-                .add_enabled(disk_selected, egui::Button::new("Insert"))
-                .clicked()
-            {
-                self.emu.insert_selected_disk();
-                self.save_app_state();
-                ui.close();
-            }
         }
     }
 
@@ -2342,53 +1915,7 @@ PI                           — π (3.141592654)
                          emulation time per TVC frame)",
                     );
                     ui.separator();
-                    let machine_tape = self
-                        .emu
-                        .tape_player()
-                        .filter(|player| player.is_playing())
-                        .map(|player| player.progress_percent());
-                    let tape_active = machine_tape.is_some()
-                        || self.emu.tvc().is_some_and(|tvc| tvc.bus.tape_play_active());
-                    draw_tape_led(ui, tape_active, self.emu.get_current_tape_level());
-                    let tape_name = self.emu.loaded_tape.as_deref().unwrap_or("(none)");
-                    let tape_percent = machine_tape.or_else(|| {
-                        self.emu
-                            .tvc()
-                            .and_then(|tvc| tvc.bus.tape_progress_percent())
-                    });
-                    ui.label(match tape_percent {
-                        Some(percent) => format!("Tape: {tape_name} {percent}%"),
-                        None => format!("Tape: {tape_name}"),
-                    });
-                    let mut warp = self.emu.warp_loading();
-                    if ui
-                        .add_enabled(
-                            self.emu.tape_loading(),
-                            egui::Checkbox::new(&mut warp, "Warp"),
-                        )
-                        .on_hover_text("Run at full speed while the tape is loading")
-                        .on_disabled_hover_text("Available while a tape is loading")
-                        .changed()
-                    {
-                        self.emu.set_warp_loading(warp);
-                        self.save_app_state();
-                    }
-                    ui.separator();
-                    let disks: Vec<String> = self
-                        .emu
-                        .loaded_disk
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(unit, name)| {
-                            name.as_deref()
-                                .map(|name| format!("{} {name}", self.emu.disk_unit_label(unit)))
-                        })
-                        .collect();
-                    ui.label(if disks.is_empty() {
-                        "Disk: (none)".to_string()
-                    } else {
-                        disks.join("  ")
-                    });
+                    self.draw_device_status(ui);
                     ui.separator();
                     let machine_label = if self.emu.system() == System::Tvc {
                         self.emu.machine_type.label()
@@ -2439,7 +1966,7 @@ PI                           — π (3.141592654)
             recent_tapes: self.emu.recent_tapes.clone(),
             recent_disks: self.emu.recent_disks.clone(),
             host_file_dir: None,
-            host_file_default: Some(self.emu.host_file_default()),
+            default_device: self.emu.default_device(),
             #[cfg(not(target_arch = "wasm32"))]
             root_dir: match &self.app_state_file.root_dir_override {
                 // Keep the saved root while the --root-dir one is in use.
@@ -3196,6 +2723,9 @@ fn metadata_label(ui: &mut egui::Ui, label: &str, value: &str) {
 #[cfg(test)]
 #[path = "ui_tests.rs"]
 mod tests;
+
+#[path = "devices_menu.rs"]
+mod devices_menu;
 
 fn draw_tape_led(ui: &mut egui::Ui, active: bool, level: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());

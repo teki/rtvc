@@ -33,9 +33,7 @@ fn main() -> eframe::Result<()> {
     if let Some(mount) = &state.drive_mounts[1] {
         emu.set_drive_mount(1, mount.clone());
     }
-    if let Some(enabled) = app_state_file.state.host_file_default {
-        emu.set_host_file_default(enabled);
-    }
+    emu.set_default_device(app_state_file.state.default_device);
     emu.load_roms();
     // Command-line arguments parsing
     let args = std::env::args().collect::<Vec<String>>();

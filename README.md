@@ -172,10 +172,12 @@ alkalmazás tud tömörített `.rtvcsnap.zip` fájlokat menteni, `.rtvcsnap` és
 A **Host files** bővítőkártya a programokat kazetta helyett a számítógéped egy
 mappájába menti, és onnan tölti be. A **Machine > Expansion** almenüben
 válassz egy üres csatlakozót (például `ex1`), majd a **Host files** kártyát.
-A gépazonosítóban ekkor megjelenik a `+ex1:hostfile` rész. Ha a **Use as
-default cassette device** be van jelölve (ez az alapértelmezés), a BASIC
-`LOAD "NÉV"` és `SAVE "NÉV"` utasításai és a többi kazettás parancs a mappát
-használják a kazetta helyett:
+A gépazonosítóban ekkor megjelenik a `+ex1:hostfile` rész. A kártya
+induláskor magát teszi meg betöltő-mentő eszköznek, így a BASIC `LOAD "NÉV"`
+és `SAVE "NÉV"` utasításai és a többi kazettás parancs a mappát használják a
+kazetta helyett. A **Devices** menü és az állapotsor mutatja, melyik eszköz
+az aktív, és ott lehet váltani a kazetta, a VT-DOS és a mappa között; a
+**Make default after reset** a választást reset után is megtartja:
 
 - `SAVE "HELLO"` a `hello.cas` fájlt írja, amely szabályos CAS kép, így
   kazettaként is betölthető.

@@ -2,7 +2,8 @@
 use std::io::Write;
 use std::path::PathBuf;
 
-use crate::emu::MachineType;
+use crate::devices::Device;
+use crate::emu::{ExpansionCard, MachineType};
 use crate::machine::VidModel;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -23,7 +24,9 @@ pub struct AppState {
     pub recent_disks: Vec<String>,
     /// Legacy single host file folder; read as the drive A: mount.
     pub host_file_dir: Option<String>,
-    pub host_file_default: Option<bool>,
+    /// Device set at the BASIC prompt after each reset (`default_device`);
+    /// `None` is `auto`, where the card init decides.
+    pub default_device: Option<Device>,
     /// The rtvc root folder for user files (native only).
     pub root_dir: Option<String>,
     /// Host file card drive folders: root-relative, or absolute on native.
@@ -254,6 +257,8 @@ fn write_state_file(path: &std::path::Path, state: &AppState) -> std::io::Result
 fn parse_state(text: &str) -> AppState {
     let mut state = AppState::default();
     let mut section = Section::Root;
+    let mut default_device_seen = false;
+    let mut legacy_host_file_default = None;
 
     for raw_line in text.lines() {
         let line = raw_line.trim();
@@ -300,7 +305,11 @@ fn parse_state(text: &str) -> AppState {
                     state.warp_loading = parse_bool(value).unwrap_or(state.warp_loading);
                 }
                 "host_file_dir" => state.host_file_dir = parse_string(value),
-                "host_file_default" => state.host_file_default = parse_bool(value),
+                "default_device" => {
+                    default_device_seen = true;
+                    state.default_device = parse_string(value).and_then(|id| Device::parse_id(&id));
+                }
+                "host_file_default" => legacy_host_file_default = parse_bool(value),
                 "root_dir" => state.root_dir = parse_string(value),
                 "drive_a" => state.drive_mounts[0] = parse_string(value),
                 "drive_b" => state.drive_mounts[1] = parse_string(value),
@@ -323,7 +332,23 @@ fn parse_state(text: &str) -> AppState {
         }
     }
 
+    if !default_device_seen && legacy_host_file_default == Some(false) {
+        state.default_device = Some(device_without_host_file(state.machine_type));
+    }
     state
+}
+
+/// The migration of `host_file_default = false`, which kept the host file
+/// card from claiming the device at boot: the device that is active
+/// without it, which is the highest other card or the tape.
+fn device_without_host_file(machine: Option<MachineType>) -> Device {
+    machine
+        .and_then(|machine| {
+            (0..machine.slots.len())
+                .rev()
+                .find(|&slot| matches!(machine.slots[slot], Some(card) if card != ExpansionCard::HostFile))
+        })
+        .map_or(Device::Tape, Device::Card)
 }
 
 fn host_file_lines(state: &AppState) -> String {
@@ -331,8 +356,8 @@ fn host_file_lines(state: &AppState) -> String {
     if let Some(dir) = &state.host_file_dir {
         text.push_str(&format!("host_file_dir = \"{}\"\n", escape_string(dir)));
     }
-    if let Some(enabled) = state.host_file_default {
-        text.push_str(&format!("host_file_default = {enabled}\n"));
+    if let Some(device) = state.default_device {
+        text.push_str(&format!("default_device = \"{}\"\n", device.id()));
     }
     if let Some(dir) = &state.root_dir {
         text.push_str(&format!("root_dir = \"{}\"\n", escape_string(dir)));

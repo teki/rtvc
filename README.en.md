@@ -196,9 +196,11 @@ app can save compressed `.rtvcsnap.zip` files, load `.rtvcsnap` or
 The **Host files** expansion card loads and saves programs in a folder on your
 computer instead of on tape. In **Machine > Expansion**, pick an empty slot
 (for example `ex1`) and choose **Host files**. The machine id then
-contains `+ex1:hostfile`. With **Use as default cassette device** ticked (the
-default), BASIC's `LOAD "NAME"` and `SAVE "NAME"` and the other cassette
-commands use the folder instead of the tape:
+contains `+ex1:hostfile`. The card makes itself the LOAD/SAVE device at
+boot, so BASIC's `LOAD "NAME"` and `SAVE "NAME"` and the other cassette
+commands use the folder instead of the tape. The **Devices** menu and the
+status bar show which device is active and switch between Tape, VT-DOS and
+the folder; **Make default after reset** keeps the choice across resets:
 
 - `SAVE "HELLO"` writes `hello.cas`, a normal CAS image that also loads as a
   tape.

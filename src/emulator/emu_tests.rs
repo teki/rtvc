@@ -1058,10 +1058,7 @@ fn fast_boot_warps_to_the_prompt() {
         assert!(emu.boot_warping(), "{id}: power-on starts the warp");
         let frames = warp_boot(&mut emu);
         assert!(frames < 100, "{id}: warp took {frames} frames");
-        assert!(
-            idles_at_prompt(&mut emu),
-            "{id}: ended at the prompt"
-        );
+        assert!(idles_at_prompt(&mut emu), "{id}: ended at the prompt");
 
         // One reset boots warm: not warped, so the ROM's half-second window
         // for a second RESET stays. That second reset boots cold and warps.
@@ -1144,4 +1141,137 @@ fn snapshot_load_ends_boot_warp() {
     assert!(emu.boot_warping());
     emu.load_snapshot(&snapshot).expect("snapshot loads");
     assert!(!emu.boot_warping());
+}
+
+#[test]
+fn active_device_follows_card_init_and_pokes() {
+    use crate::devices::{ActiveDevice, Device};
+    for (id, expected) in [
+        ("64kplus,tvc12", Device::Tape),
+        ("64kplus,tvc22", Device::Tape),
+        ("64kplus,tvc12,ex1:vtdos12", Device::Card(1)),
+        ("64kplus,tvc12,ex1:vtdos12,ex2:hostfile", Device::Card(2)),
+    ] {
+        let mut emu = boot_warp_emu(id, true);
+        assert_eq!(
+            emu.active_device(),
+            ActiveDevice::Unknown,
+            "{id}: before boot"
+        );
+        assert!(
+            emu.set_active_device(Device::Tape).is_err(),
+            "{id}: refused during boot"
+        );
+        warp_boot(&mut emu);
+        assert_eq!(emu.active_device(), ActiveDevice::Single(expected), "{id}");
+    }
+
+    let mut emu = boot_warp_emu("64kplus,tvc12,ex1:vtdos12", true);
+    warp_boot(&mut emu);
+    emu.write_raw_bank("u0", crate::devices::INPUT_SELECTOR, &[0x05]);
+    assert_eq!(
+        emu.active_device(),
+        ActiveDevice::Mixed {
+            input: Device::Tape,
+            output: Device::Card(1)
+        },
+        "POKE 2821,5"
+    );
+    emu.set_active_device(Device::Tape).unwrap();
+    assert_eq!(emu.active_device(), ActiveDevice::Single(Device::Tape));
+    assert!(
+        emu.set_active_device(Device::Card(3)).is_err(),
+        "empty slot"
+    );
+    emu.set_active_device(Device::Card(1)).unwrap();
+    assert_eq!(emu.active_device(), ActiveDevice::Single(Device::Card(1)));
+}
+
+#[test]
+fn save_goes_to_the_chosen_device() {
+    use crate::devices::Device;
+    let dir = std::env::temp_dir().join(format!("rtvc-save-device-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let machine = MachineType::from_id("64kplus,tvc12,ex1:vtdos12,ex2:hostfile").unwrap();
+    let mut emu = Box::new(Emu::new(machine));
+    emu.set_host_file_dir(dir.clone());
+    emu.set_fast_boot(true);
+    emu.load_roms();
+    emu.running = true;
+    warp_boot(&mut emu);
+    emu.insert_empty_disk_drive(0, DiskGeometry::TVC_360K)
+        .unwrap();
+    emu.type_text("10 PRINT 42\r");
+    run_frames(&mut emu, 100);
+
+    emu.set_active_device(Device::Card(1)).unwrap();
+    emu.type_text("SAVE \"DSK\"\r");
+    run_frames(&mut emu, 300);
+    let bytes = emu.save_disk_bytes(0).unwrap();
+    let fs = FileSystem::new(Cursor::new(bytes), FsOptions::new()).unwrap();
+    assert!(fs.root_dir().open_file("DSK.CAS").is_ok(), "VT-DOS disk");
+    drop(fs);
+
+    emu.set_active_device(Device::Card(2)).unwrap();
+    emu.type_text("SAVE \"HOST\"\r");
+    run_frames(&mut emu, 200);
+    assert!(dir.join("host.cas").exists(), "host folder");
+
+    emu.set_active_device(Device::Tape).unwrap();
+    assert!(!emu.tvc().unwrap().bus.tape_motor_on());
+    emu.type_text("SAVE \"TAPE\"\r");
+    run_frames(&mut emu, 100);
+    assert!(
+        emu.tvc().unwrap().bus.tape_motor_on(),
+        "the cassette motor runs"
+    );
+    assert!(!dir.join("tape.cas").exists());
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn boot_default_device_is_set_after_each_reset() {
+    use crate::devices::{ActiveDevice, Device};
+    // Ticks until `expected` is active; the frames it took, if it got there.
+    fn frames_until(emu: &mut Emu, expected: Device) -> Option<u32> {
+        (0..BOOT_WARP_MAX_FRAMES).find(|_| {
+            emu.tick();
+            emu.active_device() == ActiveDevice::Single(expected)
+        })
+    }
+    let mut emu = boot_warp_emu("64kplus,tvc12,ex1:vtdos12,ex2:hostfile", true);
+    warp_boot(&mut emu);
+    // Auto: the card init decides, so the host folder in ex2 wins.
+    assert_eq!(emu.active_device(), ActiveDevice::Single(Device::Card(2)));
+
+    // Cold resets with fast boot, then warm resets with and without it.
+    for (fast_boot, resets) in [(true, 2), (true, 1), (false, 1)] {
+        emu.set_fast_boot(fast_boot);
+        for default in [Device::Tape, Device::Card(1)] {
+            emu.set_default_device(Some(default));
+            for _ in 0..resets {
+                emu.reset();
+                emu.tick();
+            }
+            let frames = frames_until(&mut emu, default);
+            assert!(
+                frames.is_some(),
+                "{default:?}, fast boot {fast_boot}, resets {resets}"
+            );
+            run_frames(&mut emu, 300);
+            assert!(idles_at_prompt(&mut emu));
+            assert_eq!(
+                emu.active_device(),
+                ActiveDevice::Single(default),
+                "it stays"
+            );
+        }
+    }
+
+    // Back to auto: the card init's choice stays.
+    emu.set_default_device(None);
+    emu.reset();
+    assert!(frames_until(&mut emu, Device::Card(2)).is_some());
 }

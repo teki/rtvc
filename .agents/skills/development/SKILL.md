@@ -94,10 +94,10 @@ This skill provides step-by-step instructions and references for compiling, exec
     positional argument, or TCP `load_snapshot`) switches to the machine it
     was saved on. `cargo test --lib snapshot_round_trip` checks that restored
     Zx82 and CPC machines run on identically.
-  - Use the Tape and Disk menus to load cassette and floppy media (either from local list or by browsing for any file). Selecting an entry immediately loads it.
+  - Use the Devices menu (Tape, then each VT-DOS or host folder card) to load cassette and floppy media and to choose the active LOAD/SAVE device (either from local list or by browsing for any file). Selecting an entry immediately loads it.
   - Gamebase launches boot a clean TVC 1.2 VT-DOS machine (`GAMEBASE_MACHINE`) to the BASIC prompt with `Emu::boot_to_prompt`, attach or inject the selected media, start emulation, and type `RUN` for CAS or `LOAD "*"` for DSK.
   - Dropping a CAS, DSK, or ZIP onto the native or full web window uses the same Gamebase launch path; dropped `.rtvcsnap`, `.rtvcsnap.zip`, and `.z80` files load as states. `cargo test --lib dropped` covers the classification.
-  - The bottom status bar shows tape activity and playback percentage, loaded tape/disk media, run state, FPS, ROM state, audio status, and recent file status, plus a Reset button in the bottom right corner.
+  - The bottom status bar shows the active LOAD/SAVE device (click it to switch), tape activity and playback percentage, run state, FPS, ROM state, audio status, and recent file status, plus a Reset button in the bottom right corner.
   - Native emulator preferences are stored in `rtvc.toml`, checked in the
     current working directory first and then beside the executable. The
     versioned dock layout is stored separately in `rtvc-workspace.json` beside

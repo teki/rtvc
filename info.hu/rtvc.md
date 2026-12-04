@@ -506,8 +506,9 @@ egy `ex<slot>:<kártya>` mezőt ad hozzá (`vtdos12` vagy `hostfile`), a modul
 pedig `cart:<név>` mezőt. Ugyanez a `machine_type` az `rtvc.toml`-ban és a
 `--machine` értéke. A 0.8.11-ig használt `+`-os azonosítókat
 (`64k+tvc12+ex0:vtdos12`, ahol a `64k+` a modell) továbbra is beolvassa. Az `rtvc.toml` a gépazonosító
-mellett a `host_file_dir` (natív mappa) és a `host_file_default` (alapértelmezett
-eszköz, alapból `true`) kulcsot is tárolja. A programmodul 16 KiB-os `.crt` fájl
+mellett a `host_file_dir` (natív mappa) és a `default_device` (a reset után
+beállított betöltő-mentő eszköz: `auto`, `tape` vagy `ex<n>`; a régi
+`host_file_default` kulcsot átalakítja) kulcsot is tárolja. A programmodul 16 KiB-os `.crt` fájl
 a `roms/` könyvtárban. A BASIC automatikusan elindítja azt a modult, amelynek
 első négy bájtja `MOPS`; ilyen a `pack_man.crt` és a `VT-DOS12-CART.crt`.
 A HBF kártya és a VT-DOS programmodul külön van: a kártya a BASIC

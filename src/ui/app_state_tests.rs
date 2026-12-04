@@ -62,13 +62,13 @@ fn host_file_settings_round_trip_beside_machine_id() {
                 .with_slot(1, Some(crate::emu::ExpansionCard::HostFile)),
         ),
         host_file_dir: Some("C:\\TVC \"files\"".to_string()),
-        host_file_default: Some(false),
+        default_device: Some(crate::devices::Device::Tape),
         ..AppState::default()
     };
     let text = host_file_lines(&state);
     assert_eq!(
         text,
-        "host_file_dir = \"C:\\\\TVC \\\"files\\\"\"\nhost_file_default = false\n"
+        "host_file_dir = \"C:\\\\TVC \\\"files\\\"\"\ndefault_device = \"tape\"\n"
     );
     let parsed = parse_state(&format!(
         "machine_type = \"{}\"\n{text}",
@@ -76,8 +76,12 @@ fn host_file_settings_round_trip_beside_machine_id() {
     ));
     assert_eq!(parsed.machine_type, state.machine_type);
     assert_eq!(parsed.host_file_dir, state.host_file_dir);
-    assert_eq!(parsed.host_file_default, Some(false));
-    assert_eq!(parse_state("").host_file_default, None);
+    assert_eq!(parsed.default_device, Some(crate::devices::Device::Tape));
+    assert_eq!(parse_state("").default_device, None);
+    assert_eq!(
+        parse_state("default_device = \"auto\"\n").default_device,
+        None
+    );
 }
 
 #[test]
@@ -97,4 +101,27 @@ fn root_and_drive_mounts_round_trip() {
     assert_eq!(parsed.root_dir, state.root_dir);
     assert_eq!(parsed.drive_mounts, state.drive_mounts);
     assert_eq!(parsed.ide_files, state.ide_files);
+}
+
+#[test]
+fn host_file_default_migrates_to_default_device() {
+    use crate::devices::Device;
+    let parse = |machine: &str, value: bool| {
+        parse_state(&format!(
+            "machine_type = \"{machine}\"\nhost_file_default = {value}\n"
+        ))
+        .default_device
+    };
+    assert_eq!(parse("64kplus,tvc12,ex1:hostfile", true), None);
+    assert_eq!(
+        parse("64kplus,tvc12,ex1:hostfile", false),
+        Some(Device::Tape)
+    );
+    assert_eq!(
+        parse("64kplus,tvc12,ex1:vtdos12,ex2:hostfile", false),
+        Some(Device::Card(1))
+    );
+    let both = "machine_type = \"64kplus,tvc12,ex1:hostfile\"\n\
+                host_file_default = false\ndefault_device = \"auto\"\n";
+    assert_eq!(parse_state(both).default_device, None, "the new key wins");
 }

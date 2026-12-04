@@ -15,6 +15,8 @@ pub mod cpc;
 pub mod cpc_vid;
 #[path = "emulator/crtc.rs"]
 pub mod crtc;
+#[path = "emulator/devices.rs"]
+pub mod devices;
 #[path = "emulator/disasm.rs"]
 pub mod disasm;
 #[path = "emulator/dsk.rs"]
