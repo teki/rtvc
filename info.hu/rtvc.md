@@ -330,6 +330,24 @@ nullázásra, és kihagyja a firmware rendszerindító képernyőt, miközben me
 elvárt hívási szerződést. A javítások csak akkor kerülnek alkalmazásra, ha a fájlnév és az
 eredeti bájtok is egyeznek, és a beállítás kikapcsolása visszaállítja az eredeti bájtokat.
 
+A gyors rendszerindítás a hideg bootot is felgyorsítja (warp): bekapcsolás és
+hideg bootot indító reset után a képkockák szünet nélkül futnak (mint kazettás
+betöltéskor, `Emu::warp_active`), amíg a CPU a BASIC ROM billentyűzetre váró
+ciklusába (`KB_CHIN_WAIT`: sys `D61BH` az 1.2-n, `CA9FH` a 2.2-n) nem ér, így
+a prompt azonnal megjelenik. A javított boot kb. 50 képkocka, 1 s TVC-idő és
+nagyjából 25 ms a gépen. A warp 250 képkocka után feladja, és snapshot
+betöltése is leállítja. A meleg reset (egyetlen gombnyomás) nem gyorsul: a ROM
+meleg ágon kb. fél másodpercig vár, hogy egy második RESET hideg bootot
+indíthasson, és a warp ezt az ablakot bezárná. Az `Emu::reset` csak akkor
+gyorsít, ha a ROM hidegen fog bootolni, amit a reset előtt az U0-ból olvas: a
+`WARM_FLAG` (`0B21H`) be van állítva, vagy a `COLD_FLAG` (`0B22H`) = `FFH`. Ha
+a cartridge foglalatban crt van, nincs warp: egy `MOPS` cartridge átveszi a
+vezérlést a boottól, és lehet, hogy sosem ér a BASIC-ig. A bővítőkártyák
+(VT-DOS, host file kártya) ugyanúgy gyorsulnak.
+
+Az `rtvc --fast-boot` egy futásra bekapcsolja a gyors rendszerindítást, a
+beállítás mentése nélkül, mint a `--root-dir`.
+
 Ez a funkció szándékosan itt kerül dokumentálásra, nem pedig a hardver
 referenciában, mivel módosítja a firmware viselkedését.
 

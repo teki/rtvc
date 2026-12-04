@@ -862,6 +862,23 @@ a zero-fill and skips the firmware boot screen while preserving the calling
 contract expected by BASIC. Patches are applied only when both filename and
 original bytes match, and disabling the option restores the original bytes.
 
+Fast boot also warps cold boots: after power-on, and after a reset that boots
+cold, frames run back to back (as tape warp does, `Emu::warp_active`) until
+the CPU sits in the BASIC ROM's keyboard wait loop (`KB_CHIN_WAIT`: sys
+`D61BH` on 1.2, `CA9FH` on 2.2), so the prompt appears at once. The patched
+boot takes about 50 frames, 1 s of TVC time and roughly 25 ms on the host.
+Warp gives up after 250 frames, and a snapshot load ends it. A warm reset (a
+single press) is not warped: the ROM's warm path waits about half a second for
+a second RESET to make the boot cold, and warping would close that window.
+`Emu::reset` warps only when the ROM will boot cold, read from U0 before the
+reset: `WARM_FLAG` (`0B21H`) set, or `COLD_FLAG` (`0B22H`) = `FFH`. There is
+no warp with a crt in the cartridge socket: a `MOPS` cartridge takes over from
+the boot and may never reach BASIC. Expansion cards (VT-DOS, the host file
+card) warp as usual.
+
+`rtvc --fast-boot` turns Fast boot on for one run without saving it, like
+`--root-dir`.
+
 This feature is deliberately documented here rather than in the hardware
 reference because it modifies firmware behavior.
 

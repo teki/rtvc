@@ -37,6 +37,8 @@ pub struct AppStateFile {
     pub state: AppState,
     /// Root folder from `--root-dir`: used for this run only, never saved.
     pub root_dir_override: Option<PathBuf>,
+    /// `--fast-boot` turned Fast boot on for this run; the saved value stays.
+    pub fast_boot_override: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,6 +56,7 @@ impl AppStateFile {
             return Self {
                 state: read_state_file(&cwd_path),
                 root_dir_override: None,
+                fast_boot_override: false,
                 path: cwd_path,
             };
         }
@@ -62,6 +65,7 @@ impl AppStateFile {
             return Self {
                 state: read_state_file(&exe_path),
                 root_dir_override: None,
+                fast_boot_override: false,
                 path: exe_path,
             };
         }
@@ -70,6 +74,7 @@ impl AppStateFile {
             path: cwd_path,
             state: AppState::default(),
             root_dir_override: None,
+            fast_boot_override: false,
         }
     }
 
@@ -112,6 +117,7 @@ impl AppStateFile {
             path: PathBuf::new(),
             state,
             root_dir_override: None,
+            fast_boot_override: false,
         }
     }
 

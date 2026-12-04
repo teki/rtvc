@@ -1019,3 +1019,120 @@ fn hungarian_letters_reach_basic_12_with_their_tvc_codes() {
         [77, 0x95, 0x88]
     );
 }
+
+fn boot_warp_emu(id: &str, fast_boot: bool) -> Box<Emu> {
+    let machine = MachineType::from_id(id).expect("machine id");
+    let mut emu = Box::new(Emu::new(machine));
+    emu.set_root_dir(std::env::temp_dir().join("rtvc-boot-warp-test"));
+    emu.set_fast_boot(fast_boot);
+    emu.load_roms();
+    emu.running = true;
+    emu
+}
+
+/// Ticks while the boot warps; returns the frames it took.
+fn warp_boot(emu: &mut Emu) -> u32 {
+    let mut frames = 0;
+    while emu.warp_active() {
+        assert!(frames < BOOT_WARP_MAX_FRAMES, "boot warp did not end");
+        emu.tick();
+        frames += 1;
+    }
+    frames
+}
+
+#[test]
+fn fast_boot_warps_to_the_prompt() {
+    for id in [
+        "64k+tvc12",
+        "64k+tvc22",
+        "64k+tvc12+ex1:vtdos12+ex2:hostfile",
+    ] {
+        let mut emu = boot_warp_emu(id, true);
+        assert!(emu.boot_warping(), "{id}: power-on starts the warp");
+        let frames = warp_boot(&mut emu);
+        assert!(frames < 100, "{id}: warp took {frames} frames");
+        assert!(
+            emu.tvc().unwrap().at_keyboard_wait(),
+            "{id}: ended at the prompt"
+        );
+
+        // One reset boots warm: not warped, so the ROM's half-second window
+        // for a second RESET stays. That second reset boots cold and warps.
+        emu.reset();
+        assert!(!emu.boot_warping(), "{id}: a warm reset does not warp");
+        for _ in 0..5 {
+            emu.tick();
+        }
+        emu.reset();
+        assert!(emu.boot_warping(), "{id}: the second reset warps");
+        warp_boot(&mut emu);
+        assert!(
+            emu.tvc().unwrap().at_keyboard_wait(),
+            "{id}: prompt after the cold reset"
+        );
+    }
+}
+
+#[test]
+fn slow_boot_does_not_warp() {
+    let mut emu = boot_warp_emu("64k+tvc12", false);
+    assert!(!emu.boot_warping());
+    assert!(!emu.warp_active());
+    emu.reset();
+    assert!(!emu.boot_warping());
+}
+
+#[test]
+fn fast_boot_does_not_warp_with_a_cart() {
+    // A crt in the cartridge socket can take over from the ROM boot
+    // (pack_man never reaches BASIC), so no crt warps, including the
+    // cartridge image of VT-DOS. VT-DOS on an expansion card does warp.
+    for id in ["64k+tvc12+cart:pack_man", "64k+tvc12+cart:VT-DOS12-CART"] {
+        let mut emu = boot_warp_emu(id, true);
+        assert!(!emu.boot_warping(), "{id}: power-on");
+        emu.reset();
+        assert!(!emu.boot_warping(), "{id}: reset");
+    }
+}
+
+#[test]
+fn double_reset_still_boots_cold_with_fast_boot() {
+    let mut emu = boot_warp_emu("64k+tvc12", true);
+    warp_boot(&mut emu);
+    for _ in 0..20 {
+        emu.tick();
+    }
+    emu.write_raw_bank("u0", 0x3000, b"KEEP").unwrap();
+
+    // A single reset is warm: RAM is kept.
+    emu.reset();
+    for _ in 0..200 {
+        emu.tick();
+    }
+    assert!(emu.tvc().unwrap().at_keyboard_wait());
+    assert_eq!(emu.read_raw_bank("u0", 0x3000, 4).unwrap(), b"KEEP");
+
+    // Two quick resets: the second finds WARM_FLAG set and boots cold.
+    emu.reset();
+    for _ in 0..5 {
+        emu.tick();
+    }
+    emu.reset();
+    assert!(emu.boot_warping());
+    warp_boot(&mut emu);
+    assert_eq!(emu.read_raw_bank("u0", 0x3000, 4).unwrap(), [0; 4]);
+}
+
+#[test]
+fn snapshot_load_ends_boot_warp() {
+    let mut emu = boot_warp_emu("64k+tvc12", true);
+    warp_boot(&mut emu);
+    let snapshot = emu.save_snapshot();
+    emu.reset();
+    emu.tick();
+    emu.reset();
+    assert!(emu.boot_warping());
+    emu.load_snapshot(&snapshot).expect("snapshot loads");
+    assert!(!emu.boot_warping());
+}

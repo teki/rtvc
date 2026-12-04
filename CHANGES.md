@@ -34,6 +34,10 @@ Release notes start here. Older release history is intentionally not backfilled.
   root folder (`~/Documents/rtvc` by default; `A` and `B` unless another
   folder is mounted from the top of the Disk menu). An existing `files/`
   folder or `host_file_dir` setting stays mounted on A:.
+- Fast boot now reaches the BASIC prompt at once: power-on and a cold reset
+  (RESET pressed twice) run the patched boot at full speed. A single, warm
+  reset and machines with a crt cartridge boot as before.
+  `--fast-boot` turns Fast boot on for one run without saving it.
 - View > Developer tools (``Ctrl+` ``) turns on the docked panes; View >
   IDE Layout and Debugger Layout reset them to a preset.
 - Code editor for drive A: and B: files: IDE A:/IDE B: panes under

@@ -2419,7 +2419,12 @@ PI                           — π (3.141592654)
         AppState {
             machine_type: Some(self.emu.machine_type),
             vid_model: Some(self.emu.vid_model()),
-            fast_boot: self.emu.fast_boot(),
+            // Keep the saved value while --fast-boot holds Fast boot on.
+            fast_boot: if self.app_state_file.fast_boot_override && self.emu.fast_boot() {
+                self.app_state_file.state.fast_boot
+            } else {
+                self.emu.fast_boot()
+            },
             warp_loading: self.emu.warp_loading(),
             tape_file_name: self.emu.loaded_tape_file_name.clone(),
             tape_loaded: self.emu.loaded_tape_file_name.is_some(),
@@ -2539,8 +2544,7 @@ PI                           — π (3.141592654)
 
     /// Whether host keys go to the TVC: never while the file manager is open.
     fn machine_keys_enabled(&self) -> bool {
-        !self.file_manager.open
-            && self.workspace.accepts_machine_input(self.screen_captured)
+        !self.file_manager.open && self.workspace.accepts_machine_input(self.screen_captured)
     }
 
     /// View > Developer tools and Ctrl+`: switches between the plain screen

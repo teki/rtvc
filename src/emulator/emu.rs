@@ -33,6 +33,9 @@ const GAMEBASE_BOOT_SNAPSHOT: &[u8] = include_bytes!("../../snapshots/boot12dos.
 /// prompt. Regenerate with `cargo xtask dev-snapshot`.
 pub const DEV_BOOT_SNAPSHOT: &[u8] = include_bytes!("../../snapshots/dev12hostfile.rtvcsnap.zip");
 pub const DEV_BOOT_MACHINE: &str = "64k+tvc12+ex1:hostfile";
+/// Frames a warped boot may take before warp gives up. A fast boot reaches
+/// the prompt in about 50.
+const BOOT_WARP_MAX_FRAMES: u32 = 250;
 /// ZIP member of the dev boot snapshot holding the host file card ROM it was
 /// booted with, so a test can tell when the snapshot is stale.
 pub const DEV_BOOT_ROM_MEMBER: &str = "RTVC-HOSTFILE.ROM";
@@ -111,6 +114,8 @@ pub struct Emu {
     timed_keys: HashMap<u32, u32>,
     tvc_fast_boot: bool,
     warp_loading: bool,
+    /// Frames run since the fast boot that is being warped started.
+    boot_warp_frames: Option<u32>,
     host_file_default: bool,
     /// The rtvc root folder; host file card drives are folders inside it.
     files: Arc<dyn FileStore>,
@@ -162,6 +167,7 @@ impl Emu {
             timed_keys: HashMap::new(),
             tvc_fast_boot: false,
             warp_loading: false,
+            boot_warp_frames: None,
             host_file_default: true,
             files,
             #[cfg(not(target_arch = "wasm32"))]
@@ -340,7 +346,39 @@ impl Emu {
     }
 
     pub fn warp_active(&self) -> bool {
-        self.warp_loading && self.running && self.tape_loading()
+        self.running && (self.warp_loading && self.tape_loading() || self.boot_warping())
+    }
+
+    /// Whether a fast boot is being warped to the BASIC prompt right now.
+    /// Fast boot warps every power-on and reset on a known BASIC ROM.
+    pub fn boot_warping(&self) -> bool {
+        self.boot_warp_frames.is_some()
+    }
+
+    /// Starts warping the boot that a power-on or reset just began. Not with
+    /// a crt in the cartridge socket: a `MOPS` cartridge takes over from the
+    /// boot (a game never reaches the BASIC prompt), and telling when is not
+    /// simple. Expansion cards, VT-DOS included, are fine.
+    fn start_boot_warp(&mut self) {
+        if self.machine_type.cart.is_some() {
+            self.boot_warp_frames = None;
+            return;
+        }
+        let boots_fast = self
+            .tvc()
+            .is_some_and(|tvc| tvc.fast_boot() && tvc.knows_keyboard_wait());
+        self.boot_warp_frames = boots_fast.then_some(0);
+    }
+
+    /// Ends the boot warp once the ROM waits for a key, or gives up after
+    /// `BOOT_WARP_MAX_FRAMES` (a boot that never reaches the prompt).
+    fn advance_boot_warp(&mut self) {
+        let Some(frames) = self.boot_warp_frames else {
+            return;
+        };
+        let booted = self.tvc().is_some_and(Tvc::at_keyboard_wait);
+        self.boot_warp_frames =
+            (!booted && frames + 1 < BOOT_WARP_MAX_FRAMES).then_some(frames + 1);
     }
 
     pub fn fast_boot(&self) -> bool {
@@ -584,6 +622,7 @@ impl Emu {
 
     fn activate_machine(&mut self, machine: Machine) {
         self.tvc_fast_boot = self.fast_boot();
+        self.boot_warp_frames = None;
         self.machine = machine;
         self.roms_loaded = true;
         self.loaded_tape = None;
@@ -612,6 +651,7 @@ impl Emu {
         }
         if !hit_breakpoint {
             self.advance_timed_keys();
+            self.advance_boot_warp();
         }
         hit_breakpoint
     }
@@ -627,7 +667,26 @@ impl Emu {
     pub fn reset(&mut self) {
         self.clear_typed_text();
         self.release_timed_keys();
+        // Read before the reset: RAM survives it, and the ROM decides warm or
+        // cold from these flags.
+        let cold = self.reset_boots_cold();
         self.machine.reset();
+        if cold {
+            self.start_boot_warp();
+        } else {
+            self.boot_warp_frames = None;
+        }
+    }
+
+    /// Whether a TVC reset now boots cold. The ROM boots warm when `WARM_FLAG`
+    /// (U0 `0B21H`) is clear, and its warm path waits about half a second so
+    /// that a second RESET finds the flag set and boots cold ("press RESET
+    /// twice"). Warping a warm boot would close that window, so only cold
+    /// boots warp: `WARM_FLAG` set, or `COLD_FLAG` (U0 `0B22H`) forcing it.
+    /// A trashed RAM bridge also boots cold; that boot is just not warped.
+    fn reset_boots_cold(&self) -> bool {
+        self.read_raw_bank("u0", 0x0B21, 2)
+            .is_some_and(|flags| flags[0] != 0 || flags[1] == 0xFF)
     }
 
     fn clear_typed_text(&mut self) {
@@ -767,6 +826,7 @@ impl Emu {
         tvc.set_fast_boot(fast_boot);
         self.tvc_fast_boot = fast_boot;
         tvc.load_snapshot(data)?;
+        self.boot_warp_frames = None;
         self.loaded_tape = None;
         self.loaded_disk = Default::default();
         self.loaded_tape_file_name = None;
@@ -1031,7 +1091,13 @@ impl Emu {
         }
     }
 
+    /// Loads the machine's ROMs into a freshly created TVC: a power-on.
     pub fn load_roms(&mut self) {
+        self.place_roms();
+        self.start_boot_warp();
+    }
+
+    fn place_roms(&mut self) {
         let jobs = self.machine_type.rom_uses();
         let machine_type = self.machine_type;
         machine_type.attach_builtin_cards(self.tvc_mut().expect("TVC card setup"));

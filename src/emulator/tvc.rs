@@ -790,6 +790,16 @@ impl Tvc {
         self.bus.mmu.set_fast_boot(enabled);
     }
 
+    /// Whether the CPU sits in the BASIC ROM's keyboard wait loop, as a
+    /// booted machine does at the prompt.
+    pub fn at_keyboard_wait(&self) -> bool {
+        self.bus.mmu.in_keyboard_wait(self.z80.state.pc)
+    }
+
+    pub fn knows_keyboard_wait(&self) -> bool {
+        self.bus.mmu.knows_keyboard_wait()
+    }
+
     pub fn save_snapshot(&self) -> Vec<u8> {
         crate::tvc_snapshot::save(self)
     }

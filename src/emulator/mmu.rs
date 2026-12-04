@@ -255,6 +255,26 @@ impl TvcMmu {
         })
     }
 
+    /// Whether `addr` is inside the BASIC ROM's keyboard character wait loop
+    /// (`KB_CHIN_WAIT`), where a booted machine idles until a key arrives.
+    /// Known only for the ROMs that fast boot recognizes.
+    pub fn in_keyboard_wait(&self, addr: u16) -> bool {
+        // SYS offsets of the loop. 1.2: LD A,(HL) / OR A / JR Z at D61BH.
+        // 2.2: LD HL,0BE5H / EI / ... / JR Z,CA9FH at CA9FH, which also
+        // drives the cursor blink.
+        let wait = match self.fast_boot_rom {
+            Some(FastBootRom::V1_2) => 0x161B..0x1620,
+            Some(FastBootRom::V2_2) => 0x0A9F..0x0AAE,
+            None => return false,
+        };
+        matches!(self.mapped_rom_offset(addr), Some((RomBank::Sys, offset)) if wait.contains(&offset))
+    }
+
+    /// Whether the SYS ROM is one whose keyboard wait loop is known.
+    pub fn knows_keyboard_wait(&self) -> bool {
+        self.fast_boot_rom.is_some()
+    }
+
     pub fn mapped_rom_bank(&self, addr: u16) -> Option<RomBank> {
         self.mapped_rom_offset(addr).map(|(bank, _)| bank)
     }

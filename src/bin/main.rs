@@ -60,6 +60,7 @@ fn main() -> eframe::Result<()> {
     let mut boot_zx82 = false;
     let mut port = 8080u16;
     let mut root_dir: Option<String> = None;
+    let mut fast_boot = false;
 
     let mut i = 1;
     while i < args.len() {
@@ -105,6 +106,10 @@ fn main() -> eframe::Result<()> {
                     std::process::exit(1);
                 }
             }
+            "--fast-boot" => {
+                fast_boot = true;
+                i += 1;
+            }
             "--cpc" => {
                 boot_cpc = true;
                 i += 1;
@@ -145,6 +150,9 @@ fn main() -> eframe::Result<()> {
                 println!(
                     "  --root-dir <path>      Use this rtvc root folder for this run (not saved)"
                 );
+                println!(
+                    "  --fast-boot            Turn on Fast boot for this run: patched boot, warped to the BASIC prompt (not saved)"
+                );
                 println!("  --cpc                  Boot the experimental Amstrad CPC 464");
                 println!("  --zx82                 Boot the Zx82 (ZX Spectrum 48K)");
                 println!("  -H, --headless         Enable headless execution mode");
@@ -173,6 +181,13 @@ fn main() -> eframe::Result<()> {
         let dir = std::path::PathBuf::from(dir);
         emu.set_root_dir(dir.clone());
         app_state_file.root_dir_override = Some(dir);
+    }
+
+    if fast_boot && !emu.fast_boot() {
+        // The boot has not run yet; restart it patched and warped.
+        app_state_file.fast_boot_override = true;
+        emu.set_fast_boot(true);
+        emu.reset();
     }
 
     let mut loaded_snapshot = false;
