@@ -41,6 +41,12 @@ implementation order, limitations, and focused validation.
   panes on the host file card's A:/B: folders, one rtvc root folder, a
   two-panel file manager with DSK support, a dev boot snapshot for Run, and
   later image, sound, and source-level debugging (design)
+- [Play and Developer Views, Projects](workspace-modes.md) — one machine,
+  Play and Developer views with Debug/IDE layout presets, one IDE pane,
+  projects with `project.toml` and an entry file, the host file card on the
+  project folder, a LOAD/SAVE device selector, and Run on the project's
+  machine (design)
+  ([user stories](workspace-modes-stories.md))
 - [Expansion Card Abstraction and Host File Device](expansion-cards-and-host-file-device.md)
   ([progress](expansion-cards-and-host-file-device-progress.md))
 - [Frame History Debugger](frame-history-debugger.md)
@@ -55,4 +61,7 @@ implementation order, limitations, and focused validation.
   CAS output, local labels, structs, and macros, ranked from a survey of
   popular 8-bit assemblers
   ([progress](rtvc-asm-workflow-improvements-progress.md))
+- [TVC Tapes as TZX (`.tvt`)](tvc-tzx-tape.md) — TZX-based TVC tape images
+  with several named files, buffered blocks, a block list with seeking,
+  `SAVE` recording, and `.cas` kept as an input format (design)
 - [TVC Video Signal Pipeline and Television Sync](tvc-video-signal-pipeline.md)

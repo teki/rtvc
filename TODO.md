@@ -43,6 +43,11 @@ Open issues and planned improvements for the TVC emulator.
   - Keep emulator preferences and general workspace layout independent from
     project-specific state.
 
+- [ ] Add projects (`project.toml`, entry file) with a single IDE pane, Debug
+  and IDE layout presets, the host file card on the project folder, and a
+  LOAD/SAVE device selector. See the
+  [Play and Developer Views plan](.agents/plans/workspace-modes.md).
+
 - [ ] Extend the IDE panes. See the
   [Integrated Editors plan](.agents/plans/editors.md) and
   [progress record](.agents/plans/editors-progress.md).
@@ -156,6 +161,10 @@ Open issues and planned improvements for the TVC emulator.
 
 - [ ] Add UPM cartridge support.
 
+- [ ] TVC tapes as TZX (`.tvt`): multi-file and multi-load tapes, buffered
+  data files, a block list with seeking, `SAVE` recording, and `.cas` kept as
+  an input format. See the [TVC TZX Tape plan](.agents/plans/tvc-tzx-tape.md).
+
 - [ ] Reduce the full web bundle size before upgrading egui; the code editor
   crates need egui 0.34 or later.
 
@@ -174,3 +183,7 @@ Open issues and planned improvements for the TVC emulator.
 
 - [ ] Extend the integrated help system with further topics beyond BASIC and
   disk commands.
+
+- [ ] Re-translate [info.hu/tvc.md](info.hu/tvc.md) from
+  [info/tvc.md](info/tvc.md). It has fallen behind: for example it has no CAS
+  section and still links the removed `cas.md` and `hbf.md`.

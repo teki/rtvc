@@ -1025,6 +1025,17 @@ fn boot_warp_emu(id: &str, fast_boot: bool) -> Box<Emu> {
     emu
 }
 
+/// Whether the TVC is idling in the BASIC keyboard wait loop. A frame can end
+/// at the same raster every time, inside the interrupt handler, so this steps
+/// a few hundred instructions instead of checking the PC once.
+fn idles_at_prompt(emu: &mut Emu) -> bool {
+    let tvc = emu.tvc_mut().unwrap();
+    (0..500).any(|_| {
+        tvc.debug_step_instruction();
+        tvc.at_keyboard_wait()
+    })
+}
+
 /// Ticks while the boot warps; returns the frames it took.
 fn warp_boot(emu: &mut Emu) -> u32 {
     let mut frames = 0;
@@ -1048,7 +1059,7 @@ fn fast_boot_warps_to_the_prompt() {
         let frames = warp_boot(&mut emu);
         assert!(frames < 100, "{id}: warp took {frames} frames");
         assert!(
-            emu.tvc().unwrap().at_keyboard_wait(),
+            idles_at_prompt(&mut emu),
             "{id}: ended at the prompt"
         );
 
@@ -1063,7 +1074,7 @@ fn fast_boot_warps_to_the_prompt() {
         assert!(emu.boot_warping(), "{id}: the second reset warps");
         warp_boot(&mut emu);
         assert!(
-            emu.tvc().unwrap().at_keyboard_wait(),
+            idles_at_prompt(&mut emu),
             "{id}: prompt after the cold reset"
         );
     }
@@ -1108,7 +1119,7 @@ fn double_reset_still_boots_cold_with_fast_boot() {
     for _ in 0..200 {
         emu.tick();
     }
-    assert!(emu.tvc().unwrap().at_keyboard_wait());
+    assert!(idles_at_prompt(&mut emu));
     assert_eq!(emu.read_raw_bank("u0", 0x3000, 4).unwrap(), b"KEEP");
 
     // Two quick resets: the second finds WARM_FLAG set and boots cold.

@@ -1485,29 +1485,124 @@ This section describes the common TVC `.cas` preservation format and the
 waveform produced by the historical converter. It is a media representation,
 not a register-level hardware requirement.
 
+The format is VT-DOS's own disk file format, not a tape capture. When BASIC
+`SAVE`, `OPEN OUTPUT` or `LOAD`/`OPEN` touches a file whose extension is
+`.CAS`, VT-DOS 1.2 reads or writes the 128-byte container block and passes the
+rest of the file to the cassette routines as the cassette byte stream. A `.cas`
+therefore carries no filename, sector framing, CRC or pilot; a tape converter
+regenerates them.
+
 ### Container layout
 
 A normal CAS file has a 144-byte file header followed by payload:
 
 ```text
-offset 0x000-0x07F  128-byte block/file metadata
-offset 0x080-0x08F  16-byte application metadata
+offset 0x000-0x07F  128-byte container block (VT-DOS)
+offset 0x080-0x08F  16-byte program header (tape header block fields)
 offset 0x090...      payload
 ```
 
-The total encoded file size is derived from header words:
+Container block fields:
 
 ```text
-file_size = block_count * 128 + final_block_bytes
+0x000      file kind: 0x11 non-buffered, 0x01 buffered
+0x001      0x00
+0x002-003  file length in whole 128-byte records, little-endian
+0x004      bytes in the final partial record (0x00-0x7F)
+0x005-07F  0x00
+```
+
+The file length covers the whole file, container block included:
+
+```text
+file_size = record_count * 128 + final_record_bytes
 payload_size = file_size - 144
 ```
 
+VT-DOS 1.2 (HBF disk ROM page 0: the open is function 3 at `C35BH`, with the
+container check after `C415H`; the close writes the container at
+`C56DH-C5B0H`) behaves as follows:
+
+- On open for input it reads the first 128 bytes and rejects the file with
+  error `E7H` unless byte `0x000` is `11H` or `01H`. It accepts `80H` in byte
+  `0x004` as one more full record.
+- Internally it tracks the stream in 256-byte tape-style sectors. It halves
+  the record count into a sector count, and the odd record adds `80H` to the
+  final-sector byte count.
+- On close of an output it rewrites the container block at the start of the
+  file with byte `0x000` = `11H`, the record count and final-record bytes
+  rebuilt from its sector count, and zeros elsewhere. It writes `11H` even for
+  a buffered file.
+
+Counting file length in 128-byte records plus a final-record byte count
+follows CP/M. CP/M 2.2 records a file's size only in 128-byte records, and
+CP/M 3 adds an optional last-record byte count to the directory entry. VT-DOS
+uses a FAT-style disk that already stores exact byte sizes, so the record count
+is redundant there. This suggests the container comes from the UPM/CP/M side
+of the TVC's disk history, but nothing found so far confirms where it came from.
+
 Bytes are serialized least-significant bit first.
 
-### Reference pulse lengths
+### ROM write timing
 
-The following pulse lengths reproduce the established 44.1 kHz `cas2wav`
-conversion at a 3.125 MHz CPU time base:
+The BASIC 1.2 ROM times the tape signal with the sound timer (see
+[Sound and Timer](#sound-and-timer)), not with instruction loops. The block
+writer at `F972H` disables other interrupts, replaces the `0x0038` handler with
+a `RET`, sets the divisor high nibble to `0xF` and enables the timer
+interrupt. Each half period then is:
+
+```text
+FA6D  EI
+FA6E  HALT            ; wait for the timer interrupt
+FA6F  OUT (50H),A     ; toggle the cassette output
+FA71  EX AF,AF'
+FA72  OUT (04H),A     ; divisor low byte for the next half period
+FA74  IN A,(5BH)      ; restart the divider
+```
+
+A half period is the timer period for the divisor that was loaded, plus the
+fixed path from the interrupt to the restart. That path is the interrupt
+acknowledge, the `RET` at `0x0038`, `OUT (50H)`, `EX AF,AF'`, `OUT (04H)` and
+the `IN (5BH)` up to its I/O cycle, about 60 cycles in rtvc:
+
+```text
+half_period = 16 * (4096 - n) + overhead,   n = 0xF00 | low_byte
+```
+
+The low bytes are the table at `FAF3H`:
+
+| Signal | Table | Low byte | `16 * (4096 - n)` | Measured half period |
+| --- | --- | ---: | ---: | ---: |
+| pilot | `FAF3H` | `D6H` | 672 cycles | 731-732 cycles (734 rarely) |
+| data bit 1 | `FAF4H` | `DEH` | 544 cycles | 603-606 cycles |
+| data bit 0 | `FAF5H` | `CEH` | 800 cycles | 859-862 cycles |
+| sync | `FAF6H` | `BCH` | 1,088 cycles | 1,148-1,150 cycles |
+
+The measured values come from running `SAVE` in rtvc and logging the cycle of
+every `OUT (50H)`. The overhead varies by a few cycles with the interrupt
+latency out of `HALT`; MAME's TVC cassette format uses a fixed 62. Both halves of a period use the same divisor, so a bit is one full
+period of its length. A byte is eight periods, least significant bit first.
+
+Each block is written as:
+
+- **Motor start delay:** a `BC = 0` loop with no signal after the motor is
+  switched on. Measured from the motor-on write to the first pilot edge it is
+  about 3,269,000 cycles, about 1.05 s. The motor stops about 800 cycles after
+  the last edge of a block.
+- **Pilot:** `C` × 256 periods, with `C = 40` for a header block (10,240
+  periods) and `C = 20` for a data block (5,120 periods).
+- **Sync:** one period at the sync length.
+- **Bytes:** as listed in [Header block](#header-block) and
+  [Data block and sectors](#data-block-and-sectors).
+- **Tail:** five pilot periods.
+
+The CRC seed `MUDDLE` at `0x0B6F` is cleared when a file is opened or closed,
+so the CRC starts from zero.
+
+### Historical converter pulse lengths
+
+The historical 44.1 kHz `cas2wav` converter uses whole-sample half periods
+(9, 17, 11 and 8 samples). At a 3.125 MHz CPU time base they are:
 
 | Signal | High half | Low half | Period |
 | --- | ---: | ---: | ---: |
@@ -1516,8 +1611,14 @@ conversion at a 3.125 MHz CPU time base:
 | data bit 0 | 779 cycles | 779 cycles | 1,558 cycles |
 | data bit 1 | 567 cycles | 567 cycles | 1,134 cycles |
 
-A nominal second of silence in the historical converter is 22,052 samples,
-which is slightly different from exactly 44,100 samples.
+These differ from the ROM timing above: the pilot and bits are shorter and
+the sync is longer. Tapes made this way still load because the reader adapts
+(see below).
+
+The historical converter's "nominal second" of silence is 22,052 samples at
+44.1 kHz, about 0.5 s (1,562,630 cycles at 3.125 MHz), not a full second.
+The gaps below are given in these nominal seconds: two nominal seconds is
+about 1 s and one is about 0.5 s.
 
 The BASIC 1.2 ROM reader adapts to the recording speed instead of using fixed
 thresholds. It requires 1,024 consecutive pilot periods within a few counts of
@@ -1525,7 +1626,7 @@ their own average and uses that average as the bit threshold: a period shorter
 than the pilot is a 1, a longer one is a 0. It then measures the two pilot
 half periods separately and treats a half period clearly longer than the
 pilot's as the sync. A signal with consistent timing therefore still loads when
-it is somewhat faster or slower than the table above.
+it is somewhat faster or slower than the ROM's own timing.
 
 ### CRC
 
@@ -1544,7 +1645,7 @@ for each data bit:
 ### Header block
 
 ```text
-2 nominal seconds silence
+2 nominal seconds silence (about 1 s)
 10,240 pilot pulses
 1 sync pulse
 0x00, excluded from CRC
@@ -1569,14 +1670,17 @@ CRC, little-endian
 5 pilot pulses
 ```
 
-Historical converter compatibility includes a one-byte-over metadata read and
-writes zero for the generated autostart field. Emulator authors seeking exact
-compatibility with existing WAVs should account for that behavior.
+The 16 bytes from the `0x00` filler through the version byte correspond to
+the CAS application metadata at `0x080-0x08F`: `0x080` is the filler, `0x081`
+the file type, `0x082-0x083` the payload length and `0x084` the autostart byte.
+The historical converter writes zero for the generated autostart field instead
+of copying `0x084`; emulator authors seeking exact compatibility with existing
+WAVs should account for that behavior.
 
 ### Data block and sectors
 
 ```text
-1 nominal second silence
+1 nominal second silence (about 0.5 s)
 5,120 pilot pulses
 1 sync pulse
 0x00, excluded from CRC
@@ -1594,13 +1698,20 @@ Each sector then contains:
 sector number
 size byte: 0 means 256 bytes, otherwise exact final-sector size
 payload bytes
-filler: 0x00 after a full sector, 0xFF after a partial sector
+end-of-file flag: 0xFF on the last sector of the file's final block, else 0x00
 CRC, little-endian
 ```
 
+The ROM writes `EOF_FLAG` (`0x0E2B`) after the last sector of a block and
+`0x00` after the others. `CAS_CLOSE_OUT` sets it to `0xFF` before writing the
+final block, so the flag marks the end of the file, not a partial sector. The
+historical converter instead writes `0x00` after every full sector and `0xFF`
+after a partial one, which differs when the payload is a multiple of 256
+bytes.
+
 Sector 1 continues the CRC from the data-block header. CRC resets before each
-later sector. The stream ends with five pilot pulses and two nominal seconds of
-silence.
+later sector. The stream ends with five pilot pulses and two nominal seconds
+(about 1 s) of silence.
 
 ## Raw DSK Images
 

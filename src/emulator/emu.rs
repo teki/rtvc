@@ -361,6 +361,9 @@ impl Emu {
             .tvc()
             .is_some_and(|tvc| tvc.fast_boot() && tvc.knows_keyboard_wait());
         self.boot_warp_frames = boots_fast.then_some(0);
+        if let Some(tvc) = self.tvc_mut() {
+            tvc.watch_keyboard_wait(boots_fast);
+        }
     }
 
     /// Ends the boot warp once the ROM waits for a key, or gives up after
@@ -369,7 +372,7 @@ impl Emu {
         let Some(frames) = self.boot_warp_frames else {
             return;
         };
-        let booted = self.tvc().is_some_and(Tvc::at_keyboard_wait);
+        let booted = self.tvc().is_some_and(Tvc::keyboard_wait_seen);
         self.boot_warp_frames =
             (!booted && frames + 1 < BOOT_WARP_MAX_FRAMES).then_some(frames + 1);
     }
@@ -1855,12 +1858,18 @@ impl Emu {
         }
         self.running = true;
         let mut booted = false;
+        if let Some(tvc) = self.tvc_mut() {
+            tvc.watch_keyboard_wait(true);
+        }
         for _ in 0..BOOT_WARP_MAX_FRAMES {
             self.tick();
-            if self.tvc().is_some_and(Tvc::at_keyboard_wait) {
+            if self.tvc().is_some_and(Tvc::keyboard_wait_seen) {
                 booted = true;
                 break;
             }
+        }
+        if let Some(tvc) = self.tvc_mut() {
+            tvc.watch_keyboard_wait(false);
         }
         self.running = false;
         self.boot_warp_frames = None;

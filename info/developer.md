@@ -76,6 +76,36 @@ Game-porting and VT-DOS software techniques are maintained in the standalone
 `tvc-ports` knowledge base. This document retains only emulator-specific
 workflow findings.
 
+## PC at the End of a Frame
+
+A TVC step ends when a TV picture completes, which is locked to the cursor
+interrupt. The PC after `tick` is therefore often inside the interrupt
+handler (for example the expansion-card dispatcher at `F240H`) on every
+frame. Do not decide what the program is doing from that one PC. Fast boot
+watches for the keyboard wait loop instruction by instruction
+(`Tvc::watch_keyboard_wait`), and tests step a few hundred instructions
+(`idles_at_prompt`) before checking the PC.
+
+## Measuring Cassette Output
+
+To time what the ROM writes to tape, run `SAVE` in a headless emulator and
+read the instruction trace over the TCP debugger:
+
+- The default configuration has the VT-DOS disk card, which takes over
+  `SAVE`. `POKE 2829,5` sends output back to the cassette (see
+  [vt-dos.md](vt-dos.md#cassette-and-floppy-simultaneous-use)).
+- Start the trace, press Return on `SAVE "name"`, then repeat
+  `run_frames` 5 and `instruction_trace_list` with `port_writes_only` and
+  `after_sequence` paging, then `instruction_trace_clear`. Every toggle is an
+  `OUT (50H)` at `FA6FH`; its `clock` gives the edge time.
+- Keep the windows short. The ROM waits for each half period with `HALT`, and
+  every `HALT` cycle is a trace entry, so 20 frames overflow the
+  1,000,000-entry trace and the oldest toggles of each window are silently
+  dropped. Check the result: a header block has exactly 20,956 toggles for a
+  one-character name.
+- Start the emulator from the repository folder, or it finds no ROMs and runs
+  `NOP`s with every register at `FFFFH`.
+
 ## OCR reference corpus
 
 Three books are in this tree, proofread against their scans, in

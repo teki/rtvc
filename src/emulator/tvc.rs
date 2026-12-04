@@ -718,6 +718,9 @@ pub struct Tvc {
     pub(crate) vid_model: VidModel,
     pub(crate) clock: u64,
     sync_timeout_frames: u32,
+    // While a boot is warped: whether the PC has entered the BASIC keyboard
+    // wait loop. `None` when nobody is watching.
+    keyboard_wait_watch: Option<bool>,
     breakpoints: HashSet<u16>,
     /// Physical ROM landmarks: (bank, bank-offset) pairs. Offsets are used
     /// instead of CPU addresses so a landmark fires in any paging view.
@@ -756,6 +759,7 @@ impl Tvc {
             vid_model,
             clock: 0,
             sync_timeout_frames: 0,
+            keyboard_wait_watch: None,
             breakpoints: HashSet::new(),
             tracepoints: HashSet::new(),
             trace_events: Vec::new(),
@@ -794,6 +798,18 @@ impl Tvc {
     /// booted machine does at the prompt.
     pub fn at_keyboard_wait(&self) -> bool {
         self.bus.mmu.in_keyboard_wait(self.z80.state.pc)
+    }
+
+    /// Starts or stops watching for the keyboard wait loop instruction by
+    /// instruction. A frame may end at the same raster every time, inside the
+    /// interrupt handler, so the PC at the end of a frame is not enough.
+    pub fn watch_keyboard_wait(&mut self, watch: bool) {
+        self.keyboard_wait_watch = watch.then_some(false);
+    }
+
+    /// Whether the PC has been in the keyboard wait loop since watching began.
+    pub fn keyboard_wait_seen(&self) -> bool {
+        self.keyboard_wait_watch == Some(true) || self.at_keyboard_wait()
     }
 
     pub fn knows_keyboard_wait(&self) -> bool {
@@ -1137,6 +1153,9 @@ impl Tvc {
 
             if self.breakpoints.contains(&self.z80.state.pc) {
                 do_break = true;
+            }
+            if self.keyboard_wait_watch == Some(false) && self.at_keyboard_wait() {
+                self.keyboard_wait_watch = Some(true);
             }
 
             elapsed += instruction_time;

@@ -93,6 +93,11 @@ SAVE"PROG1"           ' saves to PROG1.CAS on current drive
 SAVE"B:\KONY\PROG1"  ' saves to \KONY\PROG1.CAS on drive B:
 ```
 
+A `.CAS` file on disk starts with a 128-byte container block written by
+VT-DOS, followed by the cassette byte stream. This is the same `.cas` format
+used for tape images; see
+[CAS Cassette Representation](tvc.md#cas-cassette-representation).
+
 ### Verifying a save
 
 ```basic

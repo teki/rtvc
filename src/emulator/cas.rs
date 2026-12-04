@@ -269,9 +269,9 @@ impl TapeBitstreamGenerator {
             return Err("Invalid CAS file: Payload size mismatch.".to_string());
         }
 
-        // Match the historical cas2wav converter's header read positions. Its
-        // Pascal seek loop overshoots by one byte, so these fields start at
-        // 0x81 rather than 0x80.
+        // The 16-byte program header at 0x80 mirrors the tape header block
+        // after the filename: 0x80 is the 0x00 filler byte, so the file type
+        // is at 0x81 and the autostart byte at 0x84.
         let typecas = data[0x81];
         let _casauto = data[0x84];
 
