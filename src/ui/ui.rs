@@ -2417,7 +2417,13 @@ PI                           — π (3.141592654)
 
     fn current_app_state(&self) -> AppState {
         AppState {
-            machine_type: Some(self.emu.machine_type),
+            // Keep the saved machine while the --machine one is in use.
+            machine_type: match self.app_state_file.machine_override {
+                Some(machine) if machine == self.emu.machine_type => {
+                    self.app_state_file.state.machine_type
+                }
+                _ => Some(self.emu.machine_type),
+            },
             vid_model: Some(self.emu.vid_model()),
             // Keep the saved value while --fast-boot holds Fast boot on.
             fast_boot: if self.app_state_file.fast_boot_override && self.emu.fast_boot() {

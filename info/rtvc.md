@@ -738,8 +738,9 @@ only while Developer tools are on; Simple mode shows just the Screen.
   not out of the root; a leading `/` starts at the root). Build writes
   `<stem>.cas` and, for ASM, `<stem>.toml` (`rtvc-asm-v1`, written by
   `asm::render_rtvc_asm_v1`, shared with `rtvc-asm`) beside the source.
-- Run (`Ctrl+R`, `Ctrl+Enter`; web shows `Ctrl+Enter`) restores the dev boot
-  snapshot, injects the CAS, types `RUN` (`Emu::run_program`), and gives the
+- Run (`Ctrl+R`, `Ctrl+Enter`; web shows `Ctrl+Enter`) boots a fresh
+  `DEV_BOOT_MACHINE` (`64kplus,tvc12,ex1:hostfile`, slot 0 left free for an
+  HBF card) to the BASIC prompt with `Emu::boot_to_prompt`, injects the CAS, types `RUN` (`Emu::run_program`), and gives the
   Screen the keyboard by capturing it. **Run without reset** (`Ctrl+Shift+R`, or Shift-click
   Run) injects into the current TVC instead; there is no check yet that it
   is at the BASIC prompt. Errors (`file:line: message`) appear under the tool
@@ -771,8 +772,10 @@ only while Developer tools are on; Simple mode shows just the Screen.
 
 ### Gamebase
 
-Gamebase launches load the embedded clean VT-DOS boot snapshot, choose the
-matching TVC 1.2 VT-DOS machine, attach or inject media, start emulation, and
+Gamebase launches boot a fresh TVC 1.2 VT-DOS machine (`GAMEBASE_MACHINE`,
+`64kplus,tvc12,ex0:vtdos12`) to the BASIC prompt with `Emu::boot_to_prompt`
+(a fast boot run at once, whatever the Fast boot setting), attach or inject
+media, start emulation, and
 type `RUN` for CAS or `LOAD "*"` for DSK. The launched archive member is
 written to `gamebase/<archive stem>/<file>` in the root folder (names reduced
 to `A-Z a-z 0-9 - _ .`), on native and web; native then attaches that file,
@@ -949,22 +952,15 @@ inserted tape, keys, and the frontend video model are not stored; the
 current video model applies.
 
 Native save/load accepts raw `.rtvcsnap` and ZIP-wrapped
-`.rtvcsnap.zip`. The checked-in
-[boot12dos.rtvcsnap.zip](../snapshots/boot12dos.rtvcsnap.zip) is a stable
-post-boot fixture and the Gamebase launch base.
-[dev12hostfile.rtvcsnap.zip](../snapshots/dev12hostfile.rtvcsnap.zip) is
-the IDE's dev boot snapshot (`Emu::load_dev_boot`): machine
-`64k+tvc12+ex1:hostfile` at the BASIC 1.2 prompt, slot 0 left free for an HBF
-card. It is embedded like the Gamebase one; loading it attaches the host file
-card to the current A: and B: mounts, because drive folders are settings, not
-snapshot state. The card ROM is read from the build, not from snapshots, but
-the booted RAM holds the ROM's device table entry, so the ZIP also stores the
-ROM it booted with (`RTVC-HOSTFILE.ROM`) and a unit test fails when it differs
-from the current build. `cargo xtask dev-snapshot` regenerates it: the hidden
-`rtvc --write-dev-snapshot <path>` boots with fast boot until the card's
-`FILE` device is registered, runs 100 more frames, and saves. Fast boot
-matters: without it the firmware boot screen waits for a key, and the first
-keys typed after loading the snapshot (the IDE's `RUN`) would be swallowed.
+`.rtvcsnap.zip`. No boot snapshots are shipped: a clean machine at the BASIC
+prompt comes from `Emu::boot_to_prompt(machine)`, which powers on a fresh
+machine without media and runs its fast boot until the ROM waits for a key
+(about 50 frames, 25 ms on the host). It boots fast whatever the Fast boot
+setting is and restores the setting afterwards. Fast boot also skips the
+firmware boot screen, which would otherwise wait for a key and swallow the
+first typed keys. Gamebase launches, the IDE's Run, `-i` without a snapshot,
+and tests use it. The host file card on the booted machine serves the
+current A: and B: mounts.
 
 `cargo bundle-web <snapshot>` creates a lightweight static snapshot player.
 `cargo xtask bundle-web-skeleton` builds the player without an embedded
@@ -1243,9 +1239,13 @@ may be fitted. Slot `ex0` is I/O `0x10-0x1F`, connector CH1. System and Video
 are single rows of choices, so the top level stays short.
 
 A preset stays highlighted while the machine matches it. Any other mix is
-shown by its id, for example `64ktvc12+ex1:vtdos12+cart:pack_man`. Each card
-adds a `+ex<slot>:<card>` part, with card names `vtdos12` and `hostfile`;
-naming a slot twice or an unknown card makes the id invalid.
+shown by its id, for example `64k,tvc12,ex1:vtdos12,cart:pack_man`. The id
+is comma separated: the model (`64k` or `64kplus`), the BASIC ROM (`tvc12` or
+`tvc22`), an `ex<slot>:<card>` field per filled slot, with card names
+`vtdos12` and `hostfile`, and `cart:<stem>`. Naming a slot twice or an unknown
+card makes the id invalid. The same id is `machine_type` in `rtvc.toml` and
+the value of `--machine`. The `+`-separated ids of 0.8.11 and older
+(`64k+tvc12+ex0:vtdos12`, where `64k+` is the model) are still read.
 
 `rtvc.toml` also stores the host file card settings beside the machine id:
 `host_file_default` (claim channel 5 at boot; default `true`, applied after

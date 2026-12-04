@@ -199,15 +199,18 @@ Telepíts egy friss Rust toolchaint, majd futtasd:
 cargo run --bin rtvc
 ```
 
-Indítás snapshotból:
+Indítás adott géppel és gyors rendszerindítással:
 
 ```bash
-cargo run --bin rtvc -- snapshots/boot12dos.rtvcsnap.zip
+cargo run --bin rtvc -- --machine 64kplus,tvc12,ex0:vtdos12 --fast-boot
 ```
 
-A `snapshots/boot12dos.rtvcsnap.zip` egy tiszta, teljesen elindított TVC 1.2
-VT-DOS gépállapot. Olyan tesztekhez használható, amelyeknél nem szükséges
-kivárni a gép normál indulását.
+A `--machine` (`-m`) erre az egy futásra választ gépet, ugyanazzal az
+azonosítóval, mint a `machine_type` az `rtvc.toml`-ban: modell (`64k` vagy
+`64kplus`), BASIC ROM (`tvc12`, `tvc22`), majd a kártyák (`ex<slot>:<kártya>`)
+és a cartridge (`cart:<név>`), vesszővel elválasztva. A `--fast-boot` erre a
+futásra bekapcsolja a gyors rendszerindítást: a gép azonnal a BASIC promptnál
+áll. Egyik sem kerül mentésre.
 
 Média betöltése indításkor:
 
@@ -222,11 +225,12 @@ cargo run --bin rtvc -- -t utvonal/kazetta.cas
 cargo run --bin rtvc -- -i utvonal/kazetta.cas
 ```
 
-Nem nulla CAS autostart bájt esetén a `-i` begépeli a `RUN`-t. A kevert (kísérleti,
-fejlesztés alatt álló) C80 példákhoz indított snapshottal együtt:
+A `-i` előbb a BASIC promptig indítja a gépet, majd betölti a programot; nem
+nulla CAS autostart bájt esetén begépeli a `RUN`-t is. A kevert (kísérleti,
+fejlesztés alatt álló) C80 példákhoz:
 
 ```bash
-cargo run --bin rtvc -- snapshots/boot12dos.rtvcsnap.zip -i info/c80/out/pong.cas
+cargo run --bin rtvc -- --machine 64kplus,tvc12,ex0:vtdos12 -i info/c80/out/pong.cas
 ```
 
 Forrásból futtatáskor helyezd a ROM-fájlokat a `roms/` könyvtárba. Az
@@ -263,8 +267,8 @@ fájlokat is meg tud nyitni. A kisebb beállítások `localStorage`-ba kerülnek
 legutóbbi kazetta- és lemezadatok IndexedDB-ben tárolódnak. A natív Gamebase
 média az aktív `rtvc.toml` melletti `rtvc-media/` könyvtárba kerül.
 
-Gamebase program indításakor az emulátor automatikusan visszaállítja az
-alkalmazásba ágyazott tiszta TVC 1.2 VT-DOS snapshotot, csatlakoztatja vagy
+Gamebase program indításakor az emulátor automatikusan elindít egy tiszta TVC
+1.2 VT-DOS gépet a BASIC promptig, csatlakoztatja vagy
 injektálja a médiát, elindítja az emulációt, majd CAS esetén beírja a `RUN`,
 DSK esetén pedig a `LOAD "*"` parancsot. Ha egy CAS, DSK vagy ZIP fájlt az
 emulátor ablakára húzol, ugyanígy indul; a ráhúzott snapshotok közvetlenül

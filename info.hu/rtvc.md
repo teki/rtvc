@@ -285,8 +285,10 @@ hibakódok részletes leírása az
 
 ### Gamebase
 
-A Gamebase indítások betöltik a beágyazott tiszta VT-DOS rendszerindító pillanatképet, kiválasztják a
-megfelelő TVC 1.2 VT-DOS gépet, csatlakoztatják vagy befecskendezik a médiát, elindítják az emulációt, és
+A Gamebase indítások egy friss TVC 1.2 VT-DOS gépet (`GAMEBASE_MACHINE`,
+`64kplus,tvc12,ex0:vtdos12`) indítanak a BASIC promptig az
+`Emu::boot_to_prompt`-tal (azonnal lefutó gyors rendszerindítás, a beállítástól
+függetlenül), csatlakoztatják vagy befecskendezik a médiát, elindítják az emulációt, és
 beírják a `RUN`-t CAS esetén vagy a `LOAD "*"`-ot DSK esetén.
 
 A natív vagy a teljes webes ablakra húzott fájl ugyanezt az indítási utat
@@ -389,9 +391,12 @@ erőforrásokból építi újra, és az elérhető lemez médiát fájlnév alap
 A 2-es verzió szándékosan elutasítja az 1-es verziójú pillanatképeket.
 
 A natív mentés/betöltés támogatja a nyers `.rtvcsnap` és a ZIP-be csomagolt
-`.rtvcsnap.zip` formátumokat. A verziókövetett
-[boot12dos.rtvcsnap.zip](../snapshots/boot12dos.rtvcsnap.zip) egy stabil
-rendszerindítás utáni fixture és a Gamebase indítás alapja.
+`.rtvcsnap.zip` formátumokat. Rendszerindító pillanatképek nincsenek: a BASIC
+promptnál álló tiszta gépet az `Emu::boot_to_prompt(gép)` adja, amely
+média nélkül bekapcsol egy friss gépet, és gyors rendszerindítással addig
+futtatja, amíg a ROM billentyűre nem vár (kb. 50 képkocka, 25 ms a gépen). Ezt
+használja a Gamebase, az IDE Run gombja, a pillanatkép nélküli `-i` és a
+tesztek.
 
 A `cargo bundle-web <snapshot>` egy könnyűsúlyú statikus pillanatkép lejátszót hoz létre.
 A `cargo xtask bundle-web-skeleton` beágyazott pillanatkép nélkül építi a lejátszót.
@@ -495,8 +500,12 @@ tartomány, a CH1 csatlakozó.
 
 Amíg a gép egy előbeállításnak megfelel, az marad kijelölve. Minden más
 összeállítás az azonosítójával jelenik meg, például
-`64ktvc12+ex1:vtdos12+cart:pack_man`. Minden kártya egy `+ex<slot>:<kártya>`
-részt ad hozzá (`vtdos12` vagy `hostfile`). Az `rtvc.toml` a gépazonosító
+`64k,tvc12,ex1:vtdos12,cart:pack_man`. Az azonosító vesszővel tagolt: modell
+(`64k` vagy `64kplus`), BASIC ROM (`tvc12` vagy `tvc22`), majd minden kártya
+egy `ex<slot>:<kártya>` mezőt ad hozzá (`vtdos12` vagy `hostfile`), a modul
+pedig `cart:<név>` mezőt. Ugyanez a `machine_type` az `rtvc.toml`-ban és a
+`--machine` értéke. A 0.8.11-ig használt `+`-os azonosítókat
+(`64k+tvc12+ex0:vtdos12`, ahol a `64k+` a modell) továbbra is beolvassa. Az `rtvc.toml` a gépazonosító
 mellett a `host_file_dir` (natív mappa) és a `host_file_default` (alapértelmezett
 eszköz, alapból `true`) kulcsot is tárolja. A programmodul 16 KiB-os `.crt` fájl
 a `roms/` könyvtárban. A BASIC automatikusan elindítja azt a modult, amelynek

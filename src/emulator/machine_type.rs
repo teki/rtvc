@@ -165,32 +165,54 @@ impl MachineType {
         }
     }
 
+    /// Comma-separated machine id, as `machine_type` in `rtvc.toml` and
+    /// `--machine`: model (`64k` or `64kplus`), BASIC ROM (`tvc12`, `tvc22`),
+    /// then `ex<slot>:<card>` per filled expansion slot and `cart:<stem>`.
+    /// Example: `64kplus,tvc12,ex0:vtdos12`.
     pub fn id(&self) -> String {
-        let mut id = format!(
-            "{}{}",
-            if self.is_plus { "64k+" } else { "64k" },
+        let mut fields = vec![
+            if self.is_plus { "64kplus" } else { "64k" }.to_string(),
             match self.rom_version {
                 RomVersion::V1_2 => "tvc12",
                 RomVersion::V2_2 => "tvc22",
             }
-        );
+            .to_string(),
+        ];
         for (slot, card) in self.slots.iter().enumerate() {
             if let Some(card) = card {
-                id.push_str(&format!("+ex{slot}:{}", card.id_name()));
+                fields.push(format!("ex{slot}:{}", card.id_name()));
             }
         }
         if let Some(cart) = self.cart {
-            id.push('+');
-            id.push_str("cart:");
-            id.push_str(cart.as_str());
+            fields.push(format!("cart:{}", cart.as_str()));
         }
-        id
+        fields.join(",")
     }
 
+    /// Parses an id written by [`Self::id`], or one of the older forms still
+    /// found in settings files.
     pub fn from_id(id: &str) -> Option<Self> {
-        if let Some(machine) = Self::from_legacy_id(id) {
-            return Some(machine);
+        let mut fields = id.split(',');
+        let is_plus = match fields.next()? {
+            "64k" => false,
+            "64kplus" => true,
+            _ => return Self::from_plus_id(id).or_else(|| Self::from_legacy_id(id)),
+        };
+        let rom_version = match fields.next()? {
+            "tvc12" => RomVersion::V1_2,
+            "tvc22" => RomVersion::V2_2,
+            _ => return None,
+        };
+        let mut machine = Self::standard(is_plus, rom_version, false);
+        for field in fields {
+            machine.add_id_part(field)?;
         }
+        Some(machine)
+    }
+
+    /// The `+`-separated ids written up to 0.8.11, where the model's own `+`
+    /// (`64k+tvc12+ex0:vtdos12`, `64ktvc12`) doubled as a separator.
+    fn from_plus_id(id: &str) -> Option<Self> {
         let (is_plus, rest) = if let Some(rest) = id.strip_prefix("64k+") {
             (true, rest)
         } else if let Some(rest) = id.strip_prefix("64k") {
@@ -210,29 +232,35 @@ impl MachineType {
             return Some(machine);
         }
         for part in rest.strip_prefix('+')?.split('+') {
-            if let Some(slot) = part.strip_prefix("ex") {
-                let (index, card) = slot.split_once(':')?;
-                let index: usize = index.parse().ok()?;
-                let card = ExpansionCard::from_id_name(card)?;
-                if machine.slots.get(index)?.is_some() {
-                    return None;
-                }
-                machine.set_slot(index, Some(card));
-            } else if let Some(stem) = part.strip_prefix("cart:") {
-                if machine.cart.is_some() {
-                    return None;
-                }
-                let stem = if stem == "vtdos12" {
-                    "VT-DOS12-CART"
-                } else {
-                    stem
-                };
-                machine.cart = Some(CartId::new(stem)?);
-            } else {
-                return None;
-            }
+            machine.add_id_part(part)?;
         }
         Some(machine)
+    }
+
+    /// Adds one `ex<slot>:<card>` or `cart:<stem>` id field.
+    fn add_id_part(&mut self, part: &str) -> Option<()> {
+        if let Some(slot) = part.strip_prefix("ex") {
+            let (index, card) = slot.split_once(':')?;
+            let index: usize = index.parse().ok()?;
+            let card = ExpansionCard::from_id_name(card)?;
+            if self.slots.get(index)?.is_some() {
+                return None;
+            }
+            self.set_slot(index, Some(card));
+        } else if let Some(stem) = part.strip_prefix("cart:") {
+            if self.cart.is_some() {
+                return None;
+            }
+            let stem = if stem == "vtdos12" {
+                "VT-DOS12-CART"
+            } else {
+                stem
+            };
+            self.cart = Some(CartId::new(stem)?);
+        } else {
+            return None;
+        }
+        Some(())
     }
 
     fn from_legacy_id(id: &str) -> Option<Self> {

@@ -40,12 +40,6 @@ fn run() -> Result<(), String> {
             }
             bundle_web_full(out_dir.as_deref())
         }
-        Some("dev-snapshot") => {
-            if args.next().is_some() {
-                return Err("usage: cargo xtask dev-snapshot".to_string());
-            }
-            dev_snapshot()
-        }
         Some("rom-symbols") => {
             let check = match args.next().as_deref() {
                 None => false,
@@ -62,27 +56,10 @@ fn run() -> Result<(), String> {
             rom_symbols::rom_symbols(check)
         }
         _ => Err(
-            "usage: cargo bundle-web <snapshot.rtvcsnap>\n       cargo xtask bundle-web-skeleton [out-dir]\n       cargo xtask bundle-web-full [out-dir]\n       cargo xtask rom-symbols [--check]\n       cargo xtask dev-snapshot"
+            "usage: cargo bundle-web <snapshot.rtvcsnap>\n       cargo xtask bundle-web-skeleton [out-dir]\n       cargo xtask bundle-web-full [out-dir]\n       cargo xtask rom-symbols [--check]"
                 .to_string(),
         ),
     }
-}
-
-/// Regenerates the IDE's dev boot snapshot (64K+ BASIC 1.2 with the host
-/// file card) by booting it headless in the `rtvc` binary.
-fn dev_snapshot() -> Result<(), String> {
-    let workspace = workspace_dir()?;
-    let out = workspace.join("snapshots").join("dev12hostfile.rtvcsnap.zip");
-    run_command(
-        Command::new("cargo")
-            .current_dir(&workspace)
-            .args(["run", "--release", "--bin", "rtvc", "--"])
-            .arg("--write-dev-snapshot")
-            .arg(&out),
-        "cargo run",
-    )?;
-    println!("dev boot snapshot written to {}", out.display());
-    Ok(())
 }
 
 fn bundle_web(snapshot: &Path) -> Result<(), String> {

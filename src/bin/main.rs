@@ -4,18 +4,6 @@ use rtvc_core::{app_state, emu, ui};
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/rtvc-app-icon.png");
 
 fn main() -> eframe::Result<()> {
-    if let [_, flag, path] = std::env::args().collect::<Vec<_>>().as_slice()
-        && flag == "--write-dev-snapshot"
-    {
-        // Used by `cargo xtask dev-snapshot`; needs no settings or window.
-        match emu::make_dev_boot_snapshot().and_then(|zip| Ok(std::fs::write(path, zip)?)) {
-            Ok(()) => std::process::exit(0),
-            Err(error) => {
-                eprintln!("Error: {error}");
-                std::process::exit(1);
-            }
-        }
-    }
     let mut app_state_file = app_state::AppStateFile::load();
     let machine_type = app_state_file
         .state
@@ -61,6 +49,7 @@ fn main() -> eframe::Result<()> {
     let mut port = 8080u16;
     let mut root_dir: Option<String> = None;
     let mut fast_boot = false;
+    let mut machine_id: Option<String> = None;
 
     let mut i = 1;
     while i < args.len() {
@@ -100,6 +89,15 @@ fn main() -> eframe::Result<()> {
             "--root-dir" => {
                 if i + 1 < args.len() {
                     root_dir = Some(args[i + 1].clone());
+                    i += 2;
+                } else {
+                    eprintln!("Error: missing value for {}", args[i]);
+                    std::process::exit(1);
+                }
+            }
+            "-m" | "--machine" => {
+                if i + 1 < args.len() {
+                    machine_id = Some(args[i + 1].clone());
                     i += 2;
                 } else {
                     eprintln!("Error: missing value for {}", args[i]);
@@ -153,6 +151,12 @@ fn main() -> eframe::Result<()> {
                 println!(
                     "  --fast-boot            Turn on Fast boot for this run: patched boot, warped to the BASIC prompt (not saved)"
                 );
+                println!(
+                    "  -m, --machine <id>     Boot this TVC configuration for this run (not saved),"
+                );
+                println!(
+                    "                         as machine_type in rtvc.toml, e.g. 64kplus,tvc12,ex0:vtdos12"
+                );
                 println!("  --cpc                  Boot the experimental Amstrad CPC 464");
                 println!("  --zx82                 Boot the Zx82 (ZX Spectrum 48K)");
                 println!("  -H, --headless         Enable headless execution mode");
@@ -190,6 +194,18 @@ fn main() -> eframe::Result<()> {
         emu.reset();
     }
 
+    let machine = machine_id.map(|id| {
+        let Some(machine) = emu::MachineType::from_id(&id) else {
+            eprintln!("Error: unknown machine {id} (example: 64kplus,tvc12,ex0:vtdos12)");
+            std::process::exit(1);
+        };
+        if snapshot_to_load.is_some() || boot_cpc || boot_zx82 {
+            eprintln!("Error: --machine cannot be combined with a snapshot, --cpc or --zx82");
+            std::process::exit(1);
+        }
+        machine
+    });
+
     let mut loaded_snapshot = false;
     if let Some(snapshot_path) = snapshot_to_load {
         let snapshot_path = std::path::PathBuf::from(snapshot_path);
@@ -207,6 +223,25 @@ fn main() -> eframe::Result<()> {
     if boot_zx82 && let Err(err) = emu.switch_to_zx82() {
         eprintln!("failed to boot Zx82: {err}");
         std::process::exit(1);
+    }
+
+    let on_tvc = !loaded_snapshot && !boot_cpc && !boot_zx82;
+    if on_tvc && tape_to_inject.is_some() {
+        // Injecting needs a booted machine: boot to the prompt first.
+        let machine = machine.unwrap_or(emu.machine_type);
+        if let Err(err) = emu.boot_to_prompt(machine) {
+            eprintln!("Error: {err}");
+            std::process::exit(1);
+        }
+        emu.running = true;
+    } else if let Some(machine) = machine
+        && let Err(err) = emu.reload(machine)
+    {
+        eprintln!("Error: failed to boot {}: {err}", machine.id());
+        std::process::exit(1);
+    }
+    if let Some(machine) = machine {
+        app_state_file.machine_override = Some(machine);
     }
 
     for (drive, disk_path) in disks_to_mount.iter().enumerate() {

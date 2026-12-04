@@ -615,9 +615,9 @@ from `19EFH` (zero-filled gaps, exclusive end at most `C000H`). The compiler
 does not poke interpreter state or wrap USR.
 
 `compile.sh` writes `out/mixed.cas`. Inject it into a booted TVC 1.2 (File
-inject, or `rtvc -- snapshots/boot12dos.rtvcsnap.zip -i info/c80/out/mixed.cas`).
-`rtvc-tocas` sets CAS autostart, so `-i` types `RUN`. Cold-boot inject can race
-BASIC init; use the snapshot. BASIC cannot use the literal `-32768`; `-32767`
+inject, or `rtvc -- --machine 64kplus,tvc12,ex0:vtdos12 -i info/c80/out/mixed.cas`).
+`rtvc-tocas` sets CAS autostart, so `-i` types `RUN`. `-i` boots the machine
+to the BASIC prompt before injecting, so BASIC init cannot clear the program. BASIC cannot use the literal `-32768`; `-32767`
 is the negative boundary.
 
 C80 may read `project::basic_base`. It cannot depend on `basic_program_size`,
@@ -690,7 +690,7 @@ Same cassette layout as the mixed example: BASIC at `19EFH`, C80 at
 From the repo root:
 
 ```bash
-cargo run --bin rtvc -- snapshots/boot12dos.rtvcsnap.zip -i info/c80/out/pong.cas
+cargo run --bin rtvc -- --machine 64kplus,tvc12,ex0:vtdos12 -i info/c80/out/pong.cas
 ```
 
 Autostart inject types `RUN`. Click the Screen pane so Space and the joystick

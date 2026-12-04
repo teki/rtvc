@@ -8,30 +8,24 @@ sharp edge, debugger trick, or repository-specific convention.
 ## CAS Injection and BASIC Startup
 
 The `-i` / `--inject` command-line option writes a TVC CAS payload directly into
-the active machine's BASIC memory before normal emulation starts. For
-`BASIC_START` helper programs this means:
+the machine's BASIC memory. Without a snapshot it first boots the machine to
+the BASIC prompt (`Emu::boot_to_prompt`, a fast boot run at once), so the
+program lands in initialized BASIC/VT-DOS state. Injecting before BASIC has
+finished cold-start initialization was not reliable: BASIC clears or
+reinitializes the program area around `19EFH`. Pick the machine with
+`--machine`:
 
 ```bash
 mkdir -p target/coding
 cargo run --bin rtvc-asm -- --format cas \
   coding/tvc-interrupt-raster-probe.asm \
   -o target/coding/tvc-interrupt-raster-probe.cas
-cargo run --bin rtvc -- -i target/coding/tvc-interrupt-raster-probe.cas
-```
-
-is not reliable from a cold boot. The CAS bytes are injected before BASIC has
-finished cold-start initialization, and BASIC may later clear or reinitialize
-the program area around `19EFH`.
-
-Use a booted snapshot when testing injected `BASIC_START` programs:
-
-```bash
-cargo run --bin rtvc -- snapshots/boot12dos.rtvcsnap.zip \
+cargo run --bin rtvc -- --machine 64kplus,tvc12,ex0:vtdos12 \
   -i target/coding/tvc-interrupt-raster-probe.cas
 ```
 
-This starts from initialized BASIC/VT-DOS state and then injects the tokenized
-BASIC stub and machine-code payload. A mapped memory read can verify the result:
+This injects the tokenized BASIC stub and machine-code payload into the
+booted machine. A mapped memory read can verify the result:
 
 ```text
 19EFH: 0F 0A 00 43 9A 55 53 52 96 36 37 30 34 95 FF 00 ...
@@ -49,7 +43,7 @@ Numbered BASIC sources use the same injection path after `rtvc-basic`:
 mkdir -p target/coding
 cargo run --bin rtvc-basic -- coding/crtc-register-explorer.bas \
   -o target/coding/crtc-register-explorer.cas
-cargo run --bin rtvc -- snapshots/boot12dos.rtvcsnap.zip \
+cargo run --bin rtvc -- --machine 64kplus,tvc12,ex0:vtdos12 \
   -i target/coding/crtc-register-explorer.cas
 ```
 
@@ -63,10 +57,10 @@ injection copies to `19EFH`.
 
 The tutorial mixed, `tvc-usr`, and pong examples keep C80 at `3000H`.
 `compile.sh` runs `rtvc-tocas` on those TOMLs. Inject `info/c80/out/mixed.cas`
-(or `pong.cas`) into a booted snapshot:
+(or `pong.cas`); `-i` boots the machine to the prompt first:
 
 ```bash
-cargo run --bin rtvc -- snapshots/boot12dos.rtvcsnap.zip \
+cargo run --bin rtvc -- --machine 64kplus,tvc12,ex0:vtdos12 \
   -i info/c80/out/mixed.cas
 ```
 

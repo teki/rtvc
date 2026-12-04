@@ -316,8 +316,8 @@ fn dirty_file_backed_disk_flushes_to_host_file() {
 #[test]
 fn basic_save_writes_file_to_new_disk() {
     let mut emu = Emu::new(MachineType::standard(false, RomVersion::V2_2, false));
-    let snapshot = unzip_snapshot(GAMEBASE_BOOT_SNAPSHOT).unwrap();
-    emu.load_snapshot(&snapshot).unwrap();
+    emu.boot_to_prompt(MachineType::from_id(GAMEBASE_MACHINE).unwrap())
+        .unwrap();
     emu.insert_empty_disk_drive(0, DiskGeometry::TVC_360K)
         .unwrap();
     emu.queue_typed_text("SAVE \"DW\"\r");
@@ -335,8 +335,8 @@ fn basic_save_writes_file_to_new_disk() {
 #[test]
 fn new_720k_disk_uses_double_sided_geometry() {
     let mut emu = Emu::new(MachineType::standard(false, RomVersion::V2_2, false));
-    let snapshot = unzip_snapshot(GAMEBASE_BOOT_SNAPSHOT).unwrap();
-    emu.load_snapshot(&snapshot).unwrap();
+    emu.boot_to_prompt(MachineType::from_id(GAMEBASE_MACHINE).unwrap())
+        .unwrap();
     emu.insert_empty_disk_drive(0, DiskGeometry::TVC_720K)
         .unwrap();
 
@@ -354,8 +354,8 @@ fn new_720k_disk_uses_double_sided_geometry() {
 #[test]
 fn basic_save_writes_file_to_new_720k_disk() {
     let mut emu = Emu::new(MachineType::standard(false, RomVersion::V2_2, false));
-    let snapshot = unzip_snapshot(GAMEBASE_BOOT_SNAPSHOT).unwrap();
-    emu.load_snapshot(&snapshot).unwrap();
+    emu.boot_to_prompt(MachineType::from_id(GAMEBASE_MACHINE).unwrap())
+        .unwrap();
     emu.insert_empty_disk_drive(0, DiskGeometry::TVC_720K)
         .unwrap();
     emu.queue_typed_text("SAVE \"DW\"\r");
@@ -554,14 +554,25 @@ fn machine_ids_round_trip_presets_and_custom_mixes() {
     let custom = MachineType::standard(false, RomVersion::V1_2, false)
         .with_slot(1, Some(ExpansionCard::VtDos12))
         .with_cart("pack_man");
-    assert_eq!(custom.id(), "64ktvc12+ex1:vtdos12+cart:pack_man");
+    assert_eq!(custom.id(), "64k,tvc12,ex1:vtdos12,cart:pack_man");
     assert_eq!(MachineType::from_id(&custom.id()), Some(custom));
     assert!(custom.preset_label().is_none());
-    assert!(MachineType::from_id("64k+tvc12+ex1:vtdos12+ex1:hostfile").is_none());
-    assert!(MachineType::from_id("64k+tvc12+ex1:floppy").is_none());
-    assert!(MachineType::from_id("64ktvc12+ex4:vtdos12").is_none());
+    assert!(MachineType::from_id("64kplus,tvc12,ex1:vtdos12,ex1:hostfile").is_none());
+    assert!(MachineType::from_id("64kplus,tvc12,ex1:floppy").is_none());
+    assert!(MachineType::from_id("64k,tvc12,ex4:vtdos12").is_none());
+    assert!(MachineType::from_id("64kplus,tvc13").is_none());
+    assert!(MachineType::from_id("64kplus").is_none());
+    // The +-separated ids written up to 0.8.11 still load.
     assert_eq!(
-        MachineType::from_id("64ktvc12+cart:vtdos12")
+        MachineType::from_id("64k+tvc12+ex0:vtdos12"),
+        Some(MachineType::standard(true, RomVersion::V1_2, true))
+    );
+    assert_eq!(
+        MachineType::from_id("64ktvc12+ex1:vtdos12+cart:pack_man"),
+        Some(custom)
+    );
+    assert_eq!(
+        MachineType::from_id("64k,tvc12,cart:vtdos12")
             .and_then(|machine| machine.cart)
             .map(|cart| cart.as_str().to_string()),
         Some("VT-DOS12-CART".to_string())
@@ -575,7 +586,7 @@ fn machine_ids_and_emut_round_trip_multiple_cards() {
         .with_slot(3, Some(ExpansionCard::HostFile));
     assert_eq!(
         machine.id(),
-        "64k+tvc12+ex0:vtdos12+ex1:vtdos12+ex3:hostfile"
+        "64kplus,tvc12,ex0:vtdos12,ex1:vtdos12,ex3:hostfile"
     );
     assert_eq!(MachineType::from_id(&machine.id()), Some(machine));
     assert_eq!(machine.slots_with(ExpansionCard::VtDos12), vec![0, 1]);
@@ -922,23 +933,7 @@ fn host_file_card_drives_are_root_folders() {
 }
 
 #[test]
-fn dev_boot_snapshot_matches_the_host_file_card_rom() {
-    let mut archive = zip::ZipArchive::new(Cursor::new(DEV_BOOT_SNAPSHOT)).unwrap();
-    let mut rom = Vec::new();
-    archive
-        .by_name(DEV_BOOT_ROM_MEMBER)
-        .unwrap()
-        .read_to_end(&mut rom)
-        .unwrap();
-    assert!(
-        rom == crate::host_file::HOST_FILE_ROM,
-        "the dev boot snapshot was booted with an older host file card ROM; \
-         run `cargo xtask dev-snapshot`"
-    );
-}
-
-#[test]
-fn dev_boot_snapshot_runs_basic_with_the_current_drives() {
+fn dev_boot_runs_basic_with_the_current_drives() {
     let root = std::env::temp_dir().join(format!("rtvc-devboot-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut emu = Box::new(Emu::new(MachineType::standard(
@@ -952,7 +947,7 @@ fn dev_boot_snapshot_runs_basic_with_the_current_drives() {
     assert_eq!(emu.machine_type.id(), DEV_BOOT_MACHINE);
     assert!(!emu.running);
 
-    // Typed straight away: the snapshot is at the BASIC prompt.
+    // Typed straight away: the boot stops at the BASIC prompt.
     emu.type_text("10 PRINT 42\rSAVE \"B:DEV\"\r");
     emu.running = true;
     run_frames(&mut emu, 200);
@@ -1044,9 +1039,9 @@ fn warp_boot(emu: &mut Emu) -> u32 {
 #[test]
 fn fast_boot_warps_to_the_prompt() {
     for id in [
-        "64k+tvc12",
-        "64k+tvc22",
-        "64k+tvc12+ex1:vtdos12+ex2:hostfile",
+        "64kplus,tvc12",
+        "64kplus,tvc22",
+        "64kplus,tvc12,ex1:vtdos12,ex2:hostfile",
     ] {
         let mut emu = boot_warp_emu(id, true);
         assert!(emu.boot_warping(), "{id}: power-on starts the warp");
@@ -1076,7 +1071,7 @@ fn fast_boot_warps_to_the_prompt() {
 
 #[test]
 fn slow_boot_does_not_warp() {
-    let mut emu = boot_warp_emu("64k+tvc12", false);
+    let mut emu = boot_warp_emu("64kplus,tvc12", false);
     assert!(!emu.boot_warping());
     assert!(!emu.warp_active());
     emu.reset();
@@ -1088,7 +1083,10 @@ fn fast_boot_does_not_warp_with_a_cart() {
     // A crt in the cartridge socket can take over from the ROM boot
     // (pack_man never reaches BASIC), so no crt warps, including the
     // cartridge image of VT-DOS. VT-DOS on an expansion card does warp.
-    for id in ["64k+tvc12+cart:pack_man", "64k+tvc12+cart:VT-DOS12-CART"] {
+    for id in [
+        "64kplus,tvc12,cart:pack_man",
+        "64kplus,tvc12,cart:VT-DOS12-CART",
+    ] {
         let mut emu = boot_warp_emu(id, true);
         assert!(!emu.boot_warping(), "{id}: power-on");
         emu.reset();
@@ -1098,7 +1096,7 @@ fn fast_boot_does_not_warp_with_a_cart() {
 
 #[test]
 fn double_reset_still_boots_cold_with_fast_boot() {
-    let mut emu = boot_warp_emu("64k+tvc12", true);
+    let mut emu = boot_warp_emu("64kplus,tvc12", true);
     warp_boot(&mut emu);
     for _ in 0..20 {
         emu.tick();
@@ -1126,7 +1124,7 @@ fn double_reset_still_boots_cold_with_fast_boot() {
 
 #[test]
 fn snapshot_load_ends_boot_warp() {
-    let mut emu = boot_warp_emu("64k+tvc12", true);
+    let mut emu = boot_warp_emu("64kplus,tvc12", true);
     warp_boot(&mut emu);
     let snapshot = emu.save_snapshot();
     emu.reset();

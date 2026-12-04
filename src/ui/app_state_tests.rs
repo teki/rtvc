@@ -43,7 +43,7 @@ recent = ["Games.dsk"]
 
 #[test]
 fn parses_custom_machine_id() {
-    let state = parse_state("machine_type = \"64ktvc12+ex1:vtdos12+cart:vtdos12\"\n");
+    let state = parse_state("machine_type = \"64k,tvc12,ex1:vtdos12,cart:vtdos12\"\n");
     assert_eq!(
         state.machine_type,
         Some(

@@ -39,6 +39,8 @@ pub struct AppStateFile {
     pub root_dir_override: Option<PathBuf>,
     /// `--fast-boot` turned Fast boot on for this run; the saved value stays.
     pub fast_boot_override: bool,
+    /// Machine from `--machine`: used for this run only, never saved.
+    pub machine_override: Option<MachineType>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,6 +59,7 @@ impl AppStateFile {
                 state: read_state_file(&cwd_path),
                 root_dir_override: None,
                 fast_boot_override: false,
+                machine_override: None,
                 path: cwd_path,
             };
         }
@@ -66,6 +69,7 @@ impl AppStateFile {
                 state: read_state_file(&exe_path),
                 root_dir_override: None,
                 fast_boot_override: false,
+                machine_override: None,
                 path: exe_path,
             };
         }
@@ -75,6 +79,7 @@ impl AppStateFile {
             state: AppState::default(),
             root_dir_override: None,
             fast_boot_override: false,
+            machine_override: None,
         }
     }
 
@@ -118,6 +123,7 @@ impl AppStateFile {
             state,
             root_dir_override: None,
             fast_boot_override: false,
+            machine_override: None,
         }
     }
 

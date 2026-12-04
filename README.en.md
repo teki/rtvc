@@ -240,15 +240,17 @@ Install a recent Rust toolchain, then run:
 cargo run --bin rtvc
 ```
 
-Start from a snapshot:
+Start a given machine with fast boot:
 
 ```bash
-cargo run --bin rtvc -- snapshots/boot12dos.rtvcsnap.zip
+cargo run --bin rtvc -- --machine 64kplus,tvc12,ex0:vtdos12 --fast-boot
 ```
 
-`snapshots/boot12dos.rtvcsnap.zip` contains a clean, fully booted TVC 1.2
-VT-DOS machine. It is useful for testing when waiting for the normal machine
-boot is unnecessary.
+`--machine` (`-m`) picks the machine for this run, with the same id as
+`machine_type` in `rtvc.toml`: model (`64k` or `64kplus`), BASIC ROM (`tvc12`,
+`tvc22`), then cards (`ex<slot>:<card>`) and a cartridge (`cart:<name>`),
+separated by commas. `--fast-boot` turns Fast boot on for this run, so the
+machine is at the BASIC prompt at once. Neither is saved.
 
 Load media on startup:
 
@@ -263,11 +265,12 @@ cargo run --bin rtvc -- -t path/to/tape.cas
 cargo run --bin rtvc -- -i path/to/tape.cas
 ```
 
-A non-zero CAS autostart byte makes `-i` type `RUN`. Combine with a booted
-snapshot for mixed C80 examples (C80 is experimental):
+`-i` first boots the machine to the BASIC prompt, then injects the program;
+a non-zero CAS autostart byte makes it type `RUN` too. For mixed C80 examples
+(C80 is experimental):
 
 ```bash
-cargo run --bin rtvc -- snapshots/boot12dos.rtvcsnap.zip -i info/c80/out/pong.cas
+cargo run --bin rtvc -- --machine 64kplus,tvc12,ex0:vtdos12 -i info/c80/out/pong.cas
 ```
 
 When running from source, place ROM files in `roms/`. Optional program archives
@@ -309,7 +312,7 @@ server that allows cross-origin requests. Small web preferences use
 `localStorage`; recent tape and disk bytes use IndexedDB. Gamebase media is
 saved under `gamebase/` in the rtvc root folder (`~/Documents/rtvc` on the
 desktop, browser storage on the web). Loading a Gamebase
-title automatically starts from the clean, embedded TVC 1.2 VT-DOS snapshot,
+title automatically boots a clean TVC 1.2 VT-DOS machine to the BASIC prompt,
 attaches or injects its media, and types `RUN` for CAS or `LOAD "*"` for DSK.
 Dragging a CAS, DSK, or ZIP onto the emulator window starts it the same way;
 dropped snapshots load directly.

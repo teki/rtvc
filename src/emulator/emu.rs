@@ -28,21 +28,14 @@ use crate::tzx::{Tape, TapePlayer};
 use crate::z80::Z80State;
 use crate::zx82::Zx82;
 
-const GAMEBASE_BOOT_SNAPSHOT: &[u8] = include_bytes!("../../snapshots/boot12dos.rtvcsnap.zip");
-/// The IDE's Run starting point: [`DEV_BOOT_MACHINE`] at the BASIC 1.2
-/// prompt. Regenerate with `cargo xtask dev-snapshot`.
-pub const DEV_BOOT_SNAPSHOT: &[u8] = include_bytes!("../../snapshots/dev12hostfile.rtvcsnap.zip");
-pub const DEV_BOOT_MACHINE: &str = "64k+tvc12+ex1:hostfile";
+/// The machine the IDE's Run boots: BASIC 1.2 with the host file card in
+/// slot 1, slot 0 left free for an HBF card.
+pub const DEV_BOOT_MACHINE: &str = "64kplus,tvc12,ex1:hostfile";
+/// The machine Gamebase launches boot: BASIC 1.2 with VT-DOS in slot 0.
+pub const GAMEBASE_MACHINE: &str = "64kplus,tvc12,ex0:vtdos12";
 /// Frames a warped boot may take before warp gives up. A fast boot reaches
 /// the prompt in about 50.
 const BOOT_WARP_MAX_FRAMES: u32 = 250;
-/// ZIP member of the dev boot snapshot holding the host file card ROM it was
-/// booted with, so a test can tell when the snapshot is stale.
-pub const DEV_BOOT_ROM_MEMBER: &str = "RTVC-HOSTFILE.ROM";
-#[cfg(not(target_arch = "wasm32"))]
-const DEV_BOOT_MAX_FRAMES: usize = 3000;
-#[cfg(not(target_arch = "wasm32"))]
-const DEV_BOOT_SETTLE_FRAMES: usize = 100;
 /// Two drives for each of up to four HBF cards.
 pub const MAX_DISK_UNITS: usize = 8;
 /// Recent-list length per media kind. TVC, Zx82, and CPC tapes share one
@@ -1824,19 +1817,60 @@ impl Emu {
     }
 
     fn load_gamebase_boot(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        self.running = false;
-        let snapshot = unzip_snapshot(GAMEBASE_BOOT_SNAPSHOT)?;
-        self.load_snapshot(&snapshot)?;
-        Ok(())
+        let machine = MachineType::from_id(GAMEBASE_MACHINE).ok_or("bad Gamebase machine id")?;
+        Ok(self.boot_to_prompt(machine)?)
     }
 
-    /// Restores the dev boot snapshot, stopped. The host file card gets the
-    /// current A: and B: mounts.
+    /// Boots the dev boot machine to the BASIC prompt, stopped. The host
+    /// file card gets the current A: and B: mounts.
     pub fn load_dev_boot(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let machine = MachineType::from_id(DEV_BOOT_MACHINE).ok_or("bad dev boot machine id")?;
+        Ok(self.boot_to_prompt(machine)?)
+    }
+
+    /// Powers on a fresh `machine` with no media and runs its fast boot to
+    /// the BASIC prompt right away (about 50 frames), leaving it stopped
+    /// there. Fast boot is used for this boot whatever the setting is; the
+    /// setting is restored afterwards.
+    pub fn boot_to_prompt(&mut self, machine: MachineType) -> Result<(), String> {
+        let fast_boot = self.fast_boot();
+        self.clear_typed_text();
+        self.release_timed_keys();
         self.running = false;
-        let snapshot = unzip_snapshot(DEV_BOOT_SNAPSHOT)?;
-        self.load_snapshot(&snapshot)?;
-        Ok(())
+        self.machine_type = machine;
+        self.machine = Machine::Tvc(Tvc::new(machine.is_plus));
+        self.tvc_mut().expect("new TVC machine").set_fast_boot(true);
+        self.tvc_fast_boot = true;
+        self.roms_loaded = false;
+        self.load_roms();
+        self.loaded_tape = None;
+        self.loaded_disk = Default::default();
+        self.loaded_tape_file_name = None;
+        self.loaded_disk_file_name = Default::default();
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.loaded_tape_wasm = None;
+            self.loaded_disk_wasm = Default::default();
+            self.loaded_tape_was_injected = false;
+        }
+        self.running = true;
+        let mut booted = false;
+        for _ in 0..BOOT_WARP_MAX_FRAMES {
+            self.tick();
+            if self.tvc().is_some_and(Tvc::at_keyboard_wait) {
+                booted = true;
+                break;
+            }
+        }
+        self.running = false;
+        self.boot_warp_frames = None;
+        self.tvc_mut().expect("booted TVC").set_fast_boot(fast_boot);
+        self.tvc_fast_boot = fast_boot;
+        if booted {
+            Ok(())
+        } else {
+            Err(format!("{} did not reach the BASIC prompt", machine.id()))
+        }
     }
 
     /// The IDE's Run: injects a built CAS image and types `RUN`. With
@@ -2186,44 +2220,6 @@ pub fn zip_snapshot(snapshot: &[u8]) -> std::io::Result<Vec<u8>> {
         .compression_method(zip::CompressionMethod::Deflated);
     archive.start_file("snapshot.rtvcsnap", options)?;
     archive.write_all(snapshot)?;
-    Ok(archive.finish()?.into_inner())
-}
-
-/// Boots [`DEV_BOOT_MACHINE`] to the BASIC prompt and returns the dev boot
-/// snapshot ZIP: the snapshot plus the host file card ROM it booted with.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn make_dev_boot_snapshot() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let machine = MachineType::from_id(DEV_BOOT_MACHINE).ok_or("bad dev boot machine id")?;
-    let mut emu = Box::new(Emu::new(machine));
-    // Nothing is saved during boot; keep the user's root folder out of it.
-    emu.set_root_dir(std::env::temp_dir().join("rtvc-dev-snapshot"));
-    // Without fast boot the firmware boot screen waits for a key, and the
-    // snapshot would swallow the first keys typed after loading it.
-    emu.set_fast_boot(true);
-    emu.load_roms();
-    emu.running = true;
-    let registered = |emu: &Emu| emu.read_raw_bank("u0", 0x0070, 5).as_deref() == Some(b"\x04FILE");
-    let mut frames = 0;
-    while !registered(&emu) {
-        if frames == DEV_BOOT_MAX_FRAMES {
-            return Err("the host file card did not register its FILE device".into());
-        }
-        emu.tick();
-        frames += 1;
-    }
-    // Let BASIC print its banner and reach the prompt.
-    for _ in 0..DEV_BOOT_SETTLE_FRAMES {
-        emu.tick();
-    }
-    emu.running = false;
-    let cursor = std::io::Cursor::new(Vec::new());
-    let mut archive = zip::ZipWriter::new(cursor);
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
-    archive.start_file("snapshot.rtvcsnap", options)?;
-    archive.write_all(&emu.save_snapshot())?;
-    archive.start_file(DEV_BOOT_ROM_MEMBER, options)?;
-    archive.write_all(crate::host_file::HOST_FILE_ROM)?;
     Ok(archive.finish()?.into_inner())
 }
 

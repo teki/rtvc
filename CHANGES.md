@@ -38,6 +38,14 @@ Release notes start here. Older release history is intentionally not backfilled.
   (RESET pressed twice) run the patched boot at full speed. A single, warm
   reset and machines with a crt cartridge boot as before.
   `--fast-boot` turns Fast boot on for one run without saving it.
+- `--machine <id>` (`-m`) boots a given TVC configuration for one run, and
+  `-i` without a snapshot now boots to the BASIC prompt before injecting.
+  Machine ids are now comma separated (`64kplus,tvc12,ex0:vtdos12`); the old
+  `64k+tvc12+ex0:vtdos12` form is still read.
+- Gamebase launches and the IDE's Run boot their machine instead of loading
+  an embedded snapshot; `snapshots/boot12dos.rtvcsnap.zip`,
+  `snapshots/dev12hostfile.rtvcsnap.zip` and `cargo xtask dev-snapshot` are
+  gone.
 - View > Developer tools (``Ctrl+` ``) turns on the docked panes; View >
   IDE Layout and Debugger Layout reset them to a preset.
 - Code editor for drive A: and B: files: IDE A:/IDE B: panes under
