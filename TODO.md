@@ -32,6 +32,12 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Developer Workspace
 
+- [ ] Devices menu: merge Tape and Disk into one Devices menu (Tape, then each
+  VT-DOS or host file card), show the active `LOAD`/`SAVE` device in the
+  status bar and follow it as boot or programs change it, and let the user
+  choose it (writes the `0B05H`/`0B0DH` selectors). See the
+  [Devices Menu plan](.agents/plans/devices-menu.md).
+
 - [ ] Add lightweight developer-project management.
   - Define a project format and lifecycle for related debugger and editor state.
   - Decide where projects are stored and how users create, open, save, and

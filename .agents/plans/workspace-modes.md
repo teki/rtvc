@@ -293,7 +293,11 @@ change (`CHANGES.md` "Unreleased"):
 
 ### LOAD/SAVE device selector
 
-Story 8.
+Story 8. **Moved:** the selector, its status-bar label and the boot default
+are now designed in the [Devices Menu plan](devices-menu.md), which places
+it in a merged Devices menu and applies the default at the BASIC prompt
+instead of through the host file card's port 8. The notes below are kept for
+history.
 
 A GUI for `POKE 2821/2829`, in the Disk menu and as a status-bar label:
 
@@ -344,7 +348,8 @@ Each step builds and passes tests on its own.
    `boot_to_prompt` and `--machine` are done); Run full screen.
 5. **Host file card on the project folder.** Drop the second drive, prefix
    stripping, card snapshot v3, Disk menu label, settings migration.
-6. **LOAD/SAVE device selector.** U0 write helper, menu and status label,
+6. **LOAD/SAVE device selector.** Done by the
+   [Devices Menu plan](devices-menu.md) instead. Originally: U0 write helper, menu and status label,
    read-back, port 8 selector value in `host_file.rs` and
    `RTVC-HOSTFILE.asm` (reassemble, update the ROM test), boot default with migration from `host_file_default`,
    slot order in presets. Investigate `#6`.

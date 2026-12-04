@@ -47,6 +47,9 @@ implementation order, limitations, and focused validation.
   project folder, a LOAD/SAVE device selector, and Run on the project's
   machine (design)
   ([user stories](workspace-modes-stories.md))
+- [Devices Menu and Active Device](devices-menu.md) — one Devices menu (Tape,
+  VT-DOS, host folder), the active `LOAD`/`SAVE` device in the status bar,
+  choosing it through the class 5 selectors, and a boot default (design)
 - [Expansion Card Abstraction and Host File Device](expansion-cards-and-host-file-device.md)
   ([progress](expansion-cards-and-host-file-device-progress.md))
 - [Frame History Debugger](frame-history-debugger.md)
