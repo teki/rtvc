@@ -131,7 +131,12 @@ fn main() -> eframe::Result<()> {
                 }
             }
             "-h" | "--help" => {
-                println!("rtvc v{} - Z80 Emulator", env!("CARGO_PKG_VERSION"));
+                println!(
+                    "rtvc v{} - Videoton TV Computer emulator",
+                    env!("CARGO_PKG_VERSION")
+                );
+                println!();
+                println!("The Zx82 and CPC machines are there to help port programs to the TVC.");
                 println!();
                 println!("Usage: rtvc [options] [snapshot.rtvcsnap.zip|game.z80]");
                 println!();
@@ -153,8 +158,8 @@ fn main() -> eframe::Result<()> {
                 println!(
                     "                         as machine_type in rtvc.toml, e.g. 64kplus,tvc12,ex0:vtdos12"
                 );
-                println!("  --cpc                  Boot the experimental Amstrad CPC 464");
-                println!("  --zx82                 Boot the Zx82 (ZX Spectrum 48K)");
+                println!("  --cpc                  Boot the experimental Amstrad CPC 464 (for porting)");
+                println!("  --zx82                 Boot the Zx82, a ZX Spectrum 48K (for porting)");
                 println!("  -H, --headless         Enable headless execution mode");
                 println!(
                     "  -p, --port <port>      First TCP port to try for the debugger socket (default: 8080; bumped if busy)"
@@ -308,7 +313,7 @@ fn main() -> eframe::Result<()> {
             .with_resizable(true)
             .with_icon(app_icon)
             .with_title(format!(
-                "rtvc v{} - Z80 Emulator",
+                "rtvc v{} - Videoton TV Computer emulator",
                 env!("CARGO_PKG_VERSION")
             )),
         ..Default::default()
