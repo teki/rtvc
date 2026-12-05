@@ -4,11 +4,11 @@
 //! every edit writes it again (comments in the file are not kept).
 
 #[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
+pub use std::time::Instant;
 
 use eframe::egui::{self, Color32, Key, Modifiers, Pos2, Rect, Sense, Stroke, Vec2};
 #[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+pub use web_time::Instant;
 
 use crate::sfx::{self, Sfx, SfxError, SfxFile, SfxStep};
 
@@ -346,12 +346,24 @@ impl SfxEditor {
         });
     }
 
+    /// Moves the play position's start to when the sound is heard (the
+    /// output plays behind what it has queued).
+    pub fn set_play_start(&mut self, at: Instant) {
+        if let Some(playing) = &mut self.playing {
+            playing.started = at;
+        }
+    }
+
     /// The step under the play position, if playing.
     fn play_position(&mut self) -> Option<usize> {
         let playing = self.playing.as_ref()?;
         let effect = playing.effect;
         let shown = self.effect;
-        let ticks = (playing.started.elapsed().as_secs_f64() * 50.0) as u32;
+        let now = Instant::now();
+        if now < playing.started {
+            return None;
+        }
+        let ticks = (now.saturating_duration_since(playing.started).as_secs_f64() * 50.0) as u32;
         let sfx = self.file().effects.get(effect)?;
         if ticks > sfx.ticks() + 2 {
             self.playing = None;

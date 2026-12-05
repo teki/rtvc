@@ -278,6 +278,11 @@ impl Ide {
         self.sound_preview.take()
     }
 
+    /// When the preview taken last reaches the speakers.
+    pub fn sound_preview_started(&mut self, at: crate::sfx_editor::Instant) {
+        self.sound.set_play_start(at);
+    }
+
     pub fn take_files_changed(&mut self) -> bool {
         std::mem::take(&mut self.files_changed)
     }

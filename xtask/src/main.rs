@@ -1016,7 +1016,8 @@ const AUDIO_WORKLET_JS: &str = r#"class RtvcAudioProcessor extends AudioWorkletP
     this.queue = [];
     this.queueOffset = 0;
     this.buffered = 0;
-    this.maxBuffered = sampleRate;
+    // At most 150 ms: a backlog would otherwise stay as a permanent delay.
+    this.maxBuffered = Math.round(sampleRate * 0.15);
     this.port.onmessage = (event) => this.enqueue(event.data);
   }
 
@@ -1138,6 +1139,8 @@ globalThis.rtvcAudioResume = () => {
 globalThis.rtvcAudioPush = (samples) => {
   audioSink?.push(samples);
 };
+
+globalThis.rtvcAudioQueued = () => audioSink?.queued() ?? 0;
 
 function ensureAudioSink() {
   if (audioSink) {
@@ -1293,6 +1296,9 @@ async function createAudioSink(sampleRate) {
   node.connect(context.destination);
   const ratio = context.sampleRate / sampleRate;
   let resamplePhase = 0;
+  // When the queued sound ends, in context time, mirroring the worklet's
+  // 150 ms limit, so the app can tell how far behind the output plays.
+  let queueEnd = 0;
 
   return {
     push(samples) {
@@ -1301,7 +1307,13 @@ async function createAudioSink(sampleRate) {
       }
       const input = Float32Array.from(samples);
       const output = ratio === 1 ? input : resample(input);
+      const now = context.currentTime;
+      queueEnd = Math.min(Math.max(queueEnd, now) + output.length / context.sampleRate, now + 0.15);
       node.port.postMessage(output, [output.buffer]);
+    },
+    queued() {
+      const latency = context.outputLatency || context.baseLatency || 0;
+      return Math.max(0, queueEnd - context.currentTime) + latency;
     },
     resume() {
       if (context.state !== "running") {

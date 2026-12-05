@@ -6,8 +6,11 @@ use std::sync::{Arc, Mutex};
 #[cfg(not(target_arch = "wasm32"))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
+/// The most sound queued for the output. More is dropped from the front:
+/// production and playback run at the same rate, so a backlog from a stall
+/// or a catch-up burst would otherwise stay as a permanent delay.
 #[cfg(not(target_arch = "wasm32"))]
-const BUFFER_SECONDS: usize = 1;
+const MAX_QUEUE_SECONDS: f64 = 0.15;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub struct NativeAudioSink {
@@ -31,7 +34,7 @@ impl NativeAudioSink {
         let output_sample_rate = config.sample_rate;
         let channels = config.channels as usize;
         let queue = Arc::new(Mutex::new(VecDeque::with_capacity(
-            output_sample_rate as usize * BUFFER_SECONDS,
+            (output_sample_rate as f64 * MAX_QUEUE_SECONDS) as usize + 1,
         )));
         let queue_for_stream = Arc::clone(&queue);
         let err_fn = |err| eprintln!("audio stream error: {err}");
@@ -82,6 +85,13 @@ impl NativeAudioSink {
         Ok(())
     }
 
+    /// The sound queued and not yet played, in seconds.
+    pub fn queued_seconds(&self) -> f64 {
+        self.queue
+            .lock()
+            .map_or(0.0, |queue| queue.len() as f64 / self.output_sample_rate as f64)
+    }
+
     pub fn push_samples(&mut self, samples: &[f32]) {
         if samples.is_empty() {
             return;
@@ -111,7 +121,7 @@ impl NativeAudioSink {
         let Ok(mut queue) = self.queue.lock() else {
             return;
         };
-        let max_len = self.output_sample_rate as usize * BUFFER_SECONDS;
+        let max_len = (self.output_sample_rate as f64 * MAX_QUEUE_SECONDS) as usize;
         for sample in samples {
             if queue.len() >= max_len {
                 queue.pop_front();
@@ -139,6 +149,12 @@ extern "C" {
         js_name = rtvcAudioPush
     )]
     fn web_audio_push(samples: &js_sys::Float32Array);
+
+    #[wasm_bindgen::prelude::wasm_bindgen(
+        js_namespace = globalThis,
+        js_name = rtvcAudioQueued
+    )]
+    fn web_audio_queued() -> f64;
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -149,6 +165,12 @@ impl NativeAudioSink {
 
     pub fn resume(&self) -> Result<(), String> {
         web_audio_resume().map_err(js_error)
+    }
+
+    /// The sound queued and not yet played, output latency included, in
+    /// seconds (an estimate kept by the page).
+    pub fn queued_seconds(&self) -> f64 {
+        web_audio_queued()
     }
 
     pub fn push_samples(&mut self, samples: &[f32]) {

@@ -354,7 +354,12 @@ bounded to one second.
 Native output uses `cpal`, duplicates mono to all host channels, converts to the
 selected sample format, and performs lightweight resampling when 44.1 kHz is
 unavailable. Web output uses an `AudioWorklet`; audio starts after a browser
-user gesture.
+user gesture. Both outputs keep at most 150 ms queued and drop the oldest
+sound beyond that: the TVC produces sound at the rate it plays, so a backlog
+from a host stall or a catch-up burst would otherwise remain as a lasting
+delay (it was one second before). `NativeAudioSink::queued_seconds` reports
+what is queued (on web from the page's estimate, output latency included);
+the sound editor's play position starts after it.
 
 `Tvc::sound_sample_rate()` reports the rate and `Tvc::take_audio_samples()`
 drains generated samples. The lightweight WASM API exposes equivalent methods.
@@ -834,7 +839,8 @@ the old `Ide(A)`/`Ide(B)` tabs load with one IDE tab
   samples to the app (`Ide::take_sound_preview`). The app mixes them into
   the TVC's samples while the machine runs, and while it is paused sends
   them on the host clock, 60 ms ahead (`EmuApp::push_sound_preview_alone`).
-  The grid shows the play position. Exports add the tick the ROM's
+  The grid shows the play position, started when the preview reaches the
+  output (after the sound queued before it). Exports add the tick the ROM's
   `TONE_SET` takes off a tone that another follows
   ([tvc.md](tvc.md#firmware-tones)).
 - Each pane keeps its last highlighted `LayoutJob` and gutter job and reuses

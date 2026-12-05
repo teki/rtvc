@@ -4,6 +4,9 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+- Sound plays with less delay: the audio output keeps at most 150 ms
+  queued (it could hold up to a second, which delayed the TVC's sound after
+  a stall). The sound editor's play position now follows the sound.
 - Sound editor for `.sfx` files in the IDE: an effect is a row of steps
   (note or rest, volume, length in 20 ms ticks) drawn on a grid, played
   through the emulated sound circuit, and copied as BASIC `SOUND` lines.
