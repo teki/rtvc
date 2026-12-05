@@ -156,8 +156,14 @@ Open issues and planned improvements for the TVC emulator.
   position when a snapshot is loaded and the same tape inserted again. See
   the [TVC TZX Tape plan](.agents/plans/tvc-tzx-tape.md) (steps 1-7 done).
 
-- [ ] Reduce the full web bundle size before upgrading egui; the code editor
-  crates need egui 0.34 or later.
+- [ ] Stay on egui 0.33 until a later release is worth its size. egui 0.34+
+  renders text with `skrifa`, `vello_cpu` and `harfrust`, adding about
+  0.6 MB to the compressed full web download
+  ([egui#8328](https://github.com/emilk/egui/issues/8328)). Upgrade when web
+  text gets lighter (browser-drawn text is proposed in
+  [egui#5828](https://github.com/emilk/egui/issues/5828)) or a needed feature
+  justifies the cost. The IDE's own `TextEdit` editor no longer needs the
+  editor crates.
 
 ## Web On Phones
 
