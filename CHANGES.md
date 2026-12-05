@@ -4,6 +4,8 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+- **Run** in the IDE writes the entry's `.cas` (and `.toml`) as **Build**
+  does, so the file beside the entry is always the program that last ran.
 - Sound plays with less delay: the audio output keeps at most 150 ms
   queued (it could hold up to a second, which delayed the TVC's sound after
   a stall). The sound editor's play position now follows the sound.

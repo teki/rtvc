@@ -225,3 +225,32 @@ fn hex_view_lines() {
     assert_eq!(hex_columns(1000.0, 8.0), 16);
     assert_eq!(hex_columns(500.0, 8.0), 8);
 }
+
+#[test]
+fn run_writes_the_cas_as_build_does() {
+    let root = std::env::temp_dir().join(format!("rtvc-ide-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let mut emu = Emu::new(crate::emu::MachineType::from_id(crate::emu::DEV_BOOT_MACHINE).unwrap());
+    emu.set_root_dir(root.clone());
+    emu.load_roms();
+    let place = Place::of(&emu);
+    let mut ide = Ide::default();
+    ide.project = Some(Project::create(place.store.as_ref(), "", "Hello", Starter::Basic).unwrap());
+
+    let command = Command::Run {
+        reset: false,
+        full_screen: false,
+    };
+    assert!(ide.run_command(&place, &mut emu, command).is_some());
+    let cas = place.store.read("Hello/main.cas").expect("Run wrote main.cas");
+    assert!(ide.pane.status.starts_with("Running main.bas"), "{}", ide.pane.status);
+    let built = studio::build(
+        place.store.as_ref(),
+        "Hello/main.bas",
+        &String::from_utf8(place.store.read("Hello/main.bas").unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(cas, built.cas);
+    let _ = std::fs::remove_dir_all(root);
+}

@@ -247,8 +247,8 @@ run = "inject"                         # or "load": LOAD "MAIN" from the folder
 **Project > New project...** creates one with a starter `main.asm` or
 `main.bas`; **Make project from folder** turns an existing folder into one.
 Press **Run** (`Ctrl+R`, or `Ctrl+Enter` in the browser): it builds the entry
-file, cold-boots the project's machine (inserted tapes and disks stay),
-loads the program and types `RUN`. **Run full screen** in the menu beside
+file, writes `MAIN.cas` next to it as Build does, cold-boots the project's
+machine (inserted tapes and disks stay), loads the program and types `RUN`. **Run full screen** in the menu beside
 Run also hides the panes. **Build** (`Ctrl+B`) writes `MAIN.cas` next to the
 entry, so `LOAD "MAIN"` loads it at the TVC prompt. **Machine > Use current
 machine for project** makes the machine you set up the one Run boots. The

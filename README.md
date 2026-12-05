@@ -228,8 +228,9 @@ run = "inject"                         # vagy "load": LOAD "MAIN" a mappából
 A **Project > New project...** kezdő `main.asm` vagy `main.bas` fájllal hoz
 létre projektet, a **Make project from folder** egy meglévő mappát tesz
 projektté. A **Run** (`Ctrl+R`, böngészőben `Ctrl+Enter`) lefordítja a
-belépési fájlt, hidegindítja a projekt gépét (a behelyezett kazetta és
-lemezek maradnak), betölti a programot, és begépeli a `RUN` parancsot. A Run
+belépési fájlt, a Buildhez hasonlóan mellé írja a `MAIN.cas` fájlt,
+hidegindítja a projekt gépét (a behelyezett kazetta és lemezek maradnak),
+betölti a programot, és begépeli a `RUN` parancsot. A Run
 melletti menü **Run full screen** pontja a paneleket is elrejti. A **Build**
 (`Ctrl+B`) a belépési fájl mellé írja a `MAIN.cas` fájlt, így a TVC-n
 `LOAD "MAIN"` tölti be. A **Machine > Use current machine for project** a

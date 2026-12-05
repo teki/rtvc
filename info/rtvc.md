@@ -872,11 +872,13 @@ the old `Ide(A)`/`Ide(B)` tabs load with one IDE tab
   project's machine to the BASIC prompt (`Emu::cold_boot_to_prompt`): the
   same machine resets in place with `COLD_FLAG` (U0 `0B22H` = `FFH`) set,
   another machine is built fresh, and in both cases the inserted tape, DSKs
-  and host folder stay. Then, by `run`: `inject` writes the CAS into RAM and
-  types `RUN` (`Emu::run_program`); `load` writes the CAS beside the entry,
-  makes the host file card the LOAD/SAVE device and types `LOAD "<STEM>"`
-  and `RUN` (`Emu::run_program_from_host_folder`; refused without a host
-  file card). The typed `RUN` waits until the load returns to the prompt.
+  and host folder stay. Run writes the CAS (and the ASM `.toml`) beside the
+  entry as Build does, so that file is always the program that last ran.
+  Then, by `run`: `inject` writes the CAS into RAM and types `RUN`
+  (`Emu::run_program`; a failed file write is reported in the status but
+  does not stop it); `load` makes the host file card the LOAD/SAVE device
+  and types `LOAD "<STEM>"` and `RUN` (`Emu::run_program_from_host_folder`;
+  refused without a host file card or when the write failed). The typed `RUN` waits until the load returns to the prompt.
   The Screen gets the keyboard by capturing it; **Run full screen**, or Run
   with **Always run full screen** (`run_full_screen` in the settings), also
   turns the Developer view off. **Run without reset** (`Ctrl+Shift+R`, or

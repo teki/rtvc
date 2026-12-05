@@ -1117,16 +1117,18 @@ impl Ide {
                     }
                 };
                 let cas_name = files::file_name(&cas_path).to_string();
-                let started = match run_method {
-                    RunMethod::Inject => emu.run_program(&cas_name, &output.cas, machine),
+                // Run writes what Build writes, so the .cas beside the entry
+                // is always the program that last ran.
+                let written = write_outputs(place, &cas_path, &toml_path, &output);
+                let started = match (run_method, &written) {
+                    (RunMethod::Inject, _) => emu.run_program(&cas_name, &output.cas, machine),
                     // LOAD reads the CAS from the project folder, which the
                     // host file card serves.
-                    RunMethod::Load => write_outputs(place, &cas_path, &toml_path, &output)
-                        .map_err(Into::into)
-                        .and_then(|_| {
-                            let stem = cas_name.strip_suffix(".cas").unwrap_or(&cas_name);
-                            emu.run_program_from_host_folder(stem, machine)
-                        }),
+                    (RunMethod::Load, Err(err)) => Err(err.clone().into()),
+                    (RunMethod::Load, Ok(_)) => {
+                        let stem = cas_name.strip_suffix(".cas").unwrap_or(&cas_name);
+                        emu.run_program_from_host_folder(stem, machine)
+                    }
                 };
                 match started {
                     Ok(()) => {
@@ -1134,6 +1136,9 @@ impl Ide {
                             Some(machine) => format!("Running {name} on {}", machine.label()),
                             None => format!("Running {name} in the current machine"),
                         };
+                        if let Err(err) = written {
+                            pane.status.push_str(&format!(" (not written: {err})"));
+                        }
                         Some(if full_screen || self.always_full_screen {
                             IdeAction::RanFullScreen
                         } else {
