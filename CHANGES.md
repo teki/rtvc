@@ -4,6 +4,11 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+- Sound editor for `.sfx` files in the IDE: an effect is a row of steps
+  (note or rest, volume, length in 20 ms ticks) drawn on a grid, played
+  through the emulated sound circuit, and copied as BASIC `SOUND` lines.
+  `INCSFX "jump.sfx"` in `rtvc-asm` emits tone tables for the ROM's
+  `TONE_SET`; [info/assembler.md](info/assembler.md) has a player routine.
 - The image editor selects and moves: the **Select** tool drags a box and
   moves its pixels, arrows nudge it, and Copy, Cut, Paste, Delete, **Crop**
   and **New sprite** work on it. **Grab screen** takes the TVC screen as a

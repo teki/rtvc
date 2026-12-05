@@ -52,7 +52,7 @@ Options:
 | `-d <NAME=VALUE>`, `--define <NAME=VALUE>` | Replace `%NAME%` placeholders in assembly code before assembly. Repeat for multiple values; a missing placeholder value is an error. |
 | `--no-breakpoints` | Leave [`BREAK`](#breakpoints) marks out of the output. |
 | `--entry <symbol>` | With `--format cas`, the label the copy stub jumps to; defaults to `START`, or the first byte. |
-| `-I <dir>`, `--include-dir <dir>` | Also look for `INCLUDE`, `INCBIN`, `INCGFX`, and `IMPORT` files in `dir`, after the directory of the file that names them. Repeat for several directories. |
+| `-I <dir>`, `--include-dir <dir>` | Also look for `INCLUDE`, `INCBIN`, `INCGFX`, `INCSFX`, and `IMPORT` files in `dir`, after the directory of the file that names them. Repeat for several directories. |
 | `-o <path>`, `--output <path>` | Write output to a file; omitted means stdout. |
 | `-`, as input path | Read source from stdin. |
 
@@ -191,6 +191,7 @@ Supported directives:
 | `INCLUDE` | `INCLUDE "path"` | Assembles another source file in place. See [Files](#files-include-incbin-and-import). |
 | `INCBIN` | `INCBIN "path"[, offset[, length]]` | Emits the bytes of a file. |
 | `INCGFX` | `INCGFX "image.gfx"` | Emits the sprites of a `.gfx` image as TVC video bytes, with size constants. |
+| `INCSFX` | `INCSFX "sounds.sfx"` | Emits the effects of a `.sfx` file as tone tables for the ROM's `TONE_SET`. |
 | `IMPORT` | `IMPORT "module.toml"[, PREFIX]` | Defines the symbols of another module's TOML output. |
 | `BREAK` | `BREAK` | Marks the next instruction as a debugger breakpoint. See [Breakpoints](#breakpoints). |
 | `STRUCT`, `ENDS` | `STRUCT name[, base]` … `ENDS` | Defines a size and field offsets; emits no bytes. See [Structures](#structures). |
@@ -437,6 +438,56 @@ GLYPH:  INCBIN "font.bin", 64*3, 64      ; offset 192, 64 bytes
   wrong row count and a duplicate name are errors at the `.gfx` line:
   `ship.gfx:6: pixel 2 is out of range in 2-colour mode`. The data lines
   are listed under the `.gfx` file in the TOML.
+- `INCSFX "sounds.sfx"` emits the effects of a `.sfx` file, the plain-text
+  format the IDE's sound editor writes:
+
+  ```text
+  ; jump.sfx
+  sfx JUMP 2        ; name and the default step length in 20 ms ticks
+  C4 15             ; note (C4 is middle C), volume 0-15, optional length
+  E4 12
+  G4 9 4
+  - 3               ; rest, optional length
+  3650 7            ; a BASIC PITCH value (0-4094) instead of a note
+  ```
+
+  A note is a letter, an optional `#` or `b` and an octave, G1 or higher
+  (the TVC's lowest tone is about 47.7 Hz); it becomes the nearest `PITCH`
+  (`4096 - 195312.5/f`), so `C4` is 3349 and `A4` 3652, as in the user
+  guide's table. A length is the time the step is heard, 1-254 ticks. For
+  each effect `INCSFX` defines `NAME_LEN` (steps), then `NAME:` and one
+  4-byte entry per step, `DB duration,volume` and `DW pitch`, ending with
+  `DB 0`. A rest is pitch `0FFFH`, volume 0. The ROM starts a tone when the
+  one before has one tick left ([tvc.md](tvc.md#firmware-tones)), so a
+  step that another follows gets one more tick in the table. Errors point
+  at the `.sfx` line: `jump.sfx:3: volume must be 0-15`. This routine plays
+  a table through the ROM and returns when the last tone starts; the sound
+  interrupt ends it:
+
+  ```asm
+  ; HL = an INCSFX effect.
+  PLAYSFX: XOR A
+          LD (0B15H),A    ; SND_IRQ = 0: each tone waits for the one before
+  PLAY1:  LD A,(HL)       ; duration, 0 at the end
+          OR A
+          RET Z
+          LD B,A
+          INC HL
+          LD C,(HL)       ; volume
+          INC HL
+          LD E,(HL)       ; pitch
+          INC HL
+          LD D,(HL)
+          INC HL
+          PUSH HL
+          RST 30H
+          DB 33H          ; TONE_SET
+          POP HL
+          JR PLAY1
+  ```
+
+  The first tone starts between two interrupts, so it is heard for up to a
+  tick less, as with BASIC's `SOUND`.
 - A relative path is looked up next to the file that names it, then in
   each `-I` directory in order. An absolute path is used as it is.
 - Lines from included files are listed in the TOML `files` array and

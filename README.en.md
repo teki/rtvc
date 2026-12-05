@@ -259,6 +259,10 @@ A `.gfx` file opens in an image editor (pen, line, rectangle, fill,
 select and move with copy and paste, the TVC palette and modes, and
 **Grab screen** to take the TVC screen as a sprite); assembly pulls its sprites in with
 `INCGFX "ship.gfx"` (see [info/assembler.md](info/assembler.md)).
+A `.sfx` file opens in a sound editor: draw an effect's notes and volumes
+step by step, play it through the emulated sound circuit, and copy it as
+BASIC `SOUND` lines; assembly pulls effects in with `INCSFX "jump.sfx"`,
+with a short player routine in [info/assembler.md](info/assembler.md).
 
 **File > File Manager...** shows the root folder in two panels. It opens
 `.dsk` images as folders, so you can copy files between drive folders and

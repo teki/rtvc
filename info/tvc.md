@@ -2076,6 +2076,29 @@ describes the redirection to cards and the cassette functions.
 `RST 08H`, `10H`, and `18H` are BASIC's error and bytecode entries and exist
 only after BASIC has initialized.
 
+### Firmware tones
+
+Sound function 3, `TONE_SET` (`RST 30H` / `0x33`, at `0xD961`), starts a tone:
+`DE` is the 12-bit divisor (BASIC's `PITCH`), `C` bits 0-3 the volume and `B`
+the duration in ticks of the 50 Hz cursor interrupt. It writes port `0x06`
+(volume in bits 2-5), port `0x05` (the divisor's high nibble, bit 4 set, bit 5
+cleared, bits 6-7 kept) and port `0x04`, keeping copies in U0 `0x0B13` and
+`0x0B12`, stores the duration in U0 `0x0BEF`, sets `SND_ACTIVE` (U0 `0x0B14`)
+to `0xFF` and clears `INT_DES` bit 3. A duration of 0 stops the sound at once.
+Each tick the sound device's function 0 decrements `0x0BEF`; at 0 it clears
+port `0x05` bits 4 and 5, `SND_ACTIVE`, and sets `INT_DES` bit 3 again.
+
+`SND_IRQ` (U0 `0x0B15`) decides what happens to a tone still playing. At
+`0xFF` the new tone replaces it. Otherwise `TONE_SET` waits while `0x0BEF` is 2
+or more, so the next tone starts when one tick is left and a tone that
+another follows is heard for one tick less than its duration. The first tone
+starts between two ticks and loses part of its first one. BASIC's `SOUND` sets
+`SND_IRQ` to `0xFF` for its first tone and to 0 after each `;`, so
+`SOUND PITCH 3349,DURATION 3;PITCH 3431,DURATION 1;PITCH 3503,DURATION 2;PITCH 3537,DURATION 3`
+sounds for about 1.9, 0.2, 0.8 and 3 ticks (measured in rtvc on BASIC 1.2).
+Its defaults, set again at every `SOUND`, are `PITCH 3349`, `VOLUME 7` and
+`DURATION 50`; a value given once lasts to the end of the statement.
+
 ## Minimum Emulator Model
 
 A practical first implementation should:

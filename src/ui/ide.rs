@@ -70,7 +70,7 @@ struct Pane {
     bar_focus: bool,
     /// Show a CAS file's BASIC listing instead of its bytes.
     listing: bool,
-    /// Show a `.gfx` file as text instead of in the image editor.
+    /// Show a `.gfx` or `.sfx` file as text instead of in its editor.
     image_text: bool,
     cursor: (usize, usize),
     /// A file to open when the pane is first drawn (restored settings).
@@ -146,6 +146,10 @@ pub struct Ide {
     layout: Layouts,
     /// The image editor for `.gfx` files.
     image: crate::gfx_editor::GfxEditor,
+    /// The sound editor for `.sfx` files.
+    sound: crate::sfx_editor::SfxEditor,
+    /// Samples the sound editor asked to play; empty stops the sound.
+    sound_preview: Option<Vec<f32>>,
     files_changed: bool,
     /// The open project; Build and Run use its entry file.
     project: Option<Project>,
@@ -268,6 +272,12 @@ impl Ide {
     }
 
     /// Whether a pane opened another file since the last call.
+    /// Samples the sound editor asked to play since the last call; an empty
+    /// list stops what plays.
+    pub fn take_sound_preview(&mut self) -> Option<Vec<f32>> {
+        self.sound_preview.take()
+    }
+
     pub fn take_files_changed(&mut self) -> bool {
         std::mem::take(&mut self.files_changed)
     }
@@ -390,20 +400,20 @@ impl Ide {
                 command = Some(Command::Build);
             }
             self.file_menu(ui, &place, emu);
-            let image = has_text
-                && self
-                    .pane
-                    .file
-                    .as_deref()
-                    .is_some_and(|path| SourceKind::of(path) == SourceKind::Image);
-            if image {
+            let visual = self
+                .pane
+                .file
+                .as_deref()
+                .map(SourceKind::of)
+                .filter(|kind| has_text && kind.has_editor());
+            if let Some(kind) = visual {
                 let pane = &mut self.pane;
-                let label = if pane.image_text { "Image" } else { "Text" };
-                if ui
-                    .button(label)
-                    .on_hover_text("Switch between the image editor and the .gfx text")
-                    .clicked()
-                {
+                let label = if pane.image_text { kind.label() } else { "Text" };
+                let hint = match kind {
+                    SourceKind::Sound => "Switch between the sound editor and the .sfx text",
+                    _ => "Switch between the image editor and the .gfx text",
+                };
+                if ui.button(label).on_hover_text(hint).clicked() {
                     pane.image_text = !pane.image_text;
                 }
             }
@@ -430,7 +440,7 @@ impl Ide {
                 if let Some(path) = &pane.file {
                     let kind = SourceKind::of(path);
                     if fit(ui, kind.label().to_string())
-                        && kind != SourceKind::Image
+                        && !kind.has_editor()
                         && self.current_buffer(&place).is_some()
                     {
                         fit(ui, format!("{}:{}", pane.cursor.0, pane.cursor.1));
@@ -935,7 +945,7 @@ impl Ide {
             ui.label("New file:");
             let response = ui.add(
                 egui::TextEdit::singleline(name)
-                    .hint_text("game.bas, game.asm, ship.gfx")
+                    .hint_text("game.bas, game.asm, ship.gfx, jump.sfx")
                     .desired_width(180.0),
             );
             if !response.has_focus() && !response.lost_focus() {
@@ -1208,6 +1218,16 @@ impl Ide {
                 image.ui(ui, editor_id(), &mut buffer.text, &|| emu.screen_capture())
             {
                 pane.image_text = true;
+            }
+            return;
+        }
+        if kind == SourceKind::Sound && !pane.image_text {
+            match self.sound.ui(ui, editor_id(), &mut buffer.text) {
+                Some(crate::sfx_editor::SfxAction::ShowText) => pane.image_text = true,
+                Some(crate::sfx_editor::SfxAction::Play(samples)) => {
+                    self.sound_preview = Some(samples);
+                }
+                None => {}
             }
             return;
         }

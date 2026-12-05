@@ -43,7 +43,7 @@ Open issues and planned improvements for the TVC emulator.
 - [ ] Extend the IDE. See the
   [Integrated Editors plan](.agents/plans/editors.md) and
   [progress record](.agents/plans/editors-progress.md).
-  - Add TVC sound editor and source-level debugger panes.
+  - Add a source-level debugger pane.
 
 - [ ] Finish remaining `rtvc-asm` timing and port build items.
   - Add cycle counting (`CYCLES`, instruction T-states, listing column) and

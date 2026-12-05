@@ -10,8 +10,9 @@ file card with Disk menu folders, the Gamebase cache under
 file manager (`eeccac4`), the dev boot snapshot (`6ba544e`), the IDE
 panes with Run and Build (`e274af8`), the BASIC extras (`d0cdf77`), and
 the editor extras (`d312923`), the editor speed check, the image editor with
-`INCGFX`, and its select/move and grab from screen (2026-12-05).
-Next: another later round.
+`INCGFX`, and its select/move and grab from screen (2026-12-05), and the
+sound editor with `INCSFX` (2026-12-05). Next: another
+later round.
 
 ## Done
 
@@ -126,6 +127,21 @@ Next: another later round.
   browser pane: grab of the BASIC screen (256x240, 4 colours), select and
   drag of "TV", New sprite (20x9), S, Ctrl+A, arrows, copy and paste, save
   and reload.
+- Sound editor: [sfx.rs](../../src/emulator/sfx.rs) parses and writes
+  `.sfx`, maps notes to `PITCH` (checked against the user guide's scale
+  table), emits `INCSFX` tables and BASIC lines, and renders through
+  `sound::render_tones`; `INCSFX` in [asm.rs](../../src/emulator/asm.rs)
+  shares the `INCGFX` load path (`AsmFileKind::Sound`); `SourceKind::Sound`
+  routes `.sfx` to [sfx_editor.rs](../../src/ui/sfx_editor.rs); the IDE hands
+  Play's samples to `EmuApp`, which mixes them into the TVC's audio, or sends
+  them on the host clock while paused. Measured over the TCP debugger
+  (branch build, BASIC 1.2, port-write trace): chained `SOUND` steps last
+  `DURATION`-1 ticks; the documented `PLAYSFX` routine and the Copy BASIC
+  lines both give steps of exactly their `.sfx` length after the first.
+  Verified in the browser pane: new effect, drawing notes and volumes (a
+  fast drag fills the columns between samples, added after the first try
+  painted only the ends), Play with the play position and audio pushed (also
+  while paused), Save, the Text view, Copy BASIC.
 - **Spikes, settled**: eframe text input works in a dock pane on web; the
   canvas key handler does not see keys while egui's text input has focus.
 - Docs: [info/rtvc.md](../../info/rtvc.md) (host file card drives, rtvc root
@@ -161,6 +177,10 @@ Next: another later round.
 - Web: text inserted through composition (the browser automation's `type`,
   possibly IME input) can repeat in the next focused egui text field; plain
   key presses do not.
+- Sound editor: one effect plays at a time; no tunes (effect sequences),
+  envelopes or DAC waveforms; Copy BASIC numbers from 1000. With the
+  browser pane hidden, frames are throttled and the paused preview arrives
+  in 200-300 ms chunks, so it stutters there.
 - Image editor: undo is per session; a moved or pasted block is opaque; comments in a `.gfx` are lost on the first edit; a sprite is not
   shown on the TVC screen until a program draws it.
 - Web typing in files of several thousand lines is slow (80-100 ms per key
@@ -168,4 +188,4 @@ Next: another later round.
 
 ## Next
 
-1. Later rounds from the plan: the sound editor, the debugger pane, C80.
+1. Later rounds from the plan: the debugger pane, C80.

@@ -19,6 +19,8 @@ pub enum SourceKind {
     Text,
     /// `.gfx` image source, edited in the image editor and read by `INCGFX`.
     Image,
+    /// `.sfx` sound effects, edited in the sound editor and read by `INCSFX`.
+    Sound,
     /// Shown as information only.
     Binary,
 }
@@ -33,6 +35,7 @@ impl SourceKind {
             "bas" => Self::Basic,
             "asm" | "inc" | "z80" => Self::Asm,
             "gfx" => Self::Image,
+            "sfx" => Self::Sound,
             "cas" | "dsk" | "bin" | "rom" | "zip" | "rtvcsnap" | "png" | "wav" => Self::Binary,
             _ => Self::Text,
         }
@@ -44,8 +47,14 @@ impl SourceKind {
             Self::Asm => "ASM",
             Self::Text => "Text",
             Self::Image => "Image",
+            Self::Sound => "Sound",
             Self::Binary => "Binary",
         }
+    }
+
+    /// Whether the IDE has an editor for it besides the text editor.
+    pub fn has_editor(self) -> bool {
+        matches!(self, Self::Image | Self::Sound)
     }
 
     pub fn buildable(self) -> bool {

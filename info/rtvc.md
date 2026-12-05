@@ -813,6 +813,30 @@ the old `Ide(A)`/`Ide(B)` tabs load with one IDE tab
   the screen's mode, with the screen's 2- or 4-colour palette. An image
   with sprites in another mode refuses it; an empty file offers **From the
   TVC screen**, which takes the screen's mode.
+- `.sfx` files open in the sound editor
+  ([sfx_editor.rs](../src/ui/sfx_editor.rs); the format, note pitches,
+  `INCSFX` tables and BASIC lines are in [sfx.rs](../src/emulator/sfx.rs)),
+  with the same text buffer, **Text**/**Sound** toggle and undo as the image
+  editor. An effect is a row of steps (a note or rest, volume 0-15 and a
+  length in 20 ms ticks, by default the effect's speed). The grid shows each
+  step as a pitch bar over the notes G1 to C7 (orange for a `PITCH` that is
+  no exact note) and a volume bar below; a drag draws notes, a right-drag
+  rests and a drag on the lower bars volumes, filling every column between
+  two pointer samples. The tool row has the effect selector (add, delete,
+  rename), Speed (steps of the old speed's length take the new one), Steps,
+  the length in seconds, Play/Stop, Undo/Redo and **Copy BASIC**
+  (`SOUND` lines from 1000, three steps a line). The step row edits the
+  selected step: Rest, Note, `PITCH`, Volume, Length, Insert, Delete. Keys on
+  the grid: Space plays, Left/Right select, Up/Down move the note a
+  semitone (Shift: an octave), `.` rests, `I` inserts, Delete removes.
+  **Play** renders the effect through a fresh `SoundTimer`
+  (`sound::render_tones`), each step as long as it is heard, and hands the
+  samples to the app (`Ide::take_sound_preview`). The app mixes them into
+  the TVC's samples while the machine runs, and while it is paused sends
+  them on the host clock, 60 ms ahead (`EmuApp::push_sound_preview_alone`).
+  The grid shows the play position. Exports add the tick the ROM's
+  `TONE_SET` takes off a tone that another follows
+  ([tvc.md](tvc.md#firmware-tones)).
 - Each pane keeps its last highlighted `LayoutJob` and gutter job and reuses
   them while the text and colours are unchanged; the jobs still go to egui
   every frame, because egui keeps only galleys used in the last frame and

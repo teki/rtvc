@@ -5,6 +5,31 @@ const AUDIO_OUTPUT_LEVEL: f32 = 0.25;
 const AUDIO_HIGHPASS_CUTOFF_HZ: f32 = 20.0;
 const SOUND_COUNTER_OUTPUT: u8 = 0x08;
 
+/// Renders tones through the sound circuit as the ROM's `TONE_SET` sets
+/// them: each entry is a BASIC `PITCH` (`None` stops the oscillator), a
+/// volume 0-15 and a length in CPU clocks. Returns the output samples at
+/// [`AUDIO_SAMPLE_RATE`].
+pub fn render_tones(tones: &[(Option<u16>, u8, u64)]) -> Vec<f32> {
+    let mut timer = SoundTimer::new();
+    let mut out = Vec::new();
+    for &(pitch, volume, cycles) in tones {
+        let divisor = pitch.unwrap_or(0x0FFF) & 0x0FFF;
+        let gate = if pitch.is_some() { 0x10 } else { 0 };
+        timer.write_amplitude((volume & 0x0F) << 2);
+        timer.write_control(gate | (divisor >> 8) as u8);
+        timer.write_low(divisor as u8);
+        // In slices, since the timer keeps at most one second of samples.
+        let mut left = cycles;
+        while left > 0 {
+            let slice = left.min(CPU_CLOCK_HZ / 10);
+            timer.advance(slice);
+            out.extend(timer.take_samples());
+            left -= slice;
+        }
+    }
+    out
+}
+
 pub(crate) struct SoundTimer {
     pub(crate) freq_low: u8,
     pub(crate) ctrl: u8,

@@ -47,7 +47,7 @@ kimenet a szabványos kimenetre kerül.
 | `-d <NÉV=ÉRTÉK>`, `--define <NÉV=ÉRTÉK>` | Fordítás előtt lecseréli az assembly kódban lévő `%NÉV%` helyőrzőket. Többször is megadható; a hiányzó érték hiba. |
 | `--no-breakpoints` | Kihagyja a kimenetből a [`BREAK`](#töréspontok) jelöléseket. |
 | `--entry <szimbólum>` | `--format cas` esetén a címke, amelyre a másolórutin ugrik; alapértéke `START`, vagy az első bájt. |
-| `-I <könyvtár>`, `--include-dir <könyvtár>` | Az `INCLUDE`, `INCBIN`, `INCGFX` és `IMPORT` fájlokat a megnevező fájl könyvtára után ebben a könyvtárban is keresi. Többször is megadható. |
+| `-I <könyvtár>`, `--include-dir <könyvtár>` | Az `INCLUDE`, `INCBIN`, `INCGFX`, `INCSFX` és `IMPORT` fájlokat a megnevező fájl könyvtára után ebben a könyvtárban is keresi. Többször is megadható. |
 | `-o <útvonal>`, `--output <útvonal>` | Kimeneti fájl. |
 | `-` bemenetként | Olvasás a szabványos bemenetről. |
 
@@ -174,6 +174,7 @@ FILL:   LD B,C
 | `INCLUDE` | `INCLUDE "útvonal"` | Másik forrásfájlt fordít le a helyén. Lásd: [Fájlok](#fájlok-include-incbin-és-import). |
 | `INCBIN` | `INCBIN "útvonal"[, eltolás[, hossz]]` | Egy fájl bájtjait írja ki. |
 | `INCGFX` | `INCGFX "kép.gfx"` | Egy `.gfx` kép sprite-jait TVC videóbájtokként írja ki, méretkonstansokkal. |
+| `INCSFX` | `INCSFX "hangok.sfx"` | Egy `.sfx` fájl hangeffektusait hangtáblákként írja ki a ROM `TONE_SET` rutinjához. |
 | `IMPORT` | `IMPORT "modul.toml"[, ELŐTAG]` | Egy másik modul TOML kimenetének szimbólumait definiálja. |
 | `BREAK` | `BREAK` | A következő utasítást hibakereső-töréspontnak jelöli. Lásd: [Töréspontok](#töréspontok). |
 | `STRUCT`, `ENDS` | `STRUCT név[, bázis]` … `ENDS` | Méretet és mezőeltolásokat definiál; bájtot nem ír. Lásd: [Struktúrák](#struktúrák). |
@@ -429,6 +430,57 @@ GLYPH:  INCBIN "font.bin", 64*3, 64      ; 192-es eltolás, 64 bájt
   sorszám és az ismétlődő név hiba, amely a `.gfx` sorára mutat:
   `ship.gfx:6: pixel 2 is out of range in 2-colour mode`. Az adatsorok a
   TOML-ban a `.gfx` fájl alatt szerepelnek.
+- Az `INCSFX "hangok.sfx"` egy `.sfx` fájl hangeffektusait írja ki. Ezt az
+  egyszerű szöveges formátumot írja az IDE hangszerkesztője is:
+
+  ```text
+  ; jump.sfx
+  sfx JUMP 2        ; név és az alapértelmezett lépéshossz 20 ms-os ütemekben
+  C4 15             ; hang (C4 a középső C), hangerő 0-15, hossz (nem kötelező)
+  E4 12
+  G4 9 4
+  - 3               ; szünet, hossz (nem kötelező)
+  3650 7            ; hang helyett BASIC PITCH érték (0-4094)
+  ```
+
+  A hang betű, utána nem kötelező `#` vagy `b`, majd az oktáv, legalább G1
+  (a TVC legmélyebb hangja kb. 47,7 Hz); a legközelebbi `PITCH` érték lesz
+  belőle (`4096 - 195312,5/f`), így a `C4` 3349, az `A4` 3652, ahogy a
+  kezelési útmutató táblázatában. A hossz az az idő, ameddig a lépés
+  szól, 1-254 ütem. Minden effektushoz definiálja a `NÉV_LEN` (lépések
+  száma) konstanst, majd a `NÉV:` címkét és lépésenként egy 4 bájtos
+  bejegyzést (`DB időtartam,hangerő` és `DW pitch`), a végén `DB 0`. A
+  szünet `0FFFH` pitch, 0 hangerő. A ROM akkor indítja a következő hangot,
+  amikor az előzőből egy ütem van hátra ([tvc.md](tvc.md)), ezért a
+  táblában minden lépés, amelyet másik követ, egy ütemmel hosszabb. A
+  hibák a `.sfx` sorára mutatnak: `jump.sfx:3: volume must be 0-15`. Ez a
+  rutin a ROM-on keresztül játssza le a táblát, és az utolsó hang
+  indításakor tér vissza; a hangot a megszakítás fejezi be:
+
+  ```asm
+  ; HL = egy INCSFX effektus.
+  PLAYSFX: XOR A
+          LD (0B15H),A    ; SND_IRQ = 0: minden hang megvárja az előzőt
+  PLAY1:  LD A,(HL)       ; időtartam, a végén 0
+          OR A
+          RET Z
+          LD B,A
+          INC HL
+          LD C,(HL)       ; hangerő
+          INC HL
+          LD E,(HL)       ; pitch
+          INC HL
+          LD D,(HL)
+          INC HL
+          PUSH HL
+          RST 30H
+          DB 33H          ; TONE_SET
+          POP HL
+          JR PLAY1
+  ```
+
+  Az első hang két megszakítás között indul, ezért legfeljebb egy ütemmel
+  rövidebben szól, ahogy a BASIC `SOUND` utasításánál is.
 - A relatív útvonalat a fordító az őt megnevező fájl mellett, majd sorban
   minden `-I` könyvtárban keresi. Az abszolút útvonal változatlanul
   használatos.

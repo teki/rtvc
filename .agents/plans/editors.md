@@ -493,7 +493,18 @@ The TVC has one tone generator and a 4-bit amplitude
 SFX-style editor: an effect is a row of steps (pitch, volume, length) played
 through the emulated hardware; a tune is a sequence of effects. Source is a
 plain-text `.sfx` file; export as BASIC `SOUND` lines or a data table plus a
-small player. The format is decided in that round.
+small player.
+
+Settled when implemented (2026-12-05): `sfx NAME SPEED`, then one step per
+line, `NOTE VOLUME [LENGTH]`, `- [LENGTH]` for a rest, or a raw `PITCH`
+number instead of a note. A length is the time heard, 1-254 ticks of 20 ms;
+the exports add the tick the ROM's `TONE_SET` takes off a tone that another
+follows (measured: chained `SOUND` steps last `DURATION`-1 ticks). `INCSFX`
+emits `NAME_LEN` and 4-byte entries for `TONE_SET` (duration, volume, pitch
+word, `DB 0` at the end); the player is a documented 17-line routine, not
+emitted code. Play renders through a fresh `SoundTimer` and mixes into the
+app's audio. Tunes (sequences of effects) and envelopes through the 4-bit
+DAC are left for later.
 
 ### Debugger
 

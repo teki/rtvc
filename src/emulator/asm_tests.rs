@@ -1492,6 +1492,30 @@ fn incgfx_emits_packed_rows_and_size_symbols() {
 }
 
 #[test]
+fn incsfx_emits_tone_tables() {
+    let files = MemFiles::new(&[
+        ("fx.sfx", b"sfx beep 2\nC4 7\n- 3\n"),
+        ("bad.sfx", b"sfx A\nC4 16\n"),
+    ]);
+    let program = assemble_with("FX: INCSFX \"fx.sfx\"\n LD A,BEEP_LEN\n", &files).unwrap();
+    assert_eq!(program.symbols["FX"], 0x8000);
+    assert_eq!(program.symbols["BEEP"], 0x8000);
+    assert_eq!(program.symbols["BEEP_LEN"], 2);
+    assert_eq!(
+        program.bytes,
+        [
+            3, 7, 0x15, 0x0D, // C4 for 2 ticks, plus the one the ROM takes off
+            3, 0, 0xFF, 0x0F, // the last step: a rest of 3
+            0,    // end
+            0x3E, 2, // LD A,2
+        ]
+    );
+    let err = assemble_with(" INCSFX \"bad.sfx\"\n", &files).unwrap_err();
+    assert_eq!(err.to_string(), "bad.sfx:2: volume must be 0-15");
+    assert!(assemble_with(" INCSFX\n", &files).is_err());
+}
+
+#[test]
 fn incgfx_errors_point_into_the_gfx_file() {
     let files = MemFiles::new(&[
         ("bad.gfx", b"mode 2\nsprite A 8x1\n..2.....\n"),

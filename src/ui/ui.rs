@@ -411,6 +411,12 @@ pub struct EmuApp {
     selected_machine: Option<usize>,
     audio: Option<NativeAudioSink>,
     audio_status: Option<String>,
+    /// The sound editor's samples still to play, mixed into the TVC's.
+    sound_preview: std::collections::VecDeque<f32>,
+    /// While the TVC is paused: when the preview started and how many
+    /// samples went out since.
+    sound_preview_start: Instant,
+    sound_preview_sent: usize,
     app_state_file: AppStateFile,
     pub debugger: Option<DebuggerType>,
     pressed_keys: std::collections::HashSet<u32>,
@@ -458,6 +464,9 @@ impl EmuApp {
             emu,
             screen_texture: None,
             last_frame_time: Instant::now(),
+            sound_preview: Default::default(),
+            sound_preview_start: Instant::now(),
+            sound_preview_sent: 0,
             last_repaint_time: Instant::now(),
             emu_frame_accumulator: 0.0,
             pending_launch: None,
@@ -2277,6 +2286,11 @@ PI                           — π (3.141592654)
         if self.ide.take_files_changed() {
             self.save_app_state();
         }
+        if let Some(samples) = self.ide.take_sound_preview() {
+            self.sound_preview = samples.into();
+            self.sound_preview_start = Instant::now();
+            self.sound_preview_sent = 0;
+        }
     }
 
     fn draw_workspace_panes(&mut self, ctx: &egui::Context) {
@@ -3127,13 +3141,38 @@ impl EmuApp {
 
         if self.emu.running {
             ctx.request_repaint();
+        } else if !self.sound_preview.is_empty() {
+            self.push_sound_preview_alone(Instant::now());
+            ctx.request_repaint_after(Duration::from_millis(15));
         } else {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
 
     fn push_audio_samples(&mut self) {
-        let samples = self.emu.take_audio_samples();
+        let mut samples = self.emu.take_audio_samples();
+        // The sound editor's preview plays over the TVC's sound.
+        for sample in &mut samples {
+            let Some(preview) = self.sound_preview.pop_front() else {
+                break;
+            };
+            *sample += preview;
+        }
+        if let Some(audio) = &mut self.audio {
+            audio.push_samples(&samples);
+        }
+    }
+
+    /// Sends the sound editor's preview while the TVC is paused: as many
+    /// samples as the time since it started, and 60 ms ahead.
+    fn push_sound_preview_alone(&mut self, now: Instant) {
+        let rate = f64::from(self.emu.sound_sample_rate());
+        let due = (now.duration_since(self.sound_preview_start).as_secs_f64() + 0.06) * rate;
+        let count = (due as usize)
+            .saturating_sub(self.sound_preview_sent)
+            .min(self.sound_preview.len());
+        let samples: Vec<f32> = self.sound_preview.drain(..count).collect();
+        self.sound_preview_sent += count;
         if let Some(audio) = &mut self.audio {
             audio.push_samples(&samples);
         }

@@ -45,6 +45,8 @@ pub mod machine;
 pub mod machine_type;
 #[path = "emulator/mmu.rs"]
 pub mod mmu;
+#[path = "emulator/sfx.rs"]
+pub mod sfx;
 #[path = "emulator/snapshot.rs"]
 pub mod snapshot;
 #[path = "emulator/sound.rs"]
@@ -89,6 +91,9 @@ pub mod file_manager;
 #[cfg(any(feature = "native", feature = "wasm-full"))]
 #[path = "ui/gfx_editor.rs"]
 pub mod gfx_editor;
+#[cfg(any(feature = "native", feature = "wasm-full"))]
+#[path = "ui/sfx_editor.rs"]
+pub mod sfx_editor;
 #[cfg(any(feature = "native", feature = "wasm-full"))]
 #[path = "ui/ide.rs"]
 pub mod ide;
