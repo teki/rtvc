@@ -92,6 +92,10 @@ pub mod gfx_editor;
 pub mod ide;
 
 #[cfg(any(feature = "native", feature = "wasm-full"))]
+#[path = "ui/project.rs"]
+pub mod project;
+
+#[cfg(any(feature = "native", feature = "wasm-full"))]
 #[path = "studio/studio.rs"]
 pub mod studio;
 

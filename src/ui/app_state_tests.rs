@@ -85,22 +85,30 @@ fn host_file_settings_round_trip_beside_machine_id() {
 }
 
 #[test]
-fn root_and_drive_mounts_round_trip() {
+fn root_and_project_round_trip() {
     let state = AppState {
         root_dir: Some("/Users/x/Documents/rtvc".to_string()),
-        drive_mounts: [Some("games/laser".to_string()), Some("B".to_string())],
-        ide_files: [Some("games/laser/main.asm".to_string()), None],
+        project: Some("games/laser".to_string()),
+        project_file: Some("games/laser/main.asm".to_string()),
         ..AppState::default()
     };
     let text = host_file_lines(&state);
     assert_eq!(
         text,
-        "root_dir = \"/Users/x/Documents/rtvc\"\ndrive_a = \"games/laser\"\ndrive_b = \"B\"\nide_a_file = \"games/laser/main.asm\"\n"
+        "root_dir = \"/Users/x/Documents/rtvc\"\nproject = \"games/laser\"\nproject_file = \"games/laser/main.asm\"\n"
     );
     let parsed = parse_state(&text);
     assert_eq!(parsed.root_dir, state.root_dir);
-    assert_eq!(parsed.drive_mounts, state.drive_mounts);
-    assert_eq!(parsed.ide_files, state.ide_files);
+    assert_eq!(parsed.project, state.project);
+    assert_eq!(parsed.project_file, state.project_file);
+}
+
+#[test]
+fn ide_a_file_migrates_to_the_project_file() {
+    let parsed = parse_state("ide_a_file = \"A/x.asm\"\nide_b_file = \"B/y.bas\"\n");
+    assert_eq!(parsed.project_file.as_deref(), Some("A/x.asm"));
+    let parsed = parse_state("project_file = \"new.asm\"\nide_a_file = \"A/x.asm\"\n");
+    assert_eq!(parsed.project_file.as_deref(), Some("new.asm"));
 }
 
 #[test]
@@ -124,4 +132,17 @@ fn host_file_default_migrates_to_default_device() {
     let both = "machine_type = \"64kplus,tvc12,ex1:hostfile\"\n\
                 host_file_default = false\ndefault_device = \"auto\"\n";
     assert_eq!(parse_state(both).default_device, None, "the new key wins");
+}
+
+#[test]
+fn drive_a_migrates_to_the_project_or_the_host_folder() {
+    let parsed = parse_state("drive_a = \"games/laser\"\ndrive_b = \"B\"\n");
+    assert_eq!(parsed.project.as_deref(), Some("games/laser"));
+    let parsed = parse_state("drive_a = \"A\"\n");
+    assert_eq!(parsed.project, None);
+    let parsed = parse_state("drive_a = \"/Users/x/tvc\"\n");
+    assert_eq!(parsed.project, None);
+    assert_eq!(parsed.host_file_dir.as_deref(), Some("/Users/x/tvc"));
+    let parsed = parse_state("project = \"mine\"\ndrive_a = \"games/laser\"\n");
+    assert_eq!(parsed.project.as_deref(), Some("mine"));
 }

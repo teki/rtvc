@@ -22,17 +22,21 @@ pub struct AppState {
     pub disk_loaded: bool,
     pub recent_tapes: Vec<String>,
     pub recent_disks: Vec<String>,
-    /// Legacy single host file folder; read as the drive A: mount.
+    /// The legacy single host file folder, an absolute host path; also an
+    /// absolute `drive_a` of the two-drive card.
     pub host_file_dir: Option<String>,
     /// Device set at the BASIC prompt after each reset (`default_device`);
     /// `None` is `auto`, where the card init decides.
     pub default_device: Option<Device>,
     /// The rtvc root folder for user files (native only).
     pub root_dir: Option<String>,
-    /// Host file card drive folders: root-relative, or absolute on native.
-    pub drive_mounts: [Option<String>; 2],
-    /// The file open in IDE A: and IDE B:, as a path in its drive's store.
-    pub ide_files: [Option<String>; 2],
+    /// The IDE's Run switches to the Play view (`run_full_screen`).
+    pub run_full_screen: bool,
+    /// The open IDE project's folder (`project`).
+    pub project: Option<String>,
+    /// The file open in the IDE, a root path (`project_file`; `ide_a_file`
+    /// of the two-pane IDE is read too).
+    pub project_file: Option<String>,
 }
 
 pub struct AppStateFile {
@@ -259,6 +263,7 @@ fn parse_state(text: &str) -> AppState {
     let mut section = Section::Root;
     let mut default_device_seen = false;
     let mut legacy_host_file_default = None;
+    let mut legacy_drive_a = None;
 
     for raw_line in text.lines() {
         let line = raw_line.trim();
@@ -311,10 +316,16 @@ fn parse_state(text: &str) -> AppState {
                 }
                 "host_file_default" => legacy_host_file_default = parse_bool(value),
                 "root_dir" => state.root_dir = parse_string(value),
-                "drive_a" => state.drive_mounts[0] = parse_string(value),
-                "drive_b" => state.drive_mounts[1] = parse_string(value),
-                "ide_a_file" => state.ide_files[0] = parse_string(value),
-                "ide_b_file" => state.ide_files[1] = parse_string(value),
+                // The two-drive host file card: A: becomes the project.
+                "drive_a" => legacy_drive_a = parse_string(value),
+                "project" => state.project = parse_string(value),
+                "run_full_screen" => {
+                    state.run_full_screen = parse_bool(value).unwrap_or(false);
+                }
+                "project_file" => state.project_file = parse_string(value),
+                "ide_a_file" if state.project_file.is_none() => {
+                    state.project_file = parse_string(value)
+                }
                 _ => {}
             },
             Section::Tape => match key {
@@ -332,10 +343,29 @@ fn parse_state(text: &str) -> AppState {
         }
     }
 
+    if let Some(drive_a) = legacy_drive_a {
+        migrate_drive_a(&mut state, drive_a);
+    }
     if !default_device_seen && legacy_host_file_default == Some(false) {
         state.default_device = Some(device_without_host_file(state.machine_type));
     }
     state
+}
+
+/// The two-drive card's `drive_a`: a root folder other than `A` becomes the
+/// open project, an absolute folder the legacy single host folder.
+fn migrate_drive_a(state: &mut AppState, drive_a: String) {
+    if std::path::Path::new(&drive_a).is_absolute() {
+        if state.host_file_dir.is_none() {
+            state.host_file_dir = Some(drive_a);
+        }
+    } else if state.project.is_none()
+        && let Ok(folder) = crate::files::normalize(&drive_a)
+        && !folder.is_empty()
+        && folder != crate::files::DEFAULT_HOST_FOLDER
+    {
+        state.project = Some(folder);
+    }
 }
 
 /// The migration of `host_file_default = false`, which kept the host file
@@ -362,15 +392,14 @@ fn host_file_lines(state: &AppState) -> String {
     if let Some(dir) = &state.root_dir {
         text.push_str(&format!("root_dir = \"{}\"\n", escape_string(dir)));
     }
-    for (key, mount) in ["drive_a", "drive_b"].iter().zip(&state.drive_mounts) {
-        if let Some(mount) = mount {
-            text.push_str(&format!("{key} = \"{}\"\n", escape_string(mount)));
-        }
+    if state.run_full_screen {
+        text.push_str("run_full_screen = true\n");
     }
-    for (key, file) in ["ide_a_file", "ide_b_file"].iter().zip(&state.ide_files) {
-        if let Some(file) = file {
-            text.push_str(&format!("{key} = \"{}\"\n", escape_string(file)));
-        }
+    if let Some(project) = &state.project {
+        text.push_str(&format!("project = \"{}\"\n", escape_string(project)));
+    }
+    if let Some(file) = &state.project_file {
+        text.push_str(&format!("project_file = \"{}\"\n", escape_string(file)));
     }
     text
 }

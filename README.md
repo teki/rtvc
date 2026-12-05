@@ -142,13 +142,15 @@ figyelmeztetések ártalmatlanok: az emulátor szoftveres megjelenítésre vált
 
 A natív alkalmazás menüket ad a géptípus kiválasztásához, kazetta- vagy
 lemezképek betöltéséhez, snapshotok mentéséhez és betöltéséhez,
-valamint képernyőmentések mentéséhez. Az alapértelmezett egyszerű nézet csak a
-TVC képernyőjét mutatja. A dokkolható Screen és IO Log panelek a **View >
-Developer Workspace** menüponttal kapcsolhatók be; az I/O napló a **View >
-Panes > IO Log** alatt nyitható meg újra. A TVC billentyűzetének használatához
-kattints a Screen panelre, felengedéséhez nyomd meg az Escape billentyűt.
+valamint képernyőmentések mentéséhez. Az alapértelmezett játéknézet (Play
+view) csak a TVC képernyőjét mutatja. A dokkolható panelek a **View >
+Developer view** menüponttal (``Ctrl+` ``) kapcsolhatók be; a **View > Panes**
+alatt egyenként nyithatók és zárhatók, a **View > Layout > IDE** vagy
+**Debug** pedig visszaállít egy kész elrendezést. A TVC billentyűzetének
+használatához kattints a Screen panelre, felengedéséhez nyomd meg az Escape
+billentyűt.
 
-A **View > Debugger Layout** megnyitja a beépített CPU-, disassembly-, memória-,
+A **View > Layout > Debug** megnyitja a beépített CPU-, disassembly-, memória-,
 töréspont-, BASIC 1.2 ROM-szimbólum-, esemény-, képernyő- és I/O-napló
 paneleket. A hibakereső a natív és a teljes böngészős alkalmazásban is
 elérhető; a panelek külön is megnyithatók a **View > Panes** menüből.
@@ -186,12 +188,41 @@ az aktív, és ott lehet váltani a kazetta, a VT-DOS és a mappa között; a
 - A kiterjesztéssel megadott név, például `SAVE "HELLO.BIN"`, változatlan
   marad, és a fájl a 128 bájtos CAS-tárolóblokk nélkül kerül mentésre.
 
-A natív alkalmazás alapértelmezésben a `files/` mappát használja; ugyanennek
-az almenünek a **Choose folder...** gombjával másik választható, ez az `rtvc.toml`
-`host_file_dir` kulcsába kerül. A böngészős változat a böngészőben tárolja a
-fájlokat, és ugyanebben a menüben **Upload file...** és **Download** pontot
-kínál. Az alapértelmezett eszköz beállításának változása újraindítás (reset)
-után lép életbe.
+A kártya egy mappát szolgál ki az rtvc gyökérmappájában (alapértelmezésben
+`~/Documents/rtvc`, ugyanebben az almenüben a **Choose root folder...**
+gombbal módosítható): a megnyitott IDE-projekt mappáját, projekt nélkül az
+`A` mappát. A név elején álló `A:` vagy `B:` figyelmen kívül marad. A korábbi
+változatok mappája (`files/`, vagy a `host_file_dir` beállítás) projekt
+nélkül továbbra is használatban marad. A böngészős változat a böngészőben
+tárolja a fájlokat, és ugyanebben a menüben **Upload file...** és
+**Download** pontot kínál. Az alapértelmezett eszköz beállításának változása
+újraindítás (reset) után lép életbe.
+
+### IDE és projektek
+
+Fejlesztői nézetben a **View > Layout > IDE** (vagy **View > Panes > IDE**)
+nyitja meg a kódszerkesztőt. A programok **projektekben** élnek: a
+gyökérmappa egy mappájában, egy `project.toml` fájllal:
+
+```toml
+name = "Hello"
+entry = "main.asm"                     # ezt fordítja a Build és a Run
+machine = "64kplus,tvc12,ex1:hostfile" # ezt a gépet indítja a Run
+run = "inject"                         # vagy "load": LOAD "MAIN" a mappából
+```
+
+A **Project > New project...** kezdő `main.asm` vagy `main.bas` fájllal hoz
+létre projektet, a **Make project from folder** egy meglévő mappát tesz
+projektté. A **Run** (`Ctrl+R`, böngészőben `Ctrl+Enter`) lefordítja a
+belépési fájlt, hidegindítja a projekt gépét (a behelyezett kazetta és
+lemezek maradnak), betölti a programot, és begépeli a `RUN` parancsot. A Run
+melletti menü **Run full screen** pontja a paneleket is elrejti. A **Build**
+(`Ctrl+B`) a belépési fájl mellé írja a `MAIN.cas` fájlt, így a TVC-n
+`LOAD "MAIN"` tölti be. A **Machine > Use current machine for project** a
+beállított gépet teszi a projekt gépévé. A `...` menüben választható a
+belépési fájl, átszámozható a BASIC, és indítható egy `.dsk`; a bináris
+fájlok hexanézetben nyílnak meg. Assembly fordítás után a hibakereső a
+program címkéit is mutatja.
 
 ## Futtatás forrásból
 

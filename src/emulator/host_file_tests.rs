@@ -264,33 +264,56 @@ fn rom_binary_matches_its_source() {
 }
 
 #[test]
-fn drive_prefix_selects_the_drive_store() {
-    assert_eq!(split_drive(b"B:GAME"), (1, &b"GAME"[..]));
-    assert_eq!(split_drive(b"  a:x"), (0, &b"x"[..]));
-    assert_eq!(split_drive(b"GAME"), (0, &b"GAME"[..]));
-    assert_eq!(split_drive(b"C:GAME"), (0, &b"C:GAME"[..]));
+fn drive_prefixes_are_dropped() {
+    assert_eq!(strip_drive(b"B:GAME"), b"GAME");
+    assert_eq!(strip_drive(b"  a:x"), b"x");
+    assert_eq!(strip_drive(b"GAME"), b"GAME");
+    assert_eq!(strip_drive(b"C:GAME"), b"C:GAME");
 
     let a = Arc::new(MemoryStore::new());
     let b = Arc::new(MemoryStore::new());
     let mut card = HostFileCard::new(None, true);
-    card.set_drives([Some(a.clone()), Some(b.clone())]);
+    card.set_store(Some(a.clone()));
     for name in ["b:out", "OUT2"] {
         set_name(&mut card, name);
         assert_eq!(command(&mut card, CMD_OPEN_OUT), STATUS_OK);
         card.io_write(PORT_DATA as u16, 7);
         assert_eq!(command(&mut card, CMD_CLOSE_OUT), STATUS_OK);
     }
-    assert_eq!(b.names(), ["out.cas"]);
-    assert_eq!(a.names(), ["out2.cas"]);
+    assert_eq!(a.names(), ["out.cas", "out2.cas"]);
 
-    set_name(&mut card, "B:OUT");
+    set_name(&mut card, "A:OUT");
     assert_eq!(command(&mut card, CMD_OPEN_IN), STATUS_OK);
     assert_eq!(read_all(&mut card), [7]);
-    set_name(&mut card, "A:OUT");
-    assert_eq!(command(&mut card, CMD_OPEN_IN), STATUS_NOT_FOUND);
 
-    card.set_drives([Some(a), None]);
-    set_name(&mut card, "B:OUT");
+    card.set_store(Some(b));
+    set_name(&mut card, "OUT");
     assert_eq!(command(&mut card, CMD_OPEN_IN), STATUS_NOT_FOUND);
+    card.set_store(None);
     assert_eq!(command(&mut card, CMD_OPEN_OUT), STATUS_IO_ERROR);
+}
+
+#[test]
+fn version_2_snapshots_skip_the_drive() {
+    let mut w = Writer::new();
+    w.u8(2);
+    w.bytes(b"OUT");
+    w.u8(STATUS_OK);
+    w.raw_bytes(&[0; 4]);
+    w.u8(0); // no input
+    w.u8(1);
+    w.u8(1); // drive B:
+    w.string("out");
+    w.u8(1);
+    w.u8(TVC_CAS_TYPE_BASIC);
+    w.bytes(&[1, 2, 3]);
+    w.u32(2);
+    let bytes = w.into_inner();
+    let mut card = card_with(Arc::new(MemoryStore::new()));
+    card.read_snapshot(&mut Reader::new(&bytes)).unwrap();
+    assert!(card.input.is_none());
+    let output = card.output.as_ref().unwrap();
+    assert_eq!(output.host_name, "out");
+    assert_eq!(output.data, [1, 2, 3]);
+    assert_eq!(output.pos, 2);
 }

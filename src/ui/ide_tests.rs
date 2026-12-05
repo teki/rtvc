@@ -87,9 +87,9 @@ fn cursor_positions() {
 fn cas_info_lists_basic() {
     let files = crate::files::MemoryRoot::new();
     let out = crate::studio::build(&files, "A/hi.bas", "10 PRINT 42\n").unwrap();
-    let info = binary_info("A/hi.cas", &out.cas);
-    assert!(info.starts_with("hi.cas\n"));
-    assert!(info.contains("10 PRINT 42"), "{info}");
+    let (header, listing) = binary_header("A/hi.cas", &out.cas);
+    assert!(header.starts_with("hi.cas  "), "{header}");
+    assert!(listing.unwrap().contains("10 PRINT 42"));
 }
 
 #[test]
@@ -208,4 +208,20 @@ fn editor_speed_on_rom_listings() {
             );
         });
     }
+}
+
+#[test]
+fn hex_view_lines() {
+    let bytes: Vec<u8> = (0x3E..0x50).collect();
+    assert_eq!(
+        hex_line(&bytes, 0, 8),
+        "00000000  3E 3F 40 41 42 43 44 45  >?@ABCDE"
+    );
+    assert_eq!(
+        hex_line(&bytes, 16, 16),
+        "00000010  4E 4F                                            NO"
+    );
+    assert_eq!(hex_line(&[0x00, 0x7F, 0xC1], 0, 8).split_at(35).1, "...");
+    assert_eq!(hex_columns(1000.0, 8.0), 16);
+    assert_eq!(hex_columns(500.0, 8.0), 8);
 }

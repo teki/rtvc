@@ -32,29 +32,15 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Developer Workspace
 
-- [ ] Devices menu: merge Tape and Disk into one Devices menu (Tape, then each
-  VT-DOS or host file card), show the active `LOAD`/`SAVE` device in the
-  status bar and follow it as boot or programs change it, and let the user
-  choose it (writes the `0B05H`/`0B0DH` selectors). See the
-  [Devices Menu plan](.agents/plans/devices-menu.md).
-
-- [ ] Add lightweight developer-project management.
-  - Define a project format and lifecycle for related debugger and editor state.
-  - Decide where projects are stored and how users create, open, save, and
-    switch them.
+- [ ] Keep more developer state in IDE projects (`project.toml` exists, see
+  [info/rtvc.md](info/rtvc.md#ide-and-projects)).
   - Store bank-aware breakpoint definitions, including enabled state and
     user-defined labels.
-  - Store editor files, open buffers, and other editor state without coupling
-    them to the global dock layout.
-  - Keep emulator preferences and general workspace layout independent from
-    project-specific state.
+  - Store open buffers and other editor state without coupling them to the
+    global dock layout.
+  - Recent projects.
 
-- [ ] Add projects (`project.toml`, entry file) with a single IDE pane, Debug
-  and IDE layout presets, the host file card on the project folder, and a
-  LOAD/SAVE device selector. See the
-  [Play and Developer Views plan](.agents/plans/workspace-modes.md).
-
-- [ ] Extend the IDE panes. See the
+- [ ] Extend the IDE. See the
   [Integrated Editors plan](.agents/plans/editors.md) and
   [progress record](.agents/plans/editors-progress.md).
   - Finish the remaining image editor tools (select and move, grab from screen).

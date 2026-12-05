@@ -5,7 +5,10 @@ Backlog entries: [TODO.md — Developer Workspace](../../TODO.md#developer-works
 [Storage And Expansion](../../TODO.md#storage-and-expansion) (custom media
 directory).
 
-Status: **in progress** on branch `editors`; see
+Status: the IDE A:/IDE B: panes and the two host file drives are
+**superseded** by [Play and Developer Views, Projects](workspace-modes.md)
+(one IDE pane, projects, the host folder). The editor, image editor, root
+folder and file manager parts stand. Was **in progress** on branch `editors`; see
 [editors-progress.md](editors-progress.md). Design revised 2026-11-23 (see
 [Decisions](#decisions)): the project/cart model of the first draft is
 dropped, and the file system is the unit of work.

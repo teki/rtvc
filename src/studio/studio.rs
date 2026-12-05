@@ -78,6 +78,27 @@ pub struct BuildOutput {
     pub cas: Vec<u8>,
     /// `rtvc-asm-v1` TOML for ASM builds.
     pub symbols: Option<String>,
+    /// The program's labels by address, for the debugger: the ASM symbols
+    /// whose value lies in the assembled code. Empty for BASIC.
+    pub labels: Vec<(u16, String)>,
+}
+
+/// Symbols inside the assembled code, so an `EQU` constant is not shown as
+/// a label at a low address.
+fn program_labels(program: &crate::asm::AssembledProgram) -> Vec<(u16, String)> {
+    let inside = |addr: u16| {
+        program.segments.iter().any(|segment| {
+            (segment.addr..segment.addr.wrapping_add(segment.bytes.len() as u16)).contains(&addr)
+        })
+    };
+    let mut labels: Vec<(u16, String)> = program
+        .symbols
+        .iter()
+        .filter(|(_, addr)| inside(**addr))
+        .map(|(name, &addr)| (addr, name.clone()))
+        .collect();
+    labels.sort();
+    labels
 }
 
 /// Root paths of the files Build writes beside `path`.
@@ -103,6 +124,7 @@ pub fn build(files: &dyn FileStore, path: &str, source: &str) -> Result<BuildOut
             Ok(BuildOutput {
                 cas: encode_tvc_cas(&payload, TVC_CAS_TYPE_BASIC, 0x00, 0),
                 symbols: None,
+                labels: Vec::new(),
             })
         }
         SourceKind::Asm => {
@@ -119,6 +141,7 @@ pub fn build(files: &dyn FileStore, path: &str, source: &str) -> Result<BuildOut
             Ok(BuildOutput {
                 cas: encode_tvc_cas(&payload, TVC_CAS_TYPE_BASIC, 0xFF, TVC_CAS_LOAD_ADDR),
                 symbols: Some(render_rtvc_asm_v1(path, 0, &program)),
+                labels: program_labels(&program),
             })
         }
         kind => Err(error(

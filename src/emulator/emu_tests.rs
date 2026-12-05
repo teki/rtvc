@@ -890,15 +890,15 @@ fn prog_entries_classify_bundled_media_including_zip_contents() {
 }
 
 #[test]
-fn host_file_card_drives_are_root_folders() {
-    let root = std::env::temp_dir().join(format!("rtvc-hostcard-drives-{}", std::process::id()));
+fn host_file_card_serves_the_host_folder() {
+    let root = std::env::temp_dir().join(format!("rtvc-hostcard-folder-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let machine = MachineType::standard(true, RomVersion::V1_2, false)
         .with_slot(1, Some(ExpansionCard::HostFile));
     let mut emu = Box::new(Emu::new(machine));
     emu.set_root_dir(root.clone());
-    emu.set_drive_mount(1, "games/x".to_string());
-    assert_eq!(emu.drive_host_dir(1), root.join("games/x"));
+    emu.set_host_folder("games/x".to_string());
+    assert_eq!(emu.host_folder_dir(), root.join("games/x"));
     emu.set_fast_boot(true);
     emu.load_roms();
     emu.running = true;
@@ -907,18 +907,14 @@ fn host_file_card_drives_are_root_folders() {
     run_frames(&mut emu, 100);
     emu.type_text("SAVE \"B:TWO\"\r");
     run_frames(&mut emu, 200);
-    emu.type_text("SAVE \"ONE\"\r");
-    run_frames(&mut emu, 200);
     assert!(
         root.join("games/x/two.cas").is_file(),
-        "B: goes to its mount"
+        "a drive prefix is dropped"
     );
-    assert!(root.join("A/one.cas").is_file(), "no prefix goes to A:");
 
     emu.type_text("NEW\r");
     run_frames(&mut emu, 100);
-    std::fs::remove_file(root.join("A/one.cas")).unwrap();
-    emu.type_text("LOAD \"B:TWO\"\r");
+    emu.type_text("LOAD \"TWO\"\r");
     run_frames(&mut emu, 200);
     let saved = std::fs::read(root.join("games/x/two.cas")).unwrap();
     let payload = &saved[crate::cas::TVC_CAS_HEADER_LEN..];
@@ -926,14 +922,16 @@ fn host_file_card_drives_are_root_folders() {
         emu.read_raw_bank("u0", 0x19EF, payload.len()).unwrap(),
         payload
     );
-    assert_eq!(emu.drive_root_path(1).as_deref(), Some("games/x"));
+    assert_eq!(emu.host_folder_root_path().as_deref(), Some("games/x"));
     emu.set_host_file_dir(root.join("A"));
-    assert_eq!(emu.drive_root_path(0).as_deref(), Some("A"));
+    assert_eq!(emu.host_folder_root_path().as_deref(), Some("A"));
+    emu.set_host_file_dir(std::env::temp_dir());
+    assert_eq!(emu.host_folder_root_path(), None);
     let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
-fn dev_boot_runs_basic_with_the_current_drives() {
+fn dev_boot_runs_basic_with_the_host_folder() {
     let root = std::env::temp_dir().join(format!("rtvc-devboot-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut emu = Box::new(Emu::new(MachineType::standard(
@@ -942,13 +940,13 @@ fn dev_boot_runs_basic_with_the_current_drives() {
         false,
     )));
     emu.set_root_dir(root.clone());
-    emu.set_drive_mount(1, "work".to_string());
+    emu.set_host_folder("work".to_string());
     emu.load_dev_boot().unwrap();
     assert_eq!(emu.machine_type.id(), DEV_BOOT_MACHINE);
     assert!(!emu.running);
 
     // Typed straight away: the boot stops at the BASIC prompt.
-    emu.type_text("10 PRINT 42\rSAVE \"B:DEV\"\r");
+    emu.type_text("10 PRINT 42\rSAVE \"DEV\"\r");
     emu.running = true;
     run_frames(&mut emu, 200);
     let saved = std::fs::read(root.join("work/dev.cas")).unwrap();
@@ -972,18 +970,20 @@ fn run_program_starts_basic_and_asm_builds_from_the_dev_boot() {
     emu.set_root_dir(std::env::temp_dir().join(format!("rtvc-run-{}", std::process::id())));
 
     let basic = crate::studio::build(&files, "A/poke.bas", "10 POKE 12288,77\n").unwrap();
-    emu.run_program("poke.cas", &basic.cas, true).unwrap();
+    emu.run_program("poke.cas", &basic.cas, Some(dev_machine()))
+        .unwrap();
     assert_eq!(emu.machine_type.id(), DEV_BOOT_MACHINE);
     run_frames(&mut emu, 150);
     assert_eq!(emu.read_raw_bank("u0", 0x3000, 1).unwrap(), [77]);
 
     let asm = "  ORG 4000H\n  LD A,99\n  LD (3001H),A\n  RET\n";
     let asm = crate::studio::build(&files, "A/poke.asm", asm).unwrap();
-    emu.run_program("poke.cas", &asm.cas, false).unwrap();
+    emu.run_program("poke.cas", &asm.cas, None).unwrap();
     run_frames(&mut emu, 150);
     assert_eq!(emu.read_raw_bank("u0", 0x3000, 2).unwrap(), [77, 99]);
 
-    emu.run_program("poke.cas", &basic.cas, true).unwrap();
+    emu.run_program("poke.cas", &basic.cas, Some(dev_machine()))
+        .unwrap();
     run_frames(&mut emu, 150);
     assert_eq!(
         emu.read_raw_bank("u0", 0x3001, 1).unwrap(),
@@ -1007,7 +1007,8 @@ fn hungarian_letters_reach_basic_12_with_their_tvc_codes() {
     let source = "10 VÍZű=77:VÍZÉ=5:POKE 12288,víZŰ\n\
                   20 A$=\"ő\":B$=\"Ű\":POKE 12289,ORD(A$):POKE 12290,ORD(B$)\n";
     let basic = crate::studio::build(&files, "A/hu.bas", source).unwrap();
-    emu.run_program("hu.cas", &basic.cas, true).unwrap();
+    emu.run_program("hu.cas", &basic.cas, Some(dev_machine()))
+        .unwrap();
     run_frames(&mut emu, 150);
     assert_eq!(
         emu.read_raw_bank("u0", 0x3000, 3).unwrap(),
@@ -1274,4 +1275,116 @@ fn boot_default_device_is_set_after_each_reset() {
     emu.set_default_device(None);
     emu.reset();
     assert!(frames_until(&mut emu, Device::Card(2)).is_some());
+}
+
+#[test]
+fn project_asm_starter_runs_and_returns_to_basic() {
+    use crate::project::{Project, Starter};
+    let store = crate::files::MemoryRoot::new();
+    let project = Project::create(&store, "", "Hello", Starter::Asm).unwrap();
+    let entry = project.entry_path().unwrap();
+    let source = String::from_utf8(store.read(&entry).unwrap()).unwrap();
+    let output = crate::studio::build(&store, &entry, &source).unwrap();
+    let mut emu = Box::new(Emu::new(MachineType::standard(
+        false,
+        RomVersion::V1_2,
+        false,
+    )));
+    emu.run_program("main.cas", &output.cas, Some(dev_machine()))
+        .unwrap();
+    run_frames(&mut emu, 200);
+    assert!(idles_at_prompt(&mut emu), "back at the BASIC prompt");
+}
+
+fn dev_machine() -> MachineType {
+    MachineType::from_id(DEV_BOOT_MACHINE).unwrap()
+}
+
+#[test]
+fn run_on_the_same_machine_keeps_the_disk() {
+    let machine = MachineType::from_id(GAMEBASE_MACHINE).unwrap();
+    let mut emu = Box::new(Emu::new(MachineType::standard(
+        false,
+        RomVersion::V1_2,
+        false,
+    )));
+    emu.boot_to_prompt(machine).unwrap();
+    emu.insert_empty_disk_drive(0, DiskGeometry::TVC_360K)
+        .unwrap();
+    emu.write_raw_bank("u0", 0x3000, b"OLD").unwrap();
+    let basic = crate::studio::build(
+        &crate::files::MemoryRoot::new(),
+        "x.bas",
+        "10 SAVE \"KEPT\"\n",
+    )
+    .unwrap();
+    emu.run_program("x.cas", &basic.cas, Some(machine)).unwrap();
+    assert_ne!(
+        emu.read_raw_bank("u0", 0x3000, 3).unwrap(),
+        b"OLD",
+        "a cold boot clears RAM"
+    );
+    run_frames(&mut emu, 400);
+    let bytes = emu.save_disk_bytes(0).expect("the disk is still inserted");
+    let fs = FileSystem::new(Cursor::new(bytes), FsOptions::new()).unwrap();
+    assert!(
+        fs.root_dir().open_file("KEPT.CAS").is_ok(),
+        "the program saved to it"
+    );
+}
+
+#[test]
+fn run_from_the_host_folder_loads_then_runs() {
+    let root = std::env::temp_dir().join(format!("rtvc-runload-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("p")).unwrap();
+    // Long enough that the load takes a while; RUN must wait for it.
+    let mut source = String::new();
+    for line in 1..=60 {
+        source.push_str(&format!("{} REM {}\n", line * 10, "X".repeat(60)));
+    }
+    source.push_str("1000 POKE 12288,123\n");
+    let output =
+        crate::studio::build(&crate::files::MemoryRoot::new(), "p/main.bas", &source).unwrap();
+    std::fs::write(root.join("p/main.cas"), &output.cas).unwrap();
+
+    // The VT-DOS card would be the boot default; the host file card wins.
+    let machine = MachineType::from_id("64kplus,tvc12,ex0:vtdos12,ex1:hostfile").unwrap();
+    let mut emu = Box::new(Emu::new(machine));
+    emu.set_root_dir(root.clone());
+    emu.set_host_folder("p".to_string());
+    emu.run_program_from_host_folder("main", Some(machine))
+        .unwrap();
+    assert_eq!(emu.active_device(), ActiveDevice::Single(Device::Card(1)));
+    run_frames(&mut emu, 300);
+    assert_eq!(emu.read_raw_bank("u0", 0x3000, 1).unwrap(), [123]);
+
+    let no_card = MachineType::from_id(GAMEBASE_MACHINE).unwrap();
+    assert!(
+        emu.run_program_from_host_folder("main", Some(no_card))
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn boot_disk_inserts_and_cold_boots() {
+    let disk = formatted_disk(DiskGeometry::TVC_360K);
+    let mut emu = Box::new(Emu::new(dev_machine()));
+    emu.load_roms();
+    assert!(emu.boot_disk("x.dsk", &disk).is_err(), "no VT-DOS card");
+
+    let mut emu = Box::new(Emu::new(MachineType::standard(
+        false,
+        RomVersion::V2_2,
+        false,
+    )));
+    emu.boot_to_prompt(MachineType::from_id(GAMEBASE_MACHINE).unwrap())
+        .unwrap();
+    emu.set_fast_boot(true);
+    emu.boot_disk("x.dsk", &disk).unwrap();
+    assert!(emu.running);
+    assert_eq!(emu.loaded_disk[0].as_deref(), Some("x.dsk"));
+    run_frames(&mut emu, 600);
+    assert!(idles_at_prompt(&mut emu), "VT-DOS booted to the prompt");
 }

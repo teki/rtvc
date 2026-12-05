@@ -266,8 +266,11 @@ a `0x59`/`0x5D` 0-3. bitje az engedélyezett kártyakéréseket mutatja.
 
 ### Gazdagépes fájlkártya
 
-A `hostfile` kártya (azonosító `11`) `FILE` eszközt ad a TVC programoknak, natív
-módban egy gazdagépes mappával, a weben a böngésző tárolójával. ROM-ja, a
+A `hostfile` kártya (azonosító `11`) `FILE` eszközt ad a TVC programoknak egy
+mappával, a **gazdamappával** (host folder): ez a megnyitott IDE-projekt
+mappája, projekt nélkül az rtvc gyökérmappájának `A` mappája (natív módban
+könyvtár, a weben a böngésző tárolója). A név elején álló `A:` vagy `B:`
+lekerül; a kártya korábbi két meghajtója megszűnt. ROM-ja, a
 [RTVC-HOSTFILE.asm](../roms/RTVC-HOSTFILE.asm), az rtvc saját kódja; egy
 egységteszt újrafordítja a forrást, és összeveti a `RTVC-HOSTFILE.ROM`
 fájllal. Az ötlet az ep128emu `tvcfileio.s` fájljából jön, de kód nincs
@@ -282,6 +285,19 @@ fájlok nyers bájtok. A TVC név kisbetűssé válik, a nem biztonságos karakt
 keresődik, kis- és nagybetűtől függetlenül. A portprotokoll, a parancsok és a
 hibakódok részletes leírása az
 [angol referenciában](../info/rtvc.md#host-file-card) található.
+
+### IDE és projektek
+
+A fejlesztői nézet IDE panele egy **projekt** fájljait szerkeszti: a
+gyökérmappa egy mappáját, benne `project.toml` fájllal (`name`, `entry` – a
+belépési `.asm` vagy `.bas` fájl –, `machine` – a Run által indított gép –
+és `run`: `inject` vagy `load`). A Build és a Run mindig a belépési fájlt
+fordítja. A Run hidegindítja a projekt gépét a behelyezett média
+megtartásával, majd `inject` esetén a memóriába írja a CAS-t és begépeli a
+`RUN`-t, `load` esetén a gazdamappát teszi aktív eszközzé, és begépeli a
+`LOAD "<NÉV>"` és `RUN` parancsokat. Assembly fordítás után a hibakereső a
+program címkéit is mutatja. A részletek az
+[angol referenciában](../info/rtvc.md#ide-and-projects) találhatók.
 
 ### Gamebase
 

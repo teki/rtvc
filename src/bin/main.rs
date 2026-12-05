@@ -19,19 +19,17 @@ fn main() -> eframe::Result<()> {
     if let Some(dir) = &state.root_dir {
         emu.set_root_dir(dir.into());
     }
-    match (&state.drive_mounts[0], &state.host_file_dir) {
-        (Some(mount), _) => emu.set_drive_mount(0, mount.clone()),
+    // The host file card serves the open project's folder.
+    match (&state.project, &state.host_file_dir) {
+        (Some(project), _) => emu.set_host_folder(project.clone()),
         (None, Some(dir)) => emu.set_host_file_dir(dir.into()),
         (None, None) => {
-            // Keep files saved before the root folder existed on A:.
+            // Keep files saved before the root folder existed.
             let legacy = emu::legacy_host_file_dir();
             if legacy.is_dir() {
                 emu.set_host_file_dir(legacy);
             }
         }
-    }
-    if let Some(mount) = &state.drive_mounts[1] {
-        emu.set_drive_mount(1, mount.clone());
     }
     emu.set_default_device(app_state_file.state.default_device);
     emu.load_roms();

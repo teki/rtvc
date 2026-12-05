@@ -14,10 +14,10 @@ use crate::disasm::DisassembledInstruction;
 use crate::files::MemoryRoot;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::files::RootDir;
-use crate::files::{self, DRIVE_FOLDERS, DriveStore, FileStore};
+use crate::files::{self, DEFAULT_HOST_FOLDER, DriveStore, FileStore};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::host_file::DirStore;
-use crate::host_file::{DRIVES, HostFileStore};
+use crate::host_file::HostFileStore;
 use crate::instruction_trace::{InstructionTrace, InstructionTraceEntry};
 use crate::key::{KeyTyper, TypedKeyStep};
 use crate::machine::VidModel;
@@ -116,14 +116,18 @@ pub struct Emu {
     /// The boot default waits for the BASIC prompt. No time limit: a cold
     /// boot without fast boot waits on the splash screen for a key.
     default_device_pending: bool,
-    /// The rtvc root folder; host file card drives are folders inside it.
+    /// The last IDE build's labels by address, shown by the debugger before
+    /// the ROM symbols.
+    program_labels: Vec<(u16, String)>,
+    /// The rtvc root folder; the host file card serves a folder inside it.
     files: Arc<dyn FileStore>,
     #[cfg(not(target_arch = "wasm32"))]
     root_dir: PathBuf,
     #[cfg(target_arch = "wasm32")]
     files_memory: Arc<MemoryRoot>,
-    /// Folders of drives A: and B:, relative to the root (or absolute on native).
-    drive_mounts: [String; DRIVES],
+    /// The host file card's folder: the open project's, relative to the root
+    /// (or absolute on native, for the legacy single folder).
+    host_folder: String,
 }
 
 impl Emu {
@@ -169,12 +173,13 @@ impl Emu {
             boot_warp_frames: None,
             default_device: None,
             default_device_pending: false,
+            program_labels: Vec::new(),
             files,
             #[cfg(not(target_arch = "wasm32"))]
             root_dir,
             #[cfg(target_arch = "wasm32")]
             files_memory,
-            drive_mounts: DRIVE_FOLDERS.map(str::to_string),
+            host_folder: DEFAULT_HOST_FOLDER.to_string(),
         };
         emu.scan_progs();
         emu
@@ -190,7 +195,7 @@ impl Emu {
         &self.root_dir
     }
 
-    /// Moves the root; root-relative drive mounts follow it.
+    /// Moves the root; a root-relative host folder follows it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_root_dir(&mut self, dir: PathBuf) {
         self.files = Arc::new(RootDir::new(&dir));
@@ -204,56 +209,57 @@ impl Emu {
         &self.files_memory
     }
 
-    /// Folder of host file drive `drive` (0 = A:), as stored in the settings.
-    pub fn drive_mount(&self, drive: usize) -> &str {
-        &self.drive_mounts[drive]
+    /// The host file card's folder, as set: root-relative, or absolute on
+    /// native.
+    pub fn host_folder(&self) -> &str {
+        &self.host_folder
     }
 
-    /// Mounts a folder on host file drive `drive`: a root-relative path, or an
+    /// Points the host file card at `folder`: a root-relative path, or an
     /// absolute host path on native. Takes effect immediately; files already
-    /// open on the drive are written to the new folder on close.
-    pub fn set_drive_mount(&mut self, drive: usize, mount: String) {
-        self.drive_mounts[drive] = mount;
+    /// open are written to the new folder on close.
+    pub fn set_host_folder(&mut self, folder: String) {
+        self.host_folder = folder;
         self.configure_host_file_cards();
     }
 
-    /// The mount of `drive` as a root-relative path, or `None` when it is an
+    /// The host folder as a root-relative path, or `None` when it is an
     /// absolute host folder outside the root.
-    pub fn drive_root_path(&self, drive: usize) -> Option<String> {
-        let mount = &self.drive_mounts[drive];
+    pub fn host_folder_root_path(&self) -> Option<String> {
+        let folder = &self.host_folder;
         #[cfg(not(target_arch = "wasm32"))]
-        if Path::new(mount).is_absolute() {
-            return Path::new(mount)
+        if Path::new(folder).is_absolute() {
+            return Path::new(folder)
                 .strip_prefix(&self.root_dir)
                 .ok()
                 .and_then(|rel| files::normalize(&rel.to_string_lossy()).ok());
         }
-        files::normalize(mount).ok()
+        files::normalize(folder).ok()
     }
 
-    /// Host folder of `drive`.
+    /// The host folder on the host.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn drive_host_dir(&self, drive: usize) -> PathBuf {
-        let mount = Path::new(&self.drive_mounts[drive]);
-        if mount.is_absolute() {
-            mount.to_path_buf()
+    pub fn host_folder_dir(&self) -> PathBuf {
+        let folder = Path::new(&self.host_folder);
+        if folder.is_absolute() {
+            folder.to_path_buf()
         } else {
-            self.root_dir.join(mount)
+            self.root_dir.join(folder)
         }
     }
 
-    /// Mounts an absolute host folder on drive A: (the legacy single folder).
+    /// Serves an absolute host folder (the legacy single folder).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_host_file_dir(&mut self, dir: PathBuf) {
-        self.set_drive_mount(0, dir.to_string_lossy().into_owned());
+        self.set_host_folder(dir.to_string_lossy().into_owned());
     }
 
-    fn drive_store(&self, drive: usize) -> Option<Arc<dyn HostFileStore>> {
+    fn host_store(&self) -> Option<Arc<dyn HostFileStore>> {
         #[cfg(not(target_arch = "wasm32"))]
-        if Path::new(&self.drive_mounts[drive]).is_absolute() {
-            return Some(Arc::new(DirStore::new(&self.drive_mounts[drive])));
+        if Path::new(&self.host_folder).is_absolute() {
+            return Some(Arc::new(DirStore::new(&self.host_folder)));
         }
-        DriveStore::new(self.files.clone(), &self.drive_mounts[drive])
+        DriveStore::new(self.files.clone(), &self.host_folder)
             .ok()
             .map(|store| Arc::new(store) as Arc<dyn HostFileStore>)
     }
@@ -294,6 +300,21 @@ impl Emu {
         Ok(())
     }
 
+    /// Replaces the program labels with one build's, sorted by address.
+    pub fn set_program_labels(&mut self, mut labels: Vec<(u16, String)>) {
+        labels.sort();
+        self.program_labels = labels;
+    }
+
+    /// The program label at `addr`, the first by name when there are several.
+    pub fn program_label(&self, addr: u16) -> Option<&str> {
+        let index = self.program_labels.partition_point(|(at, _)| *at < addr);
+        self.program_labels
+            .get(index)
+            .filter(|(at, _)| *at == addr)
+            .map(|(_, name)| name.as_str())
+    }
+
     /// The device set at the BASIC prompt after each reset, or `None`
     /// when the card init decides.
     pub fn default_device(&self) -> Option<Device> {
@@ -306,10 +327,10 @@ impl Emu {
     }
 
     fn configure_host_file_cards(&mut self) {
-        let drives = [self.drive_store(0), self.drive_store(1)];
+        let store = self.host_store();
         if let Some(tvc) = self.machine.tvc_mut() {
             for card in tvc.host_file_cards_mut() {
-                card.set_drives(drives.clone());
+                card.set_store(store.clone());
             }
         }
     }
@@ -1930,6 +1951,35 @@ impl Emu {
             self.loaded_disk_wasm = Default::default();
             self.loaded_tape_was_injected = false;
         }
+        self.finish_boot_to_prompt(fast_boot)
+    }
+
+    /// Run's boot: a cold boot of `machine` to the BASIC prompt, as
+    /// `boot_to_prompt`, but the inserted disks, tape and host folder stay.
+    /// The same machine is cold-reset in place; another one is built with
+    /// [`Emu::reload`], which inserts the media again.
+    pub fn cold_boot_to_prompt(&mut self, machine: MachineType) -> Result<(), String> {
+        let fast_boot = self.fast_boot();
+        self.clear_typed_text();
+        self.release_timed_keys();
+        self.running = false;
+        if self.system() == System::Tvc && self.machine_type == machine && self.roms_loaded {
+            self.set_fast_boot(true);
+            // COLD_FLAG: the ROM boots cold, as after power-on.
+            self.write_raw_bank("u0", 0x0B22, &[0xFF]);
+            self.reset();
+        } else {
+            self.set_fast_boot(true);
+            // A medium that cannot be inserted again is left out: the status
+            // bar shows what is inserted.
+            let _ = self.reload(machine);
+        }
+        self.finish_boot_to_prompt(fast_boot)
+    }
+
+    /// Runs the boot that just started until the ROM waits for a key, then
+    /// stops the machine there and restores the fast boot setting.
+    fn finish_boot_to_prompt(&mut self, fast_boot: bool) -> Result<(), String> {
         self.running = true;
         let mut booted = false;
         if let Some(tvc) = self.tvc_mut() {
@@ -1947,33 +1997,79 @@ impl Emu {
         }
         self.running = false;
         self.boot_warp_frames = None;
-        self.tvc_mut().expect("booted TVC").set_fast_boot(fast_boot);
-        self.tvc_fast_boot = fast_boot;
+        self.set_fast_boot(fast_boot);
         if booted {
             Ok(())
         } else {
-            Err(format!("{} did not reach the BASIC prompt", machine.id()))
+            Err(format!(
+                "{} did not reach the BASIC prompt",
+                self.machine_type.id()
+            ))
         }
     }
 
-    /// The IDE's Run: injects a built CAS image and types `RUN`. With
-    /// `reset`, starts from the dev boot snapshot first; without it the
-    /// program goes into the current machine, which must be a TVC at the
-    /// BASIC prompt.
+    /// The IDE's Run: injects a built CAS image and types `RUN`. With a
+    /// `machine`, cold-boots it to the prompt first, keeping the inserted
+    /// media; without one the program goes into the current machine, which
+    /// must be a TVC at the BASIC prompt.
     pub fn run_program(
         &mut self,
         name: &str,
         cas: &[u8],
-        reset: bool,
+        machine: Option<MachineType>,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if reset {
-            self.load_dev_boot()?;
-        } else if self.tvc().is_none() {
-            return Err("Run without reset needs a TVC machine".into());
-        }
+        self.prepare_run(machine)?;
         self.inject_tape_bytes(name, cas)?;
         self.finish_gamebase_start("RUN\r");
         Ok(())
+    }
+
+    /// The IDE's Run for `run = "load"`: makes the host file card the
+    /// LOAD/SAVE device and types `LOAD "<name>"` and `RUN`, so the program
+    /// is loaded from the host folder as BASIC would. `machine` is as for
+    /// [`Emu::run_program`].
+    pub fn run_program_from_host_folder(
+        &mut self,
+        name: &str,
+        machine: Option<MachineType>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.prepare_run(machine)?;
+        let slot = self
+            .machine_type
+            .slots
+            .iter()
+            .position(|card| *card == Some(ExpansionCard::HostFile))
+            .ok_or("run = \"load\" needs a host file card in the machine")?;
+        self.set_active_device(Device::Card(slot))?;
+        let name = name.replace('"', "").to_ascii_uppercase();
+        self.finish_gamebase_start(&format!("LOAD \"{name}\"\rRUN\r"));
+        Ok(())
+    }
+
+    /// Inserts a DSK image into the first VT-DOS drive and cold-boots the
+    /// machine, which then boots from it.
+    pub fn boot_disk(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.disk_unit_count() == 0 {
+            return Err("the machine has no VT-DOS card".into());
+        }
+        self.insert_disk_bytes_drive(0, name, bytes)?;
+        // COLD_FLAG: the ROM boots cold, as after power-on.
+        self.write_raw_bank("u0", 0x0B22, &[0xFF]);
+        self.reset();
+        self.running = true;
+        Ok(())
+    }
+
+    fn prepare_run(&mut self, machine: Option<MachineType>) -> Result<(), String> {
+        match machine {
+            Some(machine) => self.cold_boot_to_prompt(machine),
+            None if self.tvc().is_none() => Err("Run without reset needs a TVC machine".into()),
+            None => Ok(()),
+        }
     }
 
     fn finish_gamebase_start(&mut self, command: &str) {

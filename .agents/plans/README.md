@@ -30,17 +30,12 @@ implementation order, limitations, and focused validation.
 
 Decided 2026-12-05 for the device, workspace and tape work:
 
-1. [Devices Menu and Active Device](devices-menu.md). Needed by the
-   workspace plan's `run = "load"` (it switches the device) and by the tape
-   plan's UI (Devices › Tape).
-2. [Play and Developer Views, Projects](workspace-modes.md), steps 1-5, 7
-   and 8. Step 6 is done by the Devices menu.
-3. [TVC Tapes as TZX](tvc-tzx-tape.md). Steps 1-4 touch only the emulator
-   tape code and can run in parallel with 1 and 2. Step 5 (block list, Save
-   tape) follows the Devices menu; steps 6-8 come last.
+1. [Devices Menu and Active Device](devices-menu.md) (done).
+2. [Play and Developer Views, Projects](workspace-modes.md) (done).
+3. [TVC Tapes as TZX](tvc-tzx-tape.md). Step 5 (block list, Save tape) goes
+   into the Devices menu's Tape entry.
 4. The remaining [Integrated Editors](editors-progress.md) work (image
-   editor select/move, grab from screen), after the workspace plan replaces
-   the two IDE panes with one.
+   editor select/move, grab from screen).
 
 The C80 plans are a separate track: C80 is not part of the IDE yet.
 
@@ -55,19 +50,20 @@ The C80 plans are a separate track: C80 is not part of the IDE yet.
 - [C80 Compile-Time Functions and Tables](c80-comptime-tables.md) —
   `@comptime` functions, `@table` initializers, `const` arrays, and `*`/`/`/`%`
   in constant expressions (design)
-- [Integrated Editors (IDE A: and IDE B:)](editors.md) — PICO-8-style IDE
-  panes on the host file card's A:/B: folders, one rtvc root folder, a
+- [Integrated Editors](editors.md) — PICO-8-style IDE
+  panes (the A:/B: panes are superseded by the workspace plan), one rtvc root folder, a
   two-panel file manager with DSK support, a dev boot snapshot for Run, and
   later image, sound, and source-level debugging (design)
 - [Play and Developer Views, Projects](workspace-modes.md) — one machine,
   Play and Developer views with Debug/IDE layout presets, one IDE pane,
   projects with `project.toml` and an entry file, the host file card on the
   project folder, a LOAD/SAVE device selector, and Run on the project's
-  machine (design)
+  machine (implemented; [progress](workspace-modes-progress.md))
   ([user stories](workspace-modes-stories.md))
 - [Devices Menu and Active Device](devices-menu.md) — one Devices menu (Tape,
   VT-DOS, host folder), the active `LOAD`/`SAVE` device in the status bar,
-  choosing it through the class 5 selectors, and a boot default (design)
+  choosing it through the class 5 selectors, and a boot default
+  (implemented; [progress](devices-menu-progress.md))
 - [Expansion Card Abstraction and Host File Device](expansion-cards-and-host-file-device.md)
   ([progress](expansion-cards-and-host-file-device-progress.md))
 - [Frame History Debugger](frame-history-debugger.md)

@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::host_file::HostFileStore;
 
-/// Default folders of host file drives A: and B:.
-pub const DRIVE_FOLDERS: [&str; 2] = ["A", "B"];
+/// The host file card's folder while no project is open.
+pub const DEFAULT_HOST_FOLDER: &str = "A";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {

@@ -32,7 +32,7 @@ impl EmuApp {
                     Device::Tape => self.draw_tvc_tape_items(ui),
                     Device::Card(slot) => match self.emu.machine_type.slots[slot] {
                         Some(ExpansionCard::VtDos12) => self.draw_disk_image_entries(ui),
-                        Some(ExpansionCard::HostFile) => self.draw_host_drive_menus(ui),
+                        Some(ExpansionCard::HostFile) => self.draw_host_folder_items(ui),
                         None => {}
                     },
                 }
@@ -138,7 +138,7 @@ impl EmuApp {
                     text
                 }
                 Some(ExpansionCard::HostFile) => {
-                    format!("{label}  A: {}", self.drive_mount_label(0))
+                    format!("{label}: {}", self.host_folder_label())
                 }
                 None => label,
             },
@@ -244,74 +244,28 @@ impl EmuApp {
         }
     }
 
-    /// Folder entries for host file drives A: and B:, shown at the top of the
-    /// Disk menu while a host file card is fitted.
-    fn draw_host_drive_menus(&mut self, ui: &mut egui::Ui) {
-        for drive in 0..DRIVES {
-            let letter = (b'A' + drive as u8) as char;
-            let title = format!("{letter}: {}", self.drive_mount_label(drive));
-            ui.menu_button(title, |ui| {
-                ui.label("Mount folder:");
-                let files = self.emu.files().clone();
-                // The default drive folders always exist, so the list is never empty.
-                for folder in crate::files::DRIVE_FOLDERS {
-                    if let Err(err) = files.mkdir(folder) {
-                        ui.label(format!("Root folder unavailable: {err}"));
-                        break;
-                    }
-                }
-                let current = self.emu.drive_root_path(drive);
-                if let Some(chosen) =
-                    draw_folder_choices(ui, files.as_ref(), "", current.as_deref(), 0)
-                {
-                    self.mount_drive(drive, chosen);
-                    ui.close();
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                if ui.button("Other folder...").clicked() {
-                    ui.close();
-                    if let Some(dir) = rfd::FileDialog::new()
-                        .set_directory(self.emu.drive_host_dir(drive))
-                        .pick_folder()
-                    {
-                        let mount = match dir.strip_prefix(self.emu.root_dir()) {
-                            Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
-                            Err(_) => dir.to_string_lossy().into_owned(),
-                        };
-                        self.mount_drive(drive, mount);
-                    }
-                }
-                ui.separator();
-                let default = crate::files::DRIVE_FOLDERS[drive];
-                if ui
-                    .add_enabled(
-                        self.emu.drive_mount(drive) != default,
-                        egui::Button::new(format!("Reset to {default}")),
-                    )
-                    .clicked()
-                {
-                    self.mount_drive(drive, default.to_string());
-                    ui.close();
-                }
-            });
-        }
-        ui.label("Unprefixed names use A:; LOAD \"B:NAME\" uses B:.");
+    /// The host folder card's items: its folder, which is the open
+    /// project's, and the projects to switch to.
+    fn draw_host_folder_items(&mut self, ui: &mut egui::Ui) {
+        ui.label(format!("Host folder: {}", self.host_folder_label()));
+        ui.add_enabled(
+            false,
+            egui::Label::new("The open project's folder; A without a project."),
+        );
+        ui.separator();
+        ui.menu_button("Open project", |ui| {
+            if self.ide.draw_project_choices(ui, &mut self.emu) {
+                self.save_app_state();
+            }
+        });
     }
 
-    fn drive_mount_label(&self, drive: usize) -> String {
-        match self.emu.drive_root_path(drive) {
+    fn host_folder_label(&self) -> String {
+        match self.emu.host_folder_root_path() {
             Some(path) if path.is_empty() => "(root)".to_string(),
             Some(path) => path,
-            None => self.emu.drive_mount(drive).to_string(),
+            None => self.emu.host_folder().to_string(),
         }
-    }
-
-    fn mount_drive(&mut self, drive: usize, mount: String) {
-        if crate::files::normalize(&mount).is_ok() {
-            let _ = self.emu.files().mkdir(&mount);
-        }
-        self.emu.set_drive_mount(drive, mount);
-        self.save_app_state();
     }
 
     /// TVC tape items: open, recent and built-in tapes, Inject, Play/Stop.

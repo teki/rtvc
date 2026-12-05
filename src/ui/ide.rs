@@ -1,45 +1,20 @@
-//! IDE A: and IDE B: panes: a file selector over a host file drive's folder,
-//! a text editor with line numbers and highlighting, and Run and Build.
+//! The IDE pane: a file selector over the host file folder, a text editor
+//! with line numbers and highlighting, and Run and Build.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, FontId, Key, Modifiers, text::LayoutJob};
-use serde::{Deserialize, Serialize};
 
 use crate::emu::Emu;
 use crate::files::{self, FileStore};
+use crate::project::{self, Project, RunMethod, Starter};
 use crate::studio::{self, BuildError, SourceKind};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Drive {
-    A,
-    B,
-}
-
-impl Drive {
-    pub const ALL: [Drive; 2] = [Drive::A, Drive::B];
-
-    pub fn index(self) -> usize {
-        match self {
-            Drive::A => 0,
-            Drive::B => 1,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Drive::A => "A:",
-            Drive::B => "B:",
-        }
-    }
-
-    /// The editor widget's id, for moving keyboard focus to it.
-    pub fn editor_id(self) -> egui::Id {
-        egui::Id::new(("rtvc_ide_editor", self))
-    }
+/// The editor widget's id, for moving keyboard focus to it.
+pub fn editor_id() -> egui::Id {
+    egui::Id::new("rtvc_ide_editor")
 }
 
 /// What a pane asks the app to do after drawing.
@@ -47,6 +22,8 @@ impl Drive {
 pub enum IdeAction {
     /// A program was started: give the Screen the keyboard.
     Ran,
+    /// A program was started: switch to the Play view.
+    RanFullScreen,
 }
 
 struct Buffer {
@@ -75,12 +52,11 @@ enum LineEdit {
 
 #[derive(Default)]
 struct Pane {
-    /// The drive mount `dir` was taken from; a new mount resets the pane.
-    mount: Option<String>,
+    /// The folder the file selector shows.
     dir: String,
     file: Option<String>,
-    /// Text shown for a binary file: `(path, text)`.
-    info: Option<(String, String)>,
+    /// A binary file shown in the hex view: `(path, bytes)`.
+    info: Option<(String, Vec<u8>)>,
     error: Option<BuildError>,
     status: String,
     new_name: Option<String>,
@@ -92,55 +68,35 @@ struct Pane {
     bar: Option<Bar>,
     /// Focus the bar's field on the next frame.
     bar_focus: bool,
+    /// Show a CAS file's BASIC listing instead of its bytes.
+    listing: bool,
     /// Show a `.gfx` file as text instead of in the image editor.
     image_text: bool,
     cursor: (usize, usize),
-    /// A file to open once the pane knows its drive (restored settings).
+    /// A file to open when the pane is first drawn (restored settings).
     pending_open: Option<String>,
+    /// The New project row: the name being typed and the starter.
+    new_project: Option<(String, Starter)>,
 }
 
-/// Where a pane's files live: the root folder, or on native an absolute
-/// drive mount outside it.
+/// Where the pane's files live: the rtvc root folder.
 struct Place {
     store: Arc<dyn FileStore>,
-    /// Distinguishes buffers of different stores; empty for the root.
-    key: String,
-    /// The drive's folder inside `store`.
-    dir: String,
 }
 
 impl Place {
-    fn of(emu: &Emu, drive: Drive) -> Self {
-        if let Some(dir) = emu.drive_root_path(drive.index()) {
-            return Self {
-                store: emu.files().clone(),
-                key: String::new(),
-                dir,
-            };
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let host = emu.drive_host_dir(drive.index());
-            Self {
-                key: host.display().to_string(),
-                store: Arc::new(crate::files::RootDir::new(host)),
-                dir: String::new(),
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
+    fn of(emu: &Emu) -> Self {
         Self {
             store: emu.files().clone(),
-            key: String::new(),
-            dir: drive.label()[..1].to_string(),
         }
     }
 
     fn buffer_key(&self, path: &str) -> String {
-        format!("{}|{path}", self.key)
+        path.to_string()
     }
 }
 
-/// Renumber's start and step, shared by both panes.
+/// Renumber's start and step.
 struct RenumberSettings {
     start: u16,
     step: u16,
@@ -183,14 +139,24 @@ struct GutterKey {
 
 #[derive(Default)]
 pub struct Ide {
-    panes: [Pane; 2],
+    pane: Pane,
     buffers: BTreeMap<String, Buffer>,
     renumber: RenumberSettings,
-    /// Each pane's last editor and gutter layouts.
-    layouts: [Layouts; 2],
-    /// Each pane's image editor for `.gfx` files.
-    images: [crate::gfx_editor::GfxEditor; 2],
+    /// The last editor and gutter layouts.
+    layout: Layouts,
+    /// The image editor for `.gfx` files.
+    image: crate::gfx_editor::GfxEditor,
     files_changed: bool,
+    /// The open project; Build and Run use its entry file.
+    project: Option<Project>,
+    /// A project folder to open when the pane is first drawn.
+    pending_project: Option<String>,
+    /// The project changed or closed: clear the debugger's program labels.
+    clear_labels: bool,
+    /// The project changed or closed: point the host file card at it.
+    sync_host_folder: bool,
+    /// Run switches to the Play view (a setting, `run_full_screen`).
+    pub always_full_screen: bool,
 }
 
 impl Ide {
@@ -204,53 +170,101 @@ impl Ide {
         self.buffers
             .iter()
             .filter(|(_, buffer)| buffer.dirty())
-            .map(|(key, _)| {
-                files::file_name(key.split_once('|').map_or(key, |(_, path)| path)).to_string()
-            })
+            .map(|(path, _)| files::file_name(path).to_string())
             .collect()
     }
 
-    /// Saves every buffer with unsaved changes. Buffers of an absolute
-    /// drive folder (native) are written there; the rest to the root.
+    /// Saves every buffer with unsaved changes.
     pub fn save_all(&mut self, emu: &Emu) -> Result<(), String> {
-        for (key, buffer) in &mut self.buffers {
-            if !buffer.dirty() {
-                continue;
-            }
-            let (store_key, path) = key.split_once('|').unwrap_or(("", key));
-            let store: Arc<dyn FileStore> = if store_key.is_empty() {
-                emu.files().clone()
-            } else {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    Arc::new(crate::files::RootDir::new(std::path::PathBuf::from(
-                        store_key,
-                    )))
-                }
-                #[cfg(target_arch = "wasm32")]
-                continue;
-            };
-            store
-                .write(path, buffer.text.as_bytes())
-                .map_err(|err| format!("Cannot save {path}: {err}"))?;
-            buffer.saved = buffer.text.clone();
-        }
+        self.save_all_to(emu.files().as_ref())
+    }
+
+    /// The open project's folder, for the settings.
+    pub fn project_dir(&self) -> Option<String> {
+        self.project
+            .as_ref()
+            .map(|project| project.dir().to_string())
+            .or_else(|| self.pending_project.clone())
+    }
+
+    /// The open project.
+    pub fn project(&self) -> Option<&Project> {
+        self.project.as_ref()
+    }
+
+    /// Makes `machine` the open project's machine, the one Run boots.
+    pub fn set_project_machine(&mut self, emu: &Emu, machine: &str) -> Result<(), String> {
+        let project = self.project.as_mut().ok_or("No project is open")?;
+        project.set_machine(emu.files().as_ref(), machine)?;
+        self.pane.status = format!("{} runs on {machine}", project.name());
         Ok(())
     }
 
-    /// The file open in each pane, for the settings.
-    pub fn open_files(&self) -> [Option<String>; 2] {
-        std::array::from_fn(|index| {
-            let pane = &self.panes[index];
-            pane.file.clone().or_else(|| pane.pending_open.clone())
-        })
+    /// Reopens a project from the settings when the pane is first drawn.
+    pub fn restore_project(&mut self, dir: Option<String>) {
+        self.pending_project = dir;
     }
 
-    /// Reopens files from the settings when the panes are first drawn.
-    pub fn restore_files(&mut self, files: [Option<String>; 2]) {
-        for (pane, file) in self.panes.iter_mut().zip(files) {
-            pane.pending_open = file;
+    /// Applies a project change to the machine: the host file card's folder
+    /// and the debugger's program labels.
+    fn sync(&mut self, emu: &mut Emu) {
+        if std::mem::take(&mut self.clear_labels) {
+            emu.set_program_labels(Vec::new());
         }
+        if std::mem::take(&mut self.sync_host_folder) {
+            let folder = self
+                .project
+                .as_ref()
+                .map_or(files::DEFAULT_HOST_FOLDER, Project::dir);
+            emu.set_host_folder(folder.to_string());
+        }
+    }
+
+    /// The projects to open, for a menu outside the pane (Devices > host
+    /// folder). Returns whether the project changed.
+    pub fn draw_project_choices(&mut self, ui: &mut egui::Ui, emu: &mut Emu) -> bool {
+        let place = Place::of(emu);
+        self.open_project_items(ui, &place);
+        let changed = self.sync_host_folder;
+        self.sync(emu);
+        changed
+    }
+
+    /// Makes `project` the open project; the file selector shows its folder
+    /// and the entry file is opened.
+    fn set_project(&mut self, place: &Place, project: Project) {
+        self.pane.dir = project.dir().to_string();
+        let entry = project.entry_path();
+        self.project = Some(project);
+        self.files_changed = true;
+        self.clear_labels = true;
+        self.sync_host_folder = true;
+        if let Some(entry) = entry
+            && place.store.read(&entry).is_ok()
+        {
+            self.open(place, entry);
+        }
+    }
+
+    fn close_project(&mut self) {
+        self.project = None;
+        self.pane.dir.clear();
+        self.files_changed = true;
+        self.clear_labels = true;
+        self.sync_host_folder = true;
+    }
+
+    /// The open file, for the settings.
+    pub fn open_file(&self) -> Option<String> {
+        self.pane
+            .file
+            .clone()
+            .or_else(|| self.pane.pending_open.clone())
+    }
+
+    /// Reopens a file from the settings when the pane is first drawn.
+    pub fn restore_file(&mut self, file: Option<String>) {
+        self.pane.pending_open = file;
     }
 
     /// Whether a pane opened another file since the last call.
@@ -258,42 +272,49 @@ impl Ide {
         std::mem::take(&mut self.files_changed)
     }
 
-    /// Draws the pane for `drive`; Run and Build act on `emu`.
-    pub fn pane_ui(&mut self, ui: &mut egui::Ui, drive: Drive, emu: &mut Emu) -> Option<IdeAction> {
-        let place = Place::of(emu, drive);
-        let mount = format!("{}|{}", place.key, place.dir);
-        let pane = &mut self.panes[drive.index()];
-        if pane.mount.as_deref() != Some(mount.as_str()) {
-            let pending = pane.pending_open.take();
-            let first = pane.mount.is_none();
-            *pane = Pane {
-                mount: Some(mount),
-                dir: place.dir.clone(),
-                ..Pane::default()
+    /// Draws the pane; Run and Build act on `emu`.
+    pub fn pane_ui(&mut self, ui: &mut egui::Ui, emu: &mut Emu) -> Option<IdeAction> {
+        let place = Place::of(emu);
+        self.sync(emu);
+        if let Some(dir) = self.pending_project.take() {
+            // Make: a folder from the two-drive card's A: has no project.toml.
+            let project = if place.store.is_dir(&dir) {
+                Project::make(place.store.as_ref(), &dir)
+            } else {
+                Err(format!("The project folder {dir} is gone"))
             };
-            if !first {
-                self.files_changed = true;
-            }
-            if let Some(path) = pending
-                && place.store.read(&path).is_ok()
-            {
-                self.panes[drive.index()].dir = files::parent(&path).to_string();
-                self.open(drive, &place, path);
+            match project {
+                Ok(project) => {
+                    self.pane.dir = project.dir().to_string();
+                    self.project = Some(project);
+                }
+                Err(err) => self.pane.status = err,
             }
         }
+        if let Some(path) = self.pane.pending_open.take()
+            && place.store.read(&path).is_ok()
+        {
+            self.open(&place, path);
+        }
 
-        let editor_focused = ui.memory(|m| m.has_focus(drive.editor_id()));
+        let editor_focused = ui.memory(|m| m.has_focus(editor_id()));
         let mut command = None;
         if editor_focused {
-            self.editor_shortcuts(ui, drive, &place);
+            self.editor_shortcuts(ui, &place);
             command = ui.input_mut(|input| {
                 let mut take = |modifiers, key| input.consume_key(modifiers, key);
                 if take(Modifiers::COMMAND, Key::S) {
                     Some(Command::Save)
                 } else if take(Modifiers::COMMAND | Modifiers::SHIFT, Key::R) {
-                    Some(Command::Run { reset: false })
+                    Some(Command::Run {
+                        reset: false,
+                        full_screen: false,
+                    })
                 } else if take(Modifiers::COMMAND, Key::R) || take(Modifiers::COMMAND, Key::Enter) {
-                    Some(Command::Run { reset: true })
+                    Some(Command::Run {
+                        reset: true,
+                        full_screen: false,
+                    })
                 } else if take(Modifiers::COMMAND, Key::B) {
                     Some(Command::Build)
                 } else {
@@ -303,69 +324,80 @@ impl Ide {
         }
 
         ui.horizontal(|ui| {
-            if let Some(chosen) = self.file_selector(ui, drive, &place) {
-                self.open(drive, &place, chosen);
+            self.project_menu(ui, &place);
+            if let Some(chosen) = self.file_selector(ui, &place) {
+                self.open(&place, chosen);
             }
             if ui.button("New").clicked() {
-                self.panes[drive.index()].new_name = Some(String::new());
+                self.pane.new_name = Some(String::new());
             }
-            let has_text = self.current_buffer(drive, &place).is_some();
-            if ui.add_enabled(has_text, egui::Button::new("Save")).clicked() {
+            let has_text = self.current_buffer(&place).is_some();
+            if ui
+                .add_enabled(has_text, egui::Button::new("Save"))
+                .clicked()
+            {
                 command = Some(Command::Save);
             }
             ui.separator();
-            let buildable = self.panes[drive.index()]
-                .file
-                .as_deref()
-                .is_some_and(|path| SourceKind::of(path).buildable());
+            let entry = self.project.as_ref().and_then(Project::entry_path);
+            let why_not = match (&self.project, &entry) {
+                (None, _) => Some("Open or create a project"),
+                (Some(_), None) => Some("Choose the entry file: ... > Set as entry file"),
+                _ => None,
+            };
             let run = ui
-                .add_enabled(buildable, egui::Button::new("Run"))
+                .add_enabled(why_not.is_none(), egui::Button::new("Run"))
                 .on_hover_text(format!(
-                    "Start from a clean BASIC 1.2 machine ({}). Shift-click: run in the current machine ({}).",
+                    "Build the entry file and start it on the project's machine ({}). \
+                     Shift-click: run in the current machine ({}).",
                     run_shortcut(),
                     run_no_reset_shortcut()
-                ));
+                ))
+                .on_disabled_hover_text(why_not.unwrap_or_default());
             if run.clicked() {
                 let reset = !ui.input(|input| input.modifiers.shift);
-                command = Some(Command::Run { reset });
+                command = Some(Command::Run {
+                    reset,
+                    full_screen: false,
+                });
             }
+            ui.add_enabled_ui(why_not.is_none(), |ui| {
+                ui.menu_button("⏷", |ui| {
+                    if ui.button("Run full screen").clicked() {
+                        command = Some(Command::Run {
+                            reset: true,
+                            full_screen: true,
+                        });
+                        ui.close();
+                    }
+                    if ui
+                        .checkbox(&mut self.always_full_screen, "Always run full screen")
+                        .on_hover_text("Run switches to the Play view; Ctrl+` comes back")
+                        .changed()
+                    {
+                        self.files_changed = true;
+                    }
+                });
+            });
             if ui
-                .add_enabled(buildable, egui::Button::new("Build"))
-                .on_hover_text("Write the .cas (and .toml for ASM) beside the source (Ctrl+B)")
+                .add_enabled(why_not.is_none(), egui::Button::new("Build"))
+                .on_hover_text(
+                    "Build the entry file: its .cas (and .toml for ASM) go beside it (Ctrl+B)",
+                )
+                .on_disabled_hover_text(why_not.unwrap_or_default())
                 .clicked()
             {
                 command = Some(Command::Build);
             }
-            let basic = has_text
-                && self.panes[drive.index()]
-                    .file
-                    .as_deref()
-                    .is_some_and(|path| SourceKind::of(path) == SourceKind::Basic);
-            ui.add_enabled_ui(basic, |ui| {
-                ui.menu_button("...", |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label("Start");
-                        ui.add(egui::DragValue::new(&mut self.renumber.start).range(1..=9999));
-                        ui.label("Step");
-                        ui.add(egui::DragValue::new(&mut self.renumber.step).range(1..=1000));
-                    });
-                    if ui
-                        .button("Renumber")
-                        .on_hover_text("Renumber the lines and fix GOTO, GOSUB, THEN, ELSE and RESTORE targets")
-                        .clicked()
-                    {
-                        self.renumber_current(drive, &place);
-                        ui.close();
-                    }
-                });
-            });
+            self.file_menu(ui, &place, emu);
             let image = has_text
-                && self.panes[drive.index()]
+                && self
+                    .pane
                     .file
                     .as_deref()
                     .is_some_and(|path| SourceKind::of(path) == SourceKind::Image);
             if image {
-                let pane = &mut self.panes[drive.index()];
+                let pane = &mut self.pane;
                 let label = if pane.image_text { "Image" } else { "Text" };
                 if ui
                     .button(label)
@@ -376,31 +408,30 @@ impl Ide {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let pane = &self.panes[drive.index()];
-                let folder = if place.key.is_empty() {
-                    format!("/{}", pane.dir)
-                } else {
-                    format!("{}/{}", place.key, pane.dir)
-                };
+                let pane = &self.pane;
                 // Plain labels, each only where it fits: they would cover
                 // the buttons of a narrow pane.
                 let fit = |ui: &mut egui::Ui, text: String| {
                     let width = text.chars().count() as f32 * 7.0 + 8.0;
                     if ui.available_width() > width {
-                        ui.add(egui::Label::new(egui::RichText::new(text).weak()).selectable(false));
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(text).weak()).selectable(false),
+                        );
                         true
                     } else {
                         false
                     }
                 };
-                if !fit(ui, format!("{} {folder}", drive.label())) {
+                if let Some(entry) = &entry
+                    && !fit(ui, format!("Entry: {}", files::file_name(entry)))
+                {
                     return;
                 }
                 if let Some(path) = &pane.file {
                     let kind = SourceKind::of(path);
                     if fit(ui, kind.label().to_string())
                         && kind != SourceKind::Image
-                        && self.current_buffer(drive, &place).is_some()
+                        && self.current_buffer(&place).is_some()
                     {
                         fit(ui, format!("{}:{}", pane.cursor.0, pane.cursor.1));
                     }
@@ -408,23 +439,24 @@ impl Ide {
             });
         });
 
-        self.new_file_row(ui, drive, &place);
-        self.bar_row(ui, drive, &place);
+        self.new_project_row(ui, &place);
+        self.new_file_row(ui, &place);
+        self.bar_row(ui, &place);
 
-        self.message_row(ui, drive);
-        self.editor(ui, drive, &place);
+        self.message_row(ui, &place);
+        self.editor(ui, &place);
         // After the editor, so text typed in the same frame is saved too.
-        command.and_then(|command| self.run_command(drive, &place, emu, command))
+        command.and_then(|command| self.run_command(&place, emu, command))
     }
 
     /// Find, go to line, comment and indent keys, taken before the editor
     /// sees them.
-    fn editor_shortcuts(&mut self, ui: &mut egui::Ui, drive: Drive, place: &Place) {
-        let id = drive.editor_id();
+    fn editor_shortcuts(&mut self, ui: &mut egui::Ui, place: &Place) {
+        let id = editor_id();
         let selection = egui::TextEdit::load_state(ui.ctx(), id)
             .and_then(|state| state.cursor.char_range())
             .map(|range| sorted(range.primary.index, range.secondary.index));
-        let text = self.current_buffer(drive, place).map(|b| b.text.as_str());
+        let text = self.current_buffer(place).map(|b| b.text.as_str());
         let multi_line =
             selection.is_some_and(|(start, end)| text.is_some_and(|t| spans_lines(t, start, end)));
         let selected = match (text, selection) {
@@ -436,7 +468,7 @@ impl Ide {
             ),
             _ => None,
         };
-        let pane = &mut self.panes[drive.index()];
+        let pane = &mut self.pane;
         let mut find_backwards = None;
         ui.input_mut(|input| {
             if input.consume_key(Modifiers::COMMAND, Key::F) {
@@ -465,21 +497,18 @@ impl Ide {
             }
         });
         if let Some(backwards) = find_backwards {
-            self.find_step(ui.ctx(), drive, place, backwards);
+            self.find_step(ui.ctx(), place, backwards);
         }
     }
 
     /// The find or go-to-line row. Enter selects the next match (Shift+Enter
     /// the previous) in the editor, or jumps to the line; Esc closes it.
-    fn bar_row(&mut self, ui: &mut egui::Ui, drive: Drive, place: &Place) {
-        let count = match (
-            &self.panes[drive.index()].bar,
-            self.current_buffer(drive, place),
-        ) {
+    fn bar_row(&mut self, ui: &mut egui::Ui, place: &Place) {
+        let count = match (&self.pane.bar, self.current_buffer(place)) {
             (Some(Bar::Find { query }), Some(buffer)) => count_matches(&buffer.text, query),
             _ => 0,
         };
-        let pane = &mut self.panes[drive.index()];
+        let pane = &mut self.pane;
         let Some(bar) = pane.bar.as_mut() else {
             return;
         };
@@ -550,23 +579,23 @@ impl Ide {
             }
         }
         if let Some(backwards) = step {
-            self.find_step(ui.ctx(), drive, place, backwards);
+            self.find_step(ui.ctx(), place, backwards);
         }
         if close {
-            self.panes[drive.index()].bar = None;
-            ui.memory_mut(|m| m.request_focus(drive.editor_id()));
+            self.pane.bar = None;
+            ui.memory_mut(|m| m.request_focus(editor_id()));
         }
     }
 
     /// Selects the next (or previous) match of the find query after (or
     /// before) the editor's selection and gives the editor focus.
-    fn find_step(&mut self, ctx: &egui::Context, drive: Drive, place: &Place, backwards: bool) {
-        let id = drive.editor_id();
-        let Some(Bar::Find { query }) = &self.panes[drive.index()].bar else {
+    fn find_step(&mut self, ctx: &egui::Context, place: &Place, backwards: bool) {
+        let id = editor_id();
+        let Some(Bar::Find { query }) = &self.pane.bar else {
             return;
         };
         let query = query.clone();
-        let Some(buffer) = self.current_buffer(drive, place) else {
+        let Some(buffer) = self.current_buffer(place) else {
             return;
         };
         let selection = egui::TextEdit::load_state(ctx, id)
@@ -578,7 +607,7 @@ impl Ide {
             None => 0,
         };
         let found = find(&buffer.text, &query, from, backwards);
-        let pane = &mut self.panes[drive.index()];
+        let pane = &mut self.pane;
         match found {
             Some(range) => pane.select = Some(range),
             None => pane.status = format!("{query:?} not found"),
@@ -586,34 +615,239 @@ impl Ide {
         ctx.memory_mut(|m| m.request_focus(id));
     }
 
-    fn current_buffer(&self, drive: Drive, place: &Place) -> Option<&Buffer> {
-        let path = self.panes[drive.index()].file.as_deref()?;
+    fn current_buffer(&self, place: &Place) -> Option<&Buffer> {
+        let path = self.pane.file.as_deref()?;
         self.buffers.get(&place.buffer_key(path))
+    }
+
+    /// The Project menu: New, Open, Make project, Open file, Close.
+    fn project_menu(&mut self, ui: &mut egui::Ui, place: &Place) {
+        let title = self
+            .project
+            .as_ref()
+            .map_or("Project".to_string(), |project| project.name());
+        ui.menu_button(title, |ui| {
+            if ui.button("New project...").clicked() {
+                self.pane.new_project = Some((String::new(), Starter::Asm));
+                ui.close();
+            }
+            ui.menu_button("Open project", |ui| self.open_project_items(ui, place));
+            ui.menu_button("Open file", |ui| {
+                if let Some(path) = browse_menu(ui, place.store.as_ref(), "") {
+                    self.open(place, path);
+                    ui.close();
+                }
+            })
+            .response
+            .on_hover_text("Any file under the rtvc root; the project stays open");
+            if ui
+                .add_enabled(self.project.is_some(), egui::Button::new("Close project"))
+                .clicked()
+            {
+                self.close_project();
+                ui.close();
+            }
+        });
+    }
+
+    /// The projects to open, and the folders that can be made one.
+    fn open_project_items(&mut self, ui: &mut egui::Ui, place: &Place) {
+        let store = place.store.as_ref();
+        let projects = project::find_projects(store);
+        if projects.is_empty() {
+            ui.add_enabled(false, egui::Label::new("No projects yet"));
+        }
+        let current = self.project.as_ref().map(Project::dir);
+        let mut chosen = None;
+        for dir in projects {
+            if ui
+                .selectable_label(current == Some(dir.as_str()), &dir)
+                .clicked()
+            {
+                chosen = Some(Project::open(store, &dir));
+            }
+        }
+        let folders = project::plain_folders(store);
+        if !folders.is_empty() {
+            ui.separator();
+            ui.menu_button("Make project from folder", |ui| {
+                for folder in folders {
+                    if ui
+                        .button(format!("{folder}/"))
+                        .on_hover_text("Write a project.toml into this folder")
+                        .clicked()
+                    {
+                        chosen = Some(Project::make(store, &folder));
+                    }
+                }
+            });
+        }
+        match chosen {
+            Some(Ok(project)) => {
+                self.set_project(place, project);
+                ui.close();
+            }
+            Some(Err(err)) => {
+                self.pane.status = err;
+                ui.close();
+            }
+            None => {}
+        }
+    }
+
+    /// The `...` menu of the open file: Set as entry file, Renumber.
+    fn file_menu(&mut self, ui: &mut egui::Ui, place: &Place, emu: &mut Emu) {
+        let Some(path) = self.pane.file.clone() else {
+            return;
+        };
+        let basic =
+            SourceKind::of(&path) == SourceKind::Basic && self.current_buffer(place).is_some();
+        ui.menu_button("...", |ui| {
+            let in_project = self.project.as_ref().is_some_and(|p| p.contains(&path));
+            let is_entry = self
+                .project
+                .as_ref()
+                .and_then(Project::entry_path)
+                .as_deref()
+                == Some(path.as_str());
+            if ui
+                .add_enabled(
+                    in_project && !is_entry && SourceKind::of(&path).buildable(),
+                    egui::Button::new("Set as entry file"),
+                )
+                .on_hover_text("Build and Run start from this file")
+                .clicked()
+            {
+                if let Some(project) = self.project.as_mut()
+                    && let Err(err) = project.set_entry(place.store.as_ref(), &path)
+                {
+                    self.pane.status = err;
+                }
+                ui.close();
+            }
+            if path.to_ascii_lowercase().ends_with(".dsk") {
+                let why_not = (emu.disk_unit_count() == 0)
+                    .then_some("The machine has no VT-DOS card: Machine > Expansion");
+                if ui
+                    .add_enabled(why_not.is_none(), egui::Button::new("Boot this disk"))
+                    .on_hover_text("Insert into drive A: and cold-boot the machine")
+                    .on_disabled_hover_text(why_not.unwrap_or_default())
+                    .clicked()
+                {
+                    let name = files::file_name(&path).to_string();
+                    let result = place
+                        .store
+                        .read(&path)
+                        .map_err(|err| err.to_string())
+                        .and_then(|bytes| {
+                            emu.boot_disk(&name, &bytes).map_err(|err| err.to_string())
+                        });
+                    self.pane.status = match result {
+                        Ok(()) => format!("Booting {name}"),
+                        Err(err) => format!("Boot failed: {err}"),
+                    };
+                    ui.close();
+                }
+            }
+            if basic {
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label("Start");
+                    ui.add(egui::DragValue::new(&mut self.renumber.start).range(1..=9999));
+                    ui.label("Step");
+                    ui.add(egui::DragValue::new(&mut self.renumber.step).range(1..=1000));
+                });
+                if ui
+                    .button("Renumber")
+                    .on_hover_text(
+                        "Renumber the lines and fix GOTO, GOSUB, THEN, ELSE and RESTORE targets",
+                    )
+                    .clicked()
+                {
+                    self.renumber_current(place);
+                    ui.close();
+                }
+            }
+        });
+    }
+
+    /// With no project and no file: New project and Open project.
+    fn empty_state(&mut self, ui: &mut egui::Ui, place: &Place) {
+        ui.vertical_centered(|ui| {
+            ui.add_space((ui.available_height() / 2.0 - 40.0).max(8.0));
+            ui.weak("No project is open.");
+            ui.add_space(8.0);
+            if ui.button("New project...").clicked() {
+                self.pane.new_project = Some((String::new(), Starter::Asm));
+            }
+            ui.menu_button("Open project", |ui| self.open_project_items(ui, place));
+        });
+    }
+
+    /// The New project row: a name and the starter file.
+    fn new_project_row(&mut self, ui: &mut egui::Ui, place: &Place) {
+        let Some((name, starter)) = self.pane.new_project.as_mut() else {
+            return;
+        };
+        let mut create = false;
+        let mut cancel = false;
+        ui.horizontal(|ui| {
+            ui.label("New project:");
+            let response = ui.add(
+                egui::TextEdit::singleline(name)
+                    .hint_text("folder name")
+                    .desired_width(140.0),
+            );
+            if !response.has_focus() && !response.lost_focus() {
+                response.request_focus();
+            }
+            ui.radio_value(starter, Starter::Asm, "ASM");
+            ui.radio_value(starter, Starter::Basic, "BASIC");
+            create = ui.button("Create").clicked()
+                || (response.lost_focus()
+                    && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)));
+            cancel = ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape));
+        });
+        if cancel {
+            self.pane.new_project = None;
+        } else if create {
+            let (name, starter) = (name.clone(), *starter);
+            match Project::create(place.store.as_ref(), "", &name, starter) {
+                Ok(project) => {
+                    self.pane.new_project = None;
+                    self.set_project(place, project);
+                    ui.memory_mut(|m| m.request_focus(editor_id()));
+                }
+                Err(err) => self.pane.status = err,
+            }
+        }
     }
 
     /// The file selector: files and folders of the pane's folder. Returns a
     /// chosen file; folders are entered in place.
-    fn file_selector(&mut self, ui: &mut egui::Ui, drive: Drive, place: &Place) -> Option<String> {
-        let pane = &self.panes[drive.index()];
+    fn file_selector(&mut self, ui: &mut egui::Ui, place: &Place) -> Option<String> {
+        let pane = &self.pane;
         let mut selected = pane
             .file
             .as_deref()
             .map_or("(no file)".to_string(), |path| {
                 files::file_name(path).to_string()
             });
-        if self.current_buffer(drive, place).is_some_and(Buffer::dirty) {
+        if self.current_buffer(place).is_some_and(Buffer::dirty) {
             selected.push_str(" *");
         }
         let mut chosen = None;
         let mut enter = None;
-        egui::ComboBox::from_id_salt(("rtvc_ide_files", drive))
+        egui::ComboBox::from_id_salt("rtvc_ide_files")
             .selected_text(selected)
             .width(180.0)
             .height(400.0)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show_ui(ui, |ui| {
-                let dir = &self.panes[drive.index()].dir;
-                if !dir.is_empty() && ui.selectable_label(false, "..").clicked() {
+                let dir = &self.pane.dir;
+                // Not above the project folder.
+                let top = self.project.as_ref().map_or("", Project::dir);
+                if !dir.is_empty() && dir != top && ui.selectable_label(false, "..").clicked() {
                     enter = Some(files::parent(dir).to_string());
                 }
                 match place.store.list(dir) {
@@ -629,7 +863,7 @@ impl Ide {
                                 }
                                 continue;
                             }
-                            let current = self.panes[drive.index()].file.as_deref() == Some(&path);
+                            let current = self.pane.file.as_deref() == Some(&path);
                             let mut label = entry.name.clone();
                             if self
                                 .buffers
@@ -650,26 +884,26 @@ impl Ide {
                 }
             });
         if let Some(dir) = enter {
-            self.panes[drive.index()].dir = dir;
+            self.pane.dir = dir;
         }
         chosen
     }
 
-    fn open(&mut self, drive: Drive, place: &Place, path: String) {
+    fn open(&mut self, place: &Place, path: String) {
         let key = place.buffer_key(&path);
-        let pane = &mut self.panes[drive.index()];
+        let pane = &mut self.pane;
         pane.info = None;
         pane.error = None;
         pane.status.clear();
         pane.cursor = (1, 1);
         pane.image_text = false;
-        self.images[drive.index()] = Default::default();
+        pane.listing = false;
+        self.image = Default::default();
         if SourceKind::of(&path) == SourceKind::Binary {
-            let text = match place.store.read(&path) {
-                Ok(bytes) => binary_info(&path, &bytes),
-                Err(err) => format!("Cannot read {path}: {err}"),
-            };
-            pane.info = Some((path.clone(), text));
+            match place.store.read(&path) {
+                Ok(bytes) => pane.info = Some((path.clone(), bytes)),
+                Err(err) => pane.status = format!("Cannot read {path}: {err}"),
+            }
         } else if !self.buffers.get(&key).is_some_and(Buffer::dirty) {
             // Reload unchanged files: the TVC or the file manager may have
             // written them.
@@ -691,8 +925,8 @@ impl Ide {
         self.files_changed = true;
     }
 
-    fn new_file_row(&mut self, ui: &mut egui::Ui, drive: Drive, place: &Place) {
-        let Some(name) = self.panes[drive.index()].new_name.as_mut() else {
+    fn new_file_row(&mut self, ui: &mut egui::Ui, place: &Place) {
+        let Some(name) = self.pane.new_name.as_mut() else {
             return;
         };
         let mut create = false;
@@ -714,14 +948,14 @@ impl Ide {
             cancel = ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape));
         });
         if cancel {
-            self.panes[drive.index()].new_name = None;
+            self.pane.new_name = None;
             return;
         }
         if !create {
             return;
         }
         let name = name.trim().to_string();
-        let pane = &mut self.panes[drive.index()];
+        let pane = &mut self.pane;
         let path = files::join(&pane.dir, &name);
         let result = if name.is_empty() || name.contains('/') || files::normalize(&path).is_err() {
             Err(format!("{name:?} is not a file name"))
@@ -736,16 +970,16 @@ impl Ide {
         match result {
             Ok(()) => {
                 pane.new_name = None;
-                self.open(drive, place, path);
-                ui.memory_mut(|m| m.request_focus(drive.editor_id()));
+                self.open(place, path);
+                ui.memory_mut(|m| m.request_focus(editor_id()));
             }
             Err(err) => pane.status = err,
         }
     }
 
     /// Renumbers the pane's BASIC buffer in place; the file stays unsaved.
-    fn renumber_current(&mut self, drive: Drive, place: &Place) {
-        let pane = &mut self.panes[drive.index()];
+    fn renumber_current(&mut self, place: &Place) {
+        let pane = &mut self.pane;
         let Some(path) = pane.file.clone() else {
             return;
         };
@@ -778,8 +1012,8 @@ impl Ide {
         }
     }
 
-    fn save(&mut self, drive: Drive, place: &Place) -> Result<(), String> {
-        let pane = &self.panes[drive.index()];
+    fn save(&mut self, place: &Place) -> Result<(), String> {
+        let pane = &self.pane;
         let Some(path) = pane.file.clone() else {
             return Err("No file is open".to_string());
         };
@@ -796,62 +1030,100 @@ impl Ide {
         Ok(())
     }
 
-    fn run_command(
-        &mut self,
-        drive: Drive,
-        place: &Place,
-        emu: &mut Emu,
-        command: Command,
-    ) -> Option<IdeAction> {
-        if let Err(err) = self.save(drive, place) {
-            self.panes[drive.index()].status = err;
-            return None;
-        }
-        let path = self.panes[drive.index()].file.clone()?;
-        let name = files::file_name(&path).to_string();
+    fn run_command(&mut self, place: &Place, emu: &mut Emu, command: Command) -> Option<IdeAction> {
         if command == Command::Save {
-            self.panes[drive.index()].status = format!("Saved {name}");
+            match self.save(place) {
+                Ok(()) => {
+                    if let Some(path) = &self.pane.file {
+                        self.pane.status = format!("Saved {}", files::file_name(path));
+                    }
+                }
+                Err(err) => self.pane.status = err,
+            }
             return None;
         }
-        let text = self.buffers.get(&place.buffer_key(&path))?.text.clone();
-        let pane = &mut self.panes[drive.index()];
-        let output = match studio::build(place.store.as_ref(), &path, &text) {
+        // Build and Run save every file, then build the project's entry.
+        if let Err(err) = self.save_all_to(place.store.as_ref()) {
+            self.pane.status = err;
+            return None;
+        }
+        let project = self.project.as_ref()?;
+        let Some(entry) = project.entry_path() else {
+            self.pane.status = "Choose the entry file: ... > Set as entry file".to_string();
+            return None;
+        };
+        let machine = crate::emu::MachineType::from_id(&project.machine_id());
+        let run_method = project.run_method();
+        let text = match self.buffers.get(&entry) {
+            Some(buffer) => buffer.text.clone(),
+            None => match place.store.read(&entry) {
+                Ok(bytes) => String::from_utf8_lossy(&bytes).replace("\r\n", "\n"),
+                Err(err) => {
+                    self.pane.status = format!("Cannot read {entry}: {err}");
+                    return None;
+                }
+            },
+        };
+        let name = files::file_name(&entry).to_string();
+        let output = match studio::build(place.store.as_ref(), &entry, &text) {
             Ok(output) => output,
             Err(err) => {
-                pane.status.clear();
-                if err.file == path {
-                    pane.goto_line = err.line;
-                }
-                pane.error = Some(err);
+                self.show_error(place, err);
                 return None;
             }
         };
+        // The debugger's program labels always belong to the last build.
+        emu.set_program_labels(output.labels.clone());
+        let pane = &mut self.pane;
         pane.error = None;
-        let (cas_path, toml_path) = studio::output_paths(&path);
+        let (cas_path, toml_path) = studio::output_paths(&entry);
         match command {
             Command::Build => {
-                let mut written = vec![files::file_name(&cas_path).to_string()];
-                let mut result = place.store.write(&cas_path, &output.cas);
-                if let (Ok(()), Some(symbols)) = (&result, &output.symbols) {
-                    result = place.store.write(&toml_path, symbols.as_bytes());
-                    written.push(files::file_name(&toml_path).to_string());
-                }
-                pane.status = match result {
-                    Ok(()) => format!("Built {}", written.join(" and ")),
+                pane.status = match write_outputs(place, &cas_path, &toml_path, &output) {
+                    Ok(written) => format!("Built {written}"),
                     Err(err) => format!("Build failed: {err}"),
                 };
                 None
             }
-            Command::Run { reset } => {
+            Command::Run { reset, full_screen } => {
+                let machine = match (reset, machine) {
+                    (false, _) => None,
+                    (true, Some(machine)) => Some(machine),
+                    (true, None) => {
+                        pane.status = format!(
+                            "Run failed: {PROJECT}: unknown machine {:?}",
+                            self.project
+                                .as_ref()
+                                .map(Project::machine_id)
+                                .unwrap_or_default(),
+                            PROJECT = project::PROJECT_FILE
+                        );
+                        return None;
+                    }
+                };
                 let cas_name = files::file_name(&cas_path).to_string();
-                match emu.run_program(&cas_name, &output.cas, reset) {
+                let started = match run_method {
+                    RunMethod::Inject => emu.run_program(&cas_name, &output.cas, machine),
+                    // LOAD reads the CAS from the project folder, which the
+                    // host file card serves.
+                    RunMethod::Load => write_outputs(place, &cas_path, &toml_path, &output)
+                        .map_err(Into::into)
+                        .and_then(|_| {
+                            let stem = cas_name.strip_suffix(".cas").unwrap_or(&cas_name);
+                            emu.run_program_from_host_folder(stem, machine)
+                        }),
+                };
+                match started {
                     Ok(()) => {
-                        pane.status = if reset {
-                            format!("Running {name}")
-                        } else {
-                            format!("Running {name} in the current machine")
+                        pane.status = match machine {
+                            Some(machine) => format!("Running {name} on {}", machine.label()),
+                            None => format!("Running {name} in the current machine"),
                         };
-                        Some(IdeAction::Ran)
+                        Some(if full_screen || self.always_full_screen {
+                            IdeAction::RanFullScreen
+                        } else {
+                            IdeAction::Ran
+                        })
                     }
                     Err(err) => {
                         pane.status = format!("Run failed: {err}");
@@ -863,48 +1135,77 @@ impl Ide {
         }
     }
 
-    fn message_row(&mut self, ui: &mut egui::Ui, drive: Drive) {
-        let pane = &mut self.panes[drive.index()];
+    /// Shows a build error; an error in another file (an included one, or
+    /// the entry while another file is open) opens that file at the line.
+    fn show_error(&mut self, place: &Place, err: BuildError) {
+        if self.pane.file.as_deref() != Some(err.file.as_str())
+            && place.store.read(&err.file).is_ok()
+        {
+            self.open(place, err.file.clone());
+        }
+        let pane = &mut self.pane;
+        pane.status.clear();
+        pane.goto_line = err.line;
+        pane.error = Some(err);
+    }
+
+    fn save_all_to(&mut self, store: &dyn FileStore) -> Result<(), String> {
+        for (path, buffer) in &mut self.buffers {
+            if buffer.dirty() {
+                store
+                    .write(path, buffer.text.as_bytes())
+                    .map_err(|err| format!("Cannot save {path}: {err}"))?;
+                buffer.saved = buffer.text.clone();
+            }
+        }
+        Ok(())
+    }
+
+    fn message_row(&mut self, ui: &mut egui::Ui, place: &Place) {
+        let mut reopen = None;
+        let pane = &mut self.pane;
         if let Some(err) = &pane.error {
             let text = egui::RichText::new(err.to_string()).color(error_color(ui));
             let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
             if response.on_hover_text("Go to the line").clicked() {
                 pane.goto_line = err.line;
+                if pane.file.as_deref() != Some(err.file.as_str()) {
+                    reopen = Some(err.clone());
+                }
             }
         } else if !pane.status.is_empty() {
             ui.weak(&pane.status);
         }
+        if let Some(err) = reopen {
+            self.show_error(place, err);
+        }
     }
 
-    fn editor(&mut self, ui: &mut egui::Ui, drive: Drive, place: &Place) {
-        let pane = &mut self.panes[drive.index()];
-        if let Some((_, info)) = &pane.info {
-            egui::ScrollArea::both()
-                .id_salt(("rtvc_ide_info", drive))
-                .auto_shrink([false; 2])
-                .show(ui, |ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(info).monospace()).extend());
-                });
+    fn editor(&mut self, ui: &mut egui::Ui, place: &Place) {
+        let pane = &mut self.pane;
+        if let Some((path, bytes)) = &pane.info {
+            hex_view(ui, path, bytes, &mut pane.listing);
             return;
         }
         let Some(path) = pane.file.clone() else {
-            ui.centered_and_justified(|ui| {
-                ui.weak(format!(
-                    "Choose a file of drive {} above, or make one with New.",
-                    drive.label()
-                ));
-            });
+            if self.project.is_none() {
+                self.empty_state(ui, place);
+            } else {
+                ui.centered_and_justified(|ui| {
+                    ui.weak("Choose a file above, or make one with New.");
+                });
+            }
             return;
         };
         let Some(buffer) = self.buffers.get_mut(&place.buffer_key(&path)) else {
             return;
         };
-        let layouts = &mut self.layouts[drive.index()];
+        let layouts = &mut self.layout;
         let kind = SourceKind::of(&path);
         if kind == SourceKind::Image && !pane.image_text {
-            let image = &mut self.images[drive.index()];
+            let image = &mut self.image;
             if let Some(crate::gfx_editor::GfxAction::ShowText) =
-                image.ui(ui, drive.editor_id(), &mut buffer.text)
+                image.ui(ui, editor_id(), &mut buffer.text)
             {
                 pane.image_text = true;
             }
@@ -917,7 +1218,7 @@ impl Ide {
             .and_then(|err| err.line);
         let font = FontId::monospace(13.0);
         let dark = ui.visuals().dark_mode;
-        let id = drive.editor_id();
+        let id = editor_id();
 
         if let Some(edit) = pane.edit.take() {
             let selection = egui::TextEdit::load_state(ui.ctx(), id)
@@ -955,7 +1256,7 @@ impl Ide {
         };
 
         egui::ScrollArea::both()
-            .id_salt(("rtvc_ide_scroll", drive))
+            .id_salt("rtvc_ide_scroll")
             .auto_shrink([false; 2])
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {
@@ -1021,10 +1322,43 @@ impl Ide {
     }
 }
 
+/// A menu over the folders under `dir`, each a submenu; returns the chosen
+/// file.
+fn browse_menu(ui: &mut egui::Ui, store: &dyn FileStore, dir: &str) -> Option<String> {
+    let entries = match store.list(dir) {
+        Ok(entries) => entries,
+        Err(err) => {
+            ui.label(format!("Cannot list the folder: {err}"));
+            return None;
+        }
+    };
+    if entries.is_empty() {
+        ui.add_enabled(false, egui::Label::new("(empty)"));
+    }
+    let mut chosen = None;
+    for entry in entries {
+        let path = files::join(dir, &entry.name);
+        if entry.is_dir {
+            if let Some(file) = ui
+                .menu_button(format!("{}/", entry.name), |ui| {
+                    browse_menu(ui, store, &path)
+                })
+                .inner
+                .flatten()
+            {
+                chosen = Some(file);
+            }
+        } else if ui.button(&entry.name).clicked() {
+            chosen = Some(path);
+        }
+    }
+    chosen
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Command {
     Save,
-    Run { reset: bool },
+    Run { reset: bool, full_screen: bool },
     Build,
 }
 
@@ -1243,22 +1577,91 @@ fn line_and_column(text: &str, index: usize) -> (usize, usize) {
 
 /// The info view of a binary file: size, and the BASIC listing of a CAS
 /// image when its payload detokenizes.
-fn binary_info(path: &str, bytes: &[u8]) -> String {
-    let mut out = format!("{}\n{} bytes\n", files::file_name(path), bytes.len());
-    if SourceKind::of(path) == SourceKind::Binary
-        && path.to_ascii_lowercase().ends_with(".cas")
+/// Bytes per hex view line for a pane `width` points wide.
+fn hex_columns(width: f32, char_width: f32) -> usize {
+    // "00000000  " + 16 * "00 " + " " + 16 ASCII characters.
+    let wide = (10 + 16 * 3 + 1 + 16) as f32 * char_width;
+    if width >= wide { 16 } else { 8 }
+}
+
+/// One hex view line: the offset, the bytes in hex, and the same bytes as
+/// ASCII with `.` for unprintable ones. A short last line is padded.
+fn hex_line(bytes: &[u8], offset: usize, columns: usize) -> String {
+    let row = &bytes[offset.min(bytes.len())..(offset + columns).min(bytes.len())];
+    let mut line = format!("{offset:08X}  ");
+    for column in 0..columns {
+        match row.get(column) {
+            Some(byte) => line.push_str(&format!("{byte:02X} ")),
+            None => line.push_str("   "),
+        }
+    }
+    line.push(' ');
+    line.extend(row.iter().map(|&byte| {
+        if (0x20..0x7F).contains(&byte) {
+            byte as char
+        } else {
+            '.'
+        }
+    }));
+    line
+}
+
+/// A binary file's header line (name, size, CAS type) and, for a CAS with a
+/// BASIC program, its listing.
+fn binary_header(path: &str, bytes: &[u8]) -> (String, Option<String>) {
+    let mut header = format!("{}  {} bytes", files::file_name(path), bytes.len());
+    let mut basic = None;
+    if path.to_ascii_lowercase().ends_with(".cas")
         && let Some((file_type, _)) = crate::cas::decode_cas_container(bytes)
     {
-        out.push_str(&format!("CAS file type {file_type:02X}H\n"));
+        header.push_str(&format!("  CAS file type {file_type:02X}H"));
         let payload = bytes
             .get(crate::cas::TVC_CAS_HEADER_LEN..)
             .unwrap_or_default();
-        if let Ok(listing) = crate::basic::detokenize_program(payload) {
-            out.push('\n');
-            out.push_str(&listing);
-        }
+        basic = crate::basic::detokenize_program(payload).ok();
     }
-    out
+    (header, basic)
+}
+
+/// A binary file: name, size and CAS type, then a hex dump that draws only
+/// the visible lines, so a 720K DSK is cheap. A CAS with a BASIC program can
+/// show its listing instead.
+fn hex_view(ui: &mut egui::Ui, path: &str, bytes: &[u8], listing: &mut bool) {
+    let (header, basic) = binary_header(path, bytes);
+    ui.horizontal(|ui| {
+        ui.weak(header);
+        if basic.is_some() {
+            ui.toggle_value(listing, "BASIC listing");
+        }
+    });
+    let font = FontId::monospace(13.0);
+    if let Some(text) = basic.filter(|_| *listing) {
+        egui::ScrollArea::both()
+            .id_salt("rtvc_ide_listing")
+            .auto_shrink([false; 2])
+            .show(ui, |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(text).font(font)).extend());
+            });
+        return;
+    }
+    let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
+    let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let columns = hex_columns(ui.available_width(), char_width);
+    let rows = bytes.len().div_ceil(columns);
+    egui::ScrollArea::both()
+        .id_salt("rtvc_ide_hex")
+        .auto_shrink([false; 2])
+        .show_rows(ui, row_height, rows, |ui, range| {
+            for row in range {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(hex_line(bytes, row * columns, columns))
+                            .font(font.clone()),
+                    )
+                    .extend(),
+                );
+            }
+        });
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1518,6 +1921,33 @@ fn highlight_asm(line: &str, base: usize, runs: &mut Vec<(Range<usize>, Token)>)
             i += len;
         }
     }
+}
+
+/// Writes a build's CAS and, for ASM, its symbols file; returns what was
+/// written, for the status line.
+fn write_outputs(
+    place: &Place,
+    cas_path: &str,
+    toml_path: &str,
+    output: &studio::BuildOutput,
+) -> Result<String, String> {
+    let mut written = vec![format!(
+        "{} ({} bytes)",
+        files::file_name(cas_path),
+        output.cas.len()
+    )];
+    place
+        .store
+        .write(cas_path, &output.cas)
+        .map_err(|err| err.to_string())?;
+    if let Some(symbols) = &output.symbols {
+        place
+            .store
+            .write(toml_path, symbols.as_bytes())
+            .map_err(|err| err.to_string())?;
+        written.push(files::file_name(toml_path).to_string());
+    }
+    Ok(written.join(" and "))
 }
 
 #[cfg(test)]

@@ -102,3 +102,20 @@ fn asm_builds_read_incgfx_images_from_the_store() {
     let err = build(&files, "A/src/game.asm", "  INCGFX \"../art/bad.gfx\"\n").unwrap_err();
     assert_eq!((err.file.as_str(), err.line), ("A/art/bad.gfx", Some(2)));
 }
+
+#[test]
+fn asm_build_labels_skip_constants() {
+    let files = crate::files::MemoryRoot::new();
+    let source = "VALUE EQU 5\n  ORG 4000H\nSTART: LD A,VALUE\nLOOP: JR LOOP\n";
+    let output = build(&files, "x.asm", source).unwrap();
+    assert_eq!(
+        output.labels,
+        [(0x4000, "START".to_string()), (0x4002, "LOOP".to_string())]
+    );
+    assert!(
+        build(&files, "x.bas", "10 END\n")
+            .unwrap()
+            .labels
+            .is_empty()
+    );
+}

@@ -116,3 +116,23 @@ fn native_workspace_survives_restart() {
     std::fs::remove_file(workspace_path(&config_path)).unwrap();
     std::fs::remove_dir(directory).unwrap();
 }
+
+#[test]
+fn ide_a_and_b_tabs_load_as_one_ide_tab() {
+    let mut workspace = Workspace::developer_default();
+    workspace.ide_layout();
+    let mut json = workspace.to_json().unwrap();
+    // The IDE preset of the two-pane IDE: IDE A: left, IDE B: under the Screen.
+    assert_eq!(json.matches("\"ide\"").count(), 1);
+    json = json.replacen("\"ide\"", "{\"ide\": \"a\"}", 1);
+    json = json.replacen("\"io_log\"", "{\"ide\": \"b\"}", 1);
+    let restored = Workspace::from_json(&json).unwrap();
+    assert!(restored.has_tab(WorkspaceTab::Ide));
+    let tabs = restored
+        .dock_state
+        .iter_all_tabs()
+        .filter(|(_, tab)| **tab == WorkspaceTab::Ide)
+        .count();
+    assert_eq!(tabs, 1);
+    assert!(restored.dirty);
+}

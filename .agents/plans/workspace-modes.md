@@ -5,11 +5,12 @@ Revises the UI parts of [Integrated Editors](editors.md): the IDE A:/IDE B:
 panes, the Simple-mode editor flip, the two host file drives, and the "no
 project file" decision.
 
-Status: **design**, 2026-12-04. Shaped by the
+Status: **implemented**, 2026-12-05 (steps 1-5, 7 and 8; step 6 by the
+[Devices menu](devices-menu.md)); see
+[workspace-modes-progress.md](workspace-modes-progress.md). Shaped by the
 [user stories](workspace-modes-stories.md); each decision below names the
-stories it serves. Nothing implemented yet. The View menu cleanup of commit
-`d41bdc6` (Developer tools on ``Ctrl+` ``, no Simple-mode editor, no Reset
-Workspace) is the starting point.
+stories it serves. [info/rtvc.md](../../info/rtvc.md#ide-and-projects) is
+authoritative for the finished behavior.
 
 ## Problem
 

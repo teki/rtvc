@@ -25,7 +25,7 @@ impl WasmTvc {
     fn configure_host_file_cards(&mut self) {
         let store: Arc<dyn HostFileStore> = self.host_files.clone();
         for card in self.tvc.host_file_cards_mut() {
-            card.set_drives([Some(store.clone()), None]);
+            card.set_store(Some(store.clone()));
         }
     }
 }
@@ -347,13 +347,14 @@ impl WebHandle {
         emu.set_fast_boot(app_state_file.state.fast_boot);
         emu.set_warp_loading(app_state_file.state.warp_loading);
         emu.set_default_device(app_state_file.state.default_device);
-        for (drive, mount) in app_state_file.state.drive_mounts.iter().enumerate() {
-            if let Some(mount) = mount
-                .as_ref()
-                .filter(|m| crate::files::normalize(m).is_ok())
-            {
-                emu.set_drive_mount(drive, mount.clone());
-            }
+        // The host file card serves the open project's folder.
+        if let Some(project) = app_state_file
+            .state
+            .project
+            .as_ref()
+            .filter(|project| crate::files::normalize(project).is_ok())
+        {
+            emu.set_host_folder(project.clone());
         }
         emu.load_roms();
         let audio_error = startup_audio_error();

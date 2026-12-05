@@ -677,9 +677,13 @@ impl DebuggerUi {
                     let symbol = symbol_at_mapped_address(emu, instruction.addr);
                     let comment = comment_at_mapped_address(emu, instruction.addr);
                     let background = at_pc.then_some(egui::Color32::from_rgb(35, 70, 105));
+                    let label = emu.program_label(instruction.addr).map(str::to_string);
                     egui::Frame::NONE
                         .fill(background.unwrap_or(egui::Color32::TRANSPARENT))
                         .show(ui, |ui| {
+                            if let Some(label) = label {
+                                ui.monospace(egui::RichText::new(format!("{label}:")).strong());
+                            }
                             ui.horizontal(|ui| {
                                 let marker = if has_breakpoint { "●" } else { "○" };
                                 if ui
@@ -839,7 +843,9 @@ impl DebuggerUi {
                         self.follow_pc = false;
                         self.set_disassembly_address(address);
                     }
-                    if let Some(symbol) = symbol_at_mapped_address(emu, address) {
+                    if let Some(label) = emu.program_label(address) {
+                        ui.label(label);
+                    } else if let Some(symbol) = symbol_at_mapped_address(emu, address) {
                         ui.label(&symbol.name);
                     }
                 });

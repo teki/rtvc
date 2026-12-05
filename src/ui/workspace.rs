@@ -2,7 +2,7 @@ use std::path::Path;
 
 use crate::debug_ui::DebuggerUi;
 use crate::emu::Emu;
-use crate::ide::{Drive, Ide, IdeAction};
+use crate::ide::{Ide, IdeAction};
 use crate::log::LogCategory;
 use eframe::egui::{self, TextureHandle};
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
@@ -35,8 +35,9 @@ pub enum WorkspaceTab {
     Events,
     FrameHistory,
     InstructionTrace,
-    /// IDE A: or IDE B:, editing files of that host file drive.
-    Ide(Drive),
+    /// The IDE pane. Workspace files of the two-pane IDE had IDE A: and
+    /// IDE B: (`{"ide": "a"}`); they load as one IDE pane.
+    Ide,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -214,7 +215,7 @@ impl Workspace {
             *screen_captured = false;
         }
         debugger.update_tracing(emu, events_visible);
-        if ide_action == Some(IdeAction::Ran) {
+        if matches!(ide_action, Some(IdeAction::Ran | IdeAction::RanFullScreen)) {
             self.show_screen_tab();
             *screen_captured = true;
         }
@@ -271,8 +272,11 @@ impl Workspace {
     }
 
     fn from_json(text: &str) -> Result<Self, String> {
-        let document: WorkspaceDocument =
+        let mut value: serde_json::Value =
             serde_json::from_str(text).map_err(|err| err.to_string())?;
+        let ide_panes = merge_ide_panes(&mut value);
+        let document: WorkspaceDocument =
+            serde_json::from_value(value).map_err(|err| err.to_string())?;
         if document.version != WORKSPACE_VERSION {
             return Err(format!(
                 "unsupported workspace version {}",
@@ -287,6 +291,11 @@ impl Workspace {
             persisted_json: None,
             persisted_location: None,
         };
+        // Keep the last of the merged IDE A: and IDE B: panes.
+        for _ in 1..ide_panes {
+            workspace.close_tab(WorkspaceTab::Ide);
+            workspace.dirty = true;
+        }
         if !workspace.has_tab(WorkspaceTab::Screen) {
             workspace
                 .dock_state
@@ -319,6 +328,21 @@ fn persistence_location(_config_path: &Path) -> String {
     WORKSPACE_STORAGE_KEY.to_string()
 }
 
+/// Turns the IDE A: and IDE B: tabs of older workspace files
+/// (`{"ide": "a"}`) into the one IDE tab; returns how many there were.
+fn merge_ide_panes(value: &mut serde_json::Value) -> usize {
+    match value {
+        serde_json::Value::Object(fields) if fields.len() == 1 && fields.contains_key("ide") => {
+            *value = serde_json::Value::from("ide");
+            1
+        }
+        serde_json::Value::Object(fields) => fields.values_mut().map(merge_ide_panes).sum(),
+        serde_json::Value::Array(values) => values.iter_mut().map(merge_ide_panes).sum(),
+        serde_json::Value::String(text) if text == "ide" => 1,
+        _ => 0,
+    }
+}
+
 fn replace_non_finite_coordinates(value: &mut serde_json::Value) {
     match value {
         serde_json::Value::Object(fields) => {
@@ -347,17 +371,17 @@ fn default_dock_state() -> DockState<WorkspaceTab> {
     dock_state
 }
 
-/// IDE A: on the left, the Screen above IDE B: on the right.
+/// The IDE on the left, the Screen above the IO Log on the right.
 fn ide_dock_state() -> DockState<WorkspaceTab> {
-    let mut dock_state = DockState::new(vec![WorkspaceTab::Ide(Drive::A)]);
-    let [_ide_a, right] = dock_state.main_surface_mut().split_right(
+    let mut dock_state = DockState::new(vec![WorkspaceTab::Ide]);
+    let [_ide, right] = dock_state.main_surface_mut().split_right(
         NodeIndex::root(),
         0.5,
         vec![WorkspaceTab::Screen],
     );
     dock_state
         .main_surface_mut()
-        .split_below(right, 0.6, vec![WorkspaceTab::Ide(Drive::B)]);
+        .split_below(right, 0.6, vec![WorkspaceTab::IoLog]);
     dock_state
 }
 
@@ -528,7 +552,7 @@ impl TabViewer for WorkspaceViewer<'_> {
             WorkspaceTab::Events => "Events".into(),
             WorkspaceTab::FrameHistory => "Frame History".into(),
             WorkspaceTab::InstructionTrace => "Instruction Trace".into(),
-            WorkspaceTab::Ide(drive) => format!("IDE {}", drive.label()).into(),
+            WorkspaceTab::Ide => "IDE".into(),
         }
     }
 
@@ -553,8 +577,8 @@ impl TabViewer for WorkspaceViewer<'_> {
             }
             WorkspaceTab::FrameHistory => self.debugger.draw_frame_history(ui, self.emu),
             WorkspaceTab::InstructionTrace => self.debugger.draw_instruction_trace(ui, self.emu),
-            WorkspaceTab::Ide(drive) => {
-                if let Some(action) = self.ide.pane_ui(ui, *drive, self.emu) {
+            WorkspaceTab::Ide => {
+                if let Some(action) = self.ide.pane_ui(ui, self.emu) {
                     self.ide_action = Some(action);
                 }
             }

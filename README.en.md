@@ -165,14 +165,14 @@ are harmless: the emulator falls back to software rendering.
 
 The native app provides menus for selecting the machine type, loading cassette
 or disk images, saving and loading snapshots, and saving screenshots. The
-default Simple view stays focused on the TVC screen. Enable **View > Developer
-tools** (``Ctrl+` ``) to use dockable panes; open or close them through
-**View > Panes**, or pick **View > IDE Layout** or **View > Debugger Layout**
-to reset the arrangement.
+default Play view stays focused on the TVC screen. Enable **View > Developer
+view** (``Ctrl+` ``) to use dockable panes; open or close them through
+**View > Panes**, or pick **View > Layout > IDE** or **Debug** to reset the
+arrangement.
 Click the Screen pane to capture TVC keyboard input and press Escape to release
 it.
 
-Choose **View > Debugger Layout** for integrated CPU, disassembly, memory,
+Choose **View > Layout > Debug** for integrated CPU, disassembly, memory,
 breakpoint, BASIC 1.2 ROM-symbol, event, screen, and IO-log panes. The debugger
 is available in both the native app and full browser app; each pane can also be
 opened individually through **View > Panes**.
@@ -209,23 +209,39 @@ the folder; **Make default after reset** keeps the choice across resets:
 - A name with an extension, such as `SAVE "HELLO.BIN"`, is kept as is and
   stored without the 128-byte CAS container block.
 
-The card has two drives. `SAVE "B:HELLO"` and `LOAD "B:HELLO"` use drive B:;
-names without a drive use A:. Each drive is a folder inside the rtvc root
-folder (`~/Documents/rtvc` by default, changed with **Choose root
-folder...** in the same submenu): `A` and `B` unless you mount another one
-from the drive's entry at the top of the **Disk** menu. Folders saved with an
-older version (`files/`, or the folder in `host_file_dir`) stay mounted on A:.
+The card serves one folder inside the rtvc root folder (`~/Documents/rtvc`
+by default, changed with **Choose root folder...** in the same submenu): the
+open IDE project's folder, or `A` when no project is open. A leading `A:` or
+`B:` in a name is ignored. A folder saved with an older version (`files/`,
+or the folder in `host_file_dir`) is still used when no project is open.
 The browser version stores the files in the browser and offers **Upload
 file...** and **Download** in the Expansion submenu. A changed default-device
 setting applies after reset.
 
-With Developer tools on, **View > IDE Layout** (or **View > Panes > IDE A:**)
-opens a code editor on drive A:. Pick or create a `.bas` or `.asm` file, then press
-**Run** (`Ctrl+R`, or `Ctrl+Enter` in the browser): it starts a clean
-BASIC 1.2 machine with the host file card, loads the program and types
-`RUN`. **Build** (`Ctrl+B`) writes `NAME.cas` next to the source, so
-`LOAD "NAME"` loads it at the TVC prompt. IDE Layout shows the editors for
-A: and B: beside the screen.
+### IDE and projects
+
+With the Developer view on, **View > Layout > IDE** (or **View > Panes >
+IDE**) opens the code editor. Programs live in **projects**: a folder in the
+root folder with a `project.toml`:
+
+```toml
+name = "Hello"
+entry = "main.asm"                     # what Build and Run build
+machine = "64kplus,tvc12,ex1:hostfile" # the machine Run boots
+run = "inject"                         # or "load": LOAD "MAIN" from the folder
+```
+
+**Project > New project...** creates one with a starter `main.asm` or
+`main.bas`; **Make project from folder** turns an existing folder into one.
+Press **Run** (`Ctrl+R`, or `Ctrl+Enter` in the browser): it builds the entry
+file, cold-boots the project's machine (inserted tapes and disks stay),
+loads the program and types `RUN`. **Run full screen** in the menu beside
+Run also hides the panes. **Build** (`Ctrl+B`) writes `MAIN.cas` next to the
+entry, so `LOAD "MAIN"` loads it at the TVC prompt. **Machine > Use current
+machine for project** makes the machine you set up the one Run boots. The
+`...` menu sets the entry file, renumbers BASIC, and boots a `.dsk`; binary
+files open in a hex view. After an assembly build the debugger shows the
+program's labels.
 A `.gfx` file opens in an image editor (pen, line, rectangle, fill, the
 TVC palette and modes); assembly pulls its sprites in with
 `INCGFX "ship.gfx"` (see [info/assembler.md](info/assembler.md)).

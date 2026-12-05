@@ -55,9 +55,8 @@ pub const CARD_FLAG_DEFAULT_DEVICE: u8 = 0x01;
 pub const SIGNATURE: u8 = b'H';
 
 const NAME_LIMIT: usize = 64;
-const SNAPSHOT_VERSION: u8 = 2;
-/// Drives A: and B:.
-pub const DRIVES: usize = 2;
+/// Version 3 drops the drive of an open file (2 had drives A: and B:).
+const SNAPSHOT_VERSION: u8 = 3;
 
 /// Flat file namespace exposed to the card. Names are single path components.
 pub trait HostFileStore: Send + Sync {
@@ -196,19 +195,17 @@ impl HostFileStore for MemoryStore {
     }
 }
 
-/// Splits a leading `A:` or `B:` (either case, after leading spaces) from a
-/// TVC file name. Names without a drive go to drive A:.
-pub fn split_drive(tvc_name: &[u8]) -> (usize, &[u8]) {
+/// Drops a leading `A:` or `B:` (either case, after leading spaces) from a
+/// TVC file name. The card had two drives once; it serves one folder now,
+/// and programs written for the drives keep working.
+pub fn strip_drive(tvc_name: &[u8]) -> &[u8] {
     let start = tvc_name
         .iter()
         .position(|b| *b != b' ')
         .unwrap_or(tvc_name.len());
-    let name = &tvc_name[start..];
-    match name {
-        [letter @ (b'A' | b'B' | b'a' | b'b'), b':', rest @ ..] => {
-            ((letter.to_ascii_uppercase() - b'A') as usize, rest)
-        }
-        _ => (0, tvc_name),
+    match &tvc_name[start..] {
+        [b'A' | b'B' | b'a' | b'b', b':', rest @ ..] => rest,
+        _ => tvc_name,
     }
 }
 
@@ -272,7 +269,6 @@ pub fn output_name(tvc_name: &[u8]) -> String {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OpenFile {
-    drive: usize,
     host_name: String,
     cas: bool,
     file_type: u8,
@@ -287,7 +283,6 @@ impl OpenFile {
             return;
         };
         w.u8(1);
-        w.u8(file.drive as u8);
         w.string(&file.host_name);
         w.u8(file.cas as u8);
         w.u8(file.file_type);
@@ -299,11 +294,9 @@ impl OpenFile {
         if r.u8()? == 0 {
             return Ok(None);
         }
-        let drive = if version >= 2 { r.u8()? as usize } else { 0 };
-        if drive >= DRIVES {
-            return Err(SnapshotError::InvalidData(format!(
-                "host file drive {drive} out of range"
-            )));
+        if version == 2 {
+            // The drive: the card serves one folder now.
+            r.u8()?;
         }
         let host_name = r.string()?;
         let cas = r.u8()? != 0;
@@ -316,7 +309,6 @@ impl OpenFile {
             ));
         }
         Ok(Some(OpenFile {
-            drive,
             host_name,
             cas,
             file_type,
@@ -346,7 +338,7 @@ impl OpenFile {
 }
 
 pub struct HostFileCard {
-    drives: [Option<Arc<dyn HostFileStore>>; DRIVES],
+    store: Option<Arc<dyn HostFileStore>>,
     default_device: bool,
     name: Vec<u8>,
     status: u8,
@@ -356,10 +348,10 @@ pub struct HostFileCard {
 }
 
 impl HostFileCard {
-    /// A card with `store` as drive A: and no drive B:.
+    /// A card serving the folder behind `store`.
     pub fn new(store: Option<Arc<dyn HostFileStore>>, default_device: bool) -> Self {
         Self {
-            drives: [store, None],
+            store,
             default_device,
             name: Vec::new(),
             status: STATUS_OK,
@@ -369,10 +361,10 @@ impl HostFileCard {
         }
     }
 
-    /// Stores behind drives A: and B:. Files already open keep their data and
-    /// are written to the new store of their drive on close.
-    pub fn set_drives(&mut self, drives: [Option<Arc<dyn HostFileStore>>; DRIVES]) {
-        self.drives = drives;
+    /// The folder the card serves. Files already open keep their data and
+    /// are written to the new folder on close.
+    pub fn set_store(&mut self, store: Option<Arc<dyn HostFileStore>>) {
+        self.store = store;
     }
 
     pub fn set_default_device(&mut self, default_device: bool) {
@@ -473,8 +465,8 @@ impl HostFileCard {
 
     fn open_input(&mut self) -> u8 {
         self.input = None;
-        let (drive, name) = split_drive(&self.name);
-        let Some(store) = self.drives[drive].clone() else {
+        let name = strip_drive(&self.name);
+        let Some(store) = self.store.clone() else {
             return STATUS_NOT_FOUND;
         };
         let Some(host_name) = self.resolve_input(store.as_ref(), name) else {
@@ -496,7 +488,6 @@ impl HostFileCard {
         };
         self.set_param(file_type as u32);
         self.input = Some(OpenFile {
-            drive,
             host_name,
             cas,
             file_type,
@@ -513,8 +504,8 @@ impl HostFileCard {
                 return status;
             }
         }
-        let (drive, name) = split_drive(&self.name);
-        if self.drives[drive].is_none() {
+        let name = strip_drive(&self.name);
+        if self.store.is_none() {
             return STATUS_IO_ERROR;
         }
         let file_type = match self.param[0] {
@@ -523,7 +514,6 @@ impl HostFileCard {
         };
         let host_name = output_name(name);
         self.output = Some(OpenFile {
-            drive,
             cas: is_cas_name(&host_name),
             host_name,
             file_type,
@@ -537,7 +527,7 @@ impl HostFileCard {
         let Some(file) = self.output.take() else {
             return STATUS_OK;
         };
-        let Some(store) = self.drives[file.drive].as_ref() else {
+        let Some(store) = self.store.as_ref() else {
             return STATUS_IO_ERROR;
         };
         let bytes = if file.cas {

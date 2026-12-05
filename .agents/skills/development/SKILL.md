@@ -43,19 +43,20 @@ This skill provides step-by-step instructions and references for compiling, exec
   ```
   - Place ROM files (`TVC12_D3.64K`, `TVC12_D4.64K`, `TVC12_D7.64K`) in `roms/` for the TVC to boot.
   - Use the Machine menu to run/pause, reset, select TVC, Zx82, or CPC 464
-    (the System selector shows with Developer tools on, or while a Zx82/CPC
+    (the System selector shows in the Developer view, or while a Zx82/CPC
     is active), choose a
     TVC preset or override memory, system ROM, a `roms/*.crt` cartridge, and the
     card in each expansion slot (HBF or host files), and select the video model.
-  - The host file card serves BASIC `LOAD`/`SAVE` from `files/` (or the folder
-    chosen in Machine > Expansion, `host_file_dir` in `rtvc.toml`).
-  - Use View > Developer tools (Ctrl+`) to enable docking. View > Panes
-    opens or closes panes; View > IDE Layout and Debugger Layout reset the
+  - The host file card serves BASIC `LOAD`/`SAVE` from the host folder: the
+    open IDE project's folder, else `A` in the root folder (or a legacy
+    absolute `host_file_dir`).
+  - Use View > Developer view (Ctrl+`) to enable docking. View > Panes
+    opens or closes panes; View > Layout > Debug and IDE reset the
     arrangement to a preset.
-  - In Developer mode, click the Screen pane to route keyboard input to the active machine;
-    press Escape or click another UI area to release capture. Simple mode keeps
+  - In the Developer view, click the Screen pane to route keyboard input to the active machine;
+    press Escape or click another UI area to release capture. The Play view keeps
     the existing direct keyboard behavior.
-  - Use View > Debugger Layout for the integrated CPU, disassembly, memory,
+  - Use View > Layout > Debug for the integrated CPU, disassembly, memory,
     breakpoint, ROM-symbol, event, screen, and IO-log arrangement. Individual
     debugger panes are available under View > Panes.
   - Debugger addresses are hexadecimal. Disassembly follows PC by default.
@@ -364,7 +365,7 @@ This skill provides step-by-step instructions and references for compiling, exec
   - The binary is embedded with `include_bytes!`. `rom_binary_matches_its_source` fails when the checked-in `.ROM` is stale.
   - `cargo test --lib host_file_card` runs the boot, BASIC `SAVE`/`LOAD`, and CAS-loading tests that drive the ROM through the emulated OS.
   - `cargo test --lib files::` covers the root folder stores (`RootDir` and `MemoryRoot` must behave alike) and `DriveStore`; `host_file_card_drives_are_root_folders` saves and loads through `A:`/`B:` mounts.
-  - `cargo test --lib studio` covers IDE builds (BASIC and ASM to CAS, includes through the root store, error locations); `cargo test --lib ide::` covers highlighting, cursor, find, comment toggle and indent helpers; `cargo test --release --lib editor_speed -- --ignored --nocapture` times highlighting and egui layout on the ROM listings; `cargo test --lib gfx` covers the `.gfx` format, pixel packing, `INCGFX` and the image editor's line, rectangle, fill and mode change; `run_program_starts_basic_and_asm_builds_from_the_dev_boot` runs both from a fast boot of `DEV_BOOT_MACHINE`.
+  - `cargo test --lib studio` covers IDE builds (BASIC and ASM to CAS, includes through the root store, error locations); `cargo test --lib ide::` covers highlighting, cursor, find, comment toggle, indent and hex view helpers; `cargo test --lib project` covers `project.toml` editing, new projects and the entry rules; `project_asm_starter_runs_and_returns_to_basic`, `run_on_the_same_machine_keeps_the_disk`, `run_from_the_host_folder_loads_then_runs` and `boot_disk_inserts_and_cold_boots` cover Run and Boot this disk; `cargo test --release --lib editor_speed -- --ignored --nocapture` times highlighting and egui layout on the ROM listings; `cargo test --lib gfx` covers the `.gfx` format, pixel packing, `INCGFX` and the image editor's line, rectangle, fill and mode change; `run_program_starts_basic_and_asm_builds_from_the_dev_boot` runs both from a fast boot of `DEV_BOOT_MACHINE`.
   - `cargo test --lib basic` covers the tokenizer, the Hungarian character codes and `renumber`; `hungarian_letters_reach_basic_12_with_their_tvc_codes` runs accented names and strings on BASIC 1.2.
   - `cargo test --lib dsk::` covers the shared disk image library (format, 8.3 names, write/read/delete, full disk, reading `progs/VTDOS-SYSTEM.DSK` without changing it); `cargo test --lib file_manager` covers file manager operations on a `MemoryRoot`, including copies into and out of DSK images.
 

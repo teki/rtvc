@@ -37,11 +37,10 @@ Release notes start here. Older release history is intentionally not backfilled.
   buffered file is written as one tape block per 256 bytes, names are
   upper-cased (`LOAD "pong.cas"` finds `PONG.CAS`), and a protected file
   cannot be opened for reading while another file is being written.
-- The host file card has two drives: `SAVE "B:NAME"` and `LOAD "B:NAME"`
-  use drive B:, other names drive A:. Drives are folders in the new rtvc
-  root folder (`~/Documents/rtvc` by default; `A` and `B` unless another
-  folder is mounted from the top of the Disk menu). An existing `files/`
-  folder or `host_file_dir` setting stays mounted on A:.
+- The host file card serves one folder in the new rtvc root folder
+  (`~/Documents/rtvc` by default): the open IDE project's folder, or `A`.
+  `A:` and `B:` before a name are ignored. An existing `files/` folder or
+  `host_file_dir` setting is still served when no project is open.
 - Fast boot now reaches the BASIC prompt at once: power-on and a cold reset
   (RESET pressed twice) run the patched boot at full speed. A single, warm
   reset and machines with a crt cartridge boot as before.
@@ -54,17 +53,26 @@ Release notes start here. Older release history is intentionally not backfilled.
   an embedded snapshot; `snapshots/boot12dos.rtvcsnap.zip`,
   `snapshots/dev12hostfile.rtvcsnap.zip` and `cargo xtask dev-snapshot` are
   gone.
-- View > Developer tools (``Ctrl+` ``) turns on the docked panes; View >
-  IDE Layout and Debugger Layout reset them to a preset.
-- Code editor for drive A: and B: files: IDE A:/IDE B: panes under
-  View > Panes, or View > IDE Layout. Syntax colours and line numbers for BASIC and Z80
-  assembly; Run starts the program on a clean BASIC 1.2 machine, Build writes
-  the `.cas` (and `.toml` symbols for assembly) beside the source. BASIC
+- View > Developer view (``Ctrl+` ``) turns on the docked panes; View >
+  Layout > Debug or IDE resets them to a preset. The Play view shows just
+  the screen.
+- IDE with projects: a project is a folder with a `project.toml` that names
+  the entry file, the machine Run boots and how Run starts the program
+  (inject, or `LOAD` from the project folder). New project writes a starter
+  `main.asm` or `main.bas`; Make project from folder turns an existing one
+  into a project; Machine > Use current machine for project. Build and Run
+  always build the entry; Run cold-boots the project's machine and keeps the
+  inserted media, Run full screen also leaves the Developer view. Build
+  errors open the file they are in, and the debugger shows the program's
+  labels. Syntax colours and line numbers for BASIC and Z80 assembly; Build
+  writes the `.cas` (and `.toml` symbols for assembly) beside the entry.
+  Binary files open in a hex view, a CAS with its BASIC listing, and a DSK
+  can be booted (`...` > Boot this disk). BASIC
   files can be renumbered (`...` > Renumber), with `GOTO`, `GOSUB`, `THEN`,
   `ELSE` and `RESTORE` targets updated. Find (`Ctrl+F`, F3), go to line
   (`Ctrl+G`), comment toggle (`Ctrl+/`) and block indent (Tab, Shift+Tab);
   quitting or leaving the web page with unsaved files asks first.
-- Image editor for `.gfx` sprite files in the IDE panes, and `INCGFX` in
+- Image editor for `.gfx` sprite files in the IDE, and `INCGFX` in
   rtvc-asm: it packs the sprites into TVC video bytes in 2-, 4- or
   16-colour mode and defines each sprite's label, width, height and bytes
   per row.

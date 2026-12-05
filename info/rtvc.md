@@ -86,7 +86,7 @@ validation independent from machine emulation.
 | Native headless | default `native`, `--headless` CLI | machine loop and TCP debugger without GUI |
 | Integrated Zx82 | default `native` and `wasm-full` | Spectrum 48K state loading through the shared application and debugger |
 | Standalone Zx82 | default `native`, `cargo run --bin zx82` | focused Spectrum core runner |
-| Integrated CPC 464 | default `native` (`--cpc`, or Machine > System in Developer mode) | experimental CPC 464 boot to BASIC; not offered on the web |
+| Integrated CPC 464 | default `native` (`--cpc`, or Machine > System in the Developer view) | experimental CPC 464 boot to BASIC; not offered on the web |
 | Lightweight web | `wasm,web-vid-simple` | small wasm-bindgen API, JavaScript-owned canvas and audio |
 | Compatibility lightweight web | `wasm,web-vid-realistic` | same API; runtime video selection remains available |
 | Full web | `wasm-full` | complete egui UI, browser files, IndexedDB, AudioWorklet |
@@ -386,9 +386,9 @@ key would remove that character from the host layout). F9 is not reserved by
 the browser or the common desktop shells; Insert is an alias. The joystick
 accelerator (row 8/9, C4) and the row 9 joystick port have no host key.
 
-In Developer mode, the user must click the Screen pane to capture TVC input.
+In the Developer view, the user must click the Screen pane to capture TVC input.
 Escape, focus loss, hiding the pane, or clicking another pane releases capture.
-Simple mode routes keyboard input directly.
+The Play view routes keyboard input directly.
 
 ### Typed text and phone keyboards
 
@@ -531,8 +531,9 @@ setup places cards through `MachineType::rom_uses` (HBF ROM files) and
 ### Host file card
 
 The host file card (`hostfile`, ID bits `11`) gives TVC software a `FILE`
-device with two drives, A: and B:, each backed by a folder of the
-[rtvc root folder](#rtvc-root-folder) (native directory or browser storage). Its
+device backed by one folder, the **host folder**: the open IDE project's
+folder, or `A` in the [rtvc root folder](#rtvc-root-folder) (native
+directory or browser storage) without a project. Its
 ROM, [RTVC-HOSTFILE.asm](../roms/RTVC-HOSTFILE.asm), is original rtvc code
 assembled with `rtvc-asm` and embedded with `include_bytes!`; a unit test
 reassembles the source and compares it with the checked-in
@@ -583,13 +584,13 @@ container block is stripped on read and rebuilt with
 bytes. A program saved through the card therefore loads through the tape path
 too.
 
-Drives: a name starting with `A:` or `B:` (either case, after leading
-spaces) selects that drive and the prefix is removed; any other name uses
-A:. The TVC OS passes the whole name, colon included, to the `FILE` device on
-BASIC 1.2 and 2.2, so the ROM has no drive logic. A drive without a store
-reports not found on open and a store failure on create. Each open file
-remembers its drive, also in the snapshot (card snapshot version 2; version 1
-files load as drive A:).
+Drive prefixes: the card once had two drives. A leading `A:` or `B:` (either
+case, after leading spaces) is still removed (`host_file::strip_drive`), so
+`SAVE "B:NAME"` writes `name.cas` in the host folder. The TVC OS passes the
+whole name, colon included, to the `FILE` device on BASIC 1.2 and 2.2, so the
+ROM has no drive logic. Without a store the card reports not found on open
+and a store failure on create. Card snapshot version 3 drops the per-file
+drive byte of version 2; versions 1 and 2 load.
 
 Name mapping: the TVC name is trimmed, lowercased, and every character outside
 `a-z 0-9 - _ .` becomes `_` (a leading `.` too), so the result is always one
@@ -597,26 +598,27 @@ safe path component; an empty name becomes `start`. Opening for input tries
 `<name>.cas`, then `<name>`, matched case-insensitively against the store's
 file list. Creating a file without an extension writes `<name>.cas`.
 
-Each drive is a flat `HostFileStore` (`list`, `read`, `write`). `Emu` builds
-them from the drive mounts: `files::DriveStore` presents one root folder, and
-on native an absolute mount uses `DirStore`, which serves one directory,
-created on first write, and rejects any name that is not a single normal path
-component. `MemoryStore` remains for the lightweight WASM player. Open files,
-the name buffer and the parameter register are saved in the card's snapshot
-chunk; the store contents and mounts are not, so a restored card uses the
-current mounts.
+The host folder is a flat `HostFileStore` (`list`, `read`, `write`,
+`HostFileCard::set_store`). `Emu` builds it from `Emu::host_folder`:
+`files::DriveStore` presents one root folder, and on native an absolute
+folder (the legacy `host_file_dir`) uses `DirStore`, which serves one
+directory, created on first write, and rejects any name that is not a single
+normal path component. Opening or closing an IDE project calls
+`Emu::set_host_folder` at once; files already open are written to the new
+folder on close. `MemoryStore` remains for the lightweight WASM player. Open
+files, the name buffer and the parameter register are saved in the card's
+snapshot chunk; the store contents and folder are not, so a restored card
+uses the current folder.
 
 When a host file card is fitted, its Devices menu entry (`ex<n>: Host
-folder`) holds one `A:`/`B:` submenu each, showing the mounted folder, with the
-root's folders as nested entries to mount, **Other folder...** on native
-(outside the root it is stored as an absolute path), and **Reset to A**/**B**.
-Opening the submenu creates the root's `A` and `B` folders. The card always
-claims the LOAD/SAVE device at its init; the boot default (see
+folder`) shows `Host folder: <folder>` and an **Open project** submenu, the
+same list as the IDE's. The card always claims the LOAD/SAVE device at its
+init; the boot default (see
 [Devices Menu and Active Device](#devices-menu-and-active-device)) overrides
 it. Machine > Expansion keeps:
 
 - Native: the root folder and a Choose root folder button.
-- Full web: Upload file (into drive A:'s folder) and Download (any root
+- Full web: Upload file (into the host folder) and Download (any root
   file).
 - Lightweight WASM: `attachCard(slot, "hostfile" | "vtdos12", rom)`,
   `putHostFile(name, bytes)`, `getHostFile(name)`, `listHostFiles()` and
@@ -643,12 +645,12 @@ first, then files, case-insensitively sorted, without dot files.
   the store and moved version 1 `recent-media` records of kind `hostfile`
   into it under `A/`.
 
-Drive mounts (`drive_a`, `drive_b` in the settings, default `A` and `B`) are
-root-relative folders; native also accepts an absolute folder. Migration on
-native: without `drive_a`, a legacy `host_file_dir` setting, or else an
-existing `files/` folder beside `roms/`, is mounted on A: as an absolute
-folder, so programs saved before the root keep loading. Saving the settings
-writes `drive_a` and no longer writes `host_file_dir`.
+The host folder is the open project's folder (`project` in the settings),
+else `A`. Migration on native: without a project, a legacy `host_file_dir`
+setting, or else an existing `files/` folder beside `roms/`, is served as an
+absolute folder, so programs saved before the root keep loading. The
+`drive_a` setting of development builds becomes `project` when it names a root folder other
+than `A`, or `host_file_dir` when it is absolute; `drive_b` is ignored.
 
 ### File manager
 
@@ -668,7 +670,7 @@ without the UI, so they are unit tested. Copies plan first
 into itself or into a DSK image (images keep a flat root as VT-DOS writes
 them), and host names become DOS 8.3 names inside images. A transfer reads
 each touched image once and saves it once at the end. Busy paths, the
-mounted drive folders and, on native, DSK files mounted in an HBF drive,
+host folder and, on native, DSK files mounted in an HBF drive,
 cannot be deleted, moved, or written into. The panels refresh every second, so
 files saved by the emulated machine appear.
 
@@ -679,30 +681,64 @@ keys for the emulator, so the window gets them through
 while the window is open (`rtvcSetFileManagerOpen`), so F5 still reloads the
 page otherwise.
 
-### IDE panes
+### IDE and projects
 
-IDE A: and IDE B: edit the files of host file drive A: and B:
-([ide.rs](../src/ui/ide.rs)). In the Developer workspace they are dock tabs,
-`WorkspaceTab::Ide(Drive)`, opened from View > Panes or arranged by
-**View > IDE Layout** (IDE A: left, Screen above IDE B: right). They exist
-only while Developer tools are on; Simple mode shows just the Screen.
+The IDE pane ([ide.rs](../src/ui/ide.rs)) edits the files of one **project**
+([project.rs](../src/ui/project.rs)). In the Developer view it is one dock
+tab, `WorkspaceTab::Ide`, opened from View > Panes or arranged by **View >
+Layout > IDE** (IDE left, Screen above IO Log right). Workspaces saved with
+the old `Ide(A)`/`Ide(B)` tabs load with one IDE tab
+(`workspace::merge_ide_panes`). The Play view shows just the Screen.
 
-- The tool row has a file selector over the drive's folder (subfolders and
-  `..` open in place; files with unsaved changes show `*`), New, Save, Run,
-  and Build, and on the right the cursor position, language, and folder.
-  Both panes share one buffer per file, so the same file can be open twice.
-  Unsaved buffers stay in memory while the app runs. Closing the desktop
+- A project is a root folder holding `project.toml`:
+
+  ```toml
+  name = "Laser Squad"
+  entry = "main.asm"                     # Build and Run start here
+  machine = "64kplus,tvc12,ex1:hostfile" # what Run boots
+  run = "inject"                         # or "load"
+  ```
+
+  Every key is optional (`machine` defaults to `DEV_BOOT_MACHINE`). The file
+  is edited line by line, so comments and unknown keys survive a save.
+  **New project...** creates `<name>/` with `project.toml` and a starter
+  `main.asm` (prints a line through `RST 30H`/`DB 22H` and returns to BASIC)
+  or `main.bas`. **Open project** lists root folders down to three levels that
+  hold a `project.toml`; **Make project from folder** writes one into a
+  top-level folder, guessing the entry (`main.asm`/`main.bas`, or the only
+  source). **Open file** edits a loose file, which is never built. The open
+  project and file are stored in the settings (`project`, `project_file`;
+  `ide_a_file` of development builds is read as `project_file`). A project whose folder is
+  gone on start is closed with a status message.
+- Opening a project points the host file card at its folder (see
+  [Host file card](#host-file-card)) and clears the debugger's program
+  labels. **Use current machine for project** in the Machine menu writes the
+  current machine id to `machine`.
+- The tool row has the Project menu, a file selector over the project
+  folder (subfolders open in place, `..` stops at the project folder; files
+  with unsaved changes show `*`), New, Save, Run with a `⏷` menu (**Run full
+  screen**, **Always run full screen**), Build, and `...`; on the right the
+  entry, language and cursor position. The `...` menu has **Set as entry
+  file** (`.asm` or `.bas` inside the project; not `.inc`, and not a file
+  whose symbols file would be `project.toml`), **Boot this disk** for a
+  `.dsk` (inserts it into drive 0 and cold-boots; needs a VT-DOS card), and
+  **Renumber** for BASIC. Run and Build are disabled, with the reason as a
+  hint, without a project or an entry.
+  Buffers are kept per path, so a file keeps its edits while another is
+  open. Unsaved buffers stay in memory while the app runs. Closing the desktop
   window with unsaved buffers opens a dialog (Save and Quit, Quit Without
   Saving, Cancel; `Ide::save_all`); the web page asks through
-  `beforeunload`, kept in step by `rtvcSetUnsaved`. A file is reloaded from the store when it is reopened without
-  unsaved changes, so files the TVC saved appear. The open file of each pane
-  is stored in the settings (`ide_a_file`, `ide_b_file`).
+  `beforeunload`, kept in step by `rtvcSetUnsaved`. A file is reloaded from
+  the store when it is reopened without unsaved changes, so files the TVC
+  saved appear.
 - The editor is egui's `TextEdit` with a line-number gutter, no wrapping, and
   a highlighting layouter: BASIC line numbers, keywords (from the tokenizer's
   table), strings, `REM`/`!` comments; ASM labels in column 0, the first
   word (mnemonic or directive), registers and conditions, numbers, strings,
-  and `;` comments. `.cas`, `.dsk` and other binaries show an info view: the
-  size, and for a CAS image its BASIC listing.
+  and `;` comments. `.cas`, `.dsk` and other binaries show a hex view
+  (offset, bytes, ASCII; as many columns of 8 as fit) under a header with
+  the size, and for a CAS image the file type and a **BASIC listing**
+  toggle.
 - `.gfx` files open in the image editor
   ([gfx_editor.rs](../src/ui/gfx_editor.rs); the format and packing are in
   [gfx.rs](../src/emulator/gfx.rs), shared with `INCGFX`). The `.gfx` text
@@ -731,21 +767,36 @@ only while Developer tools are on; Simple mode shows just the Screen.
   80-100 ms per key. TextEdit lays out and paints the whole text, so a
   custom widget drawing only visible lines is the remaining step if TVC
   sources ever grow that large.
-- Build and Run ([studio.rs](../src/studio/studio.rs)) save the file first.
+- Build and Run ([studio.rs](../src/studio/studio.rs)) save every buffer,
+  then build the project's **entry**, whichever file is open.
   `.bas` is tokenized into a CAS image as `rtvc-tocas` does; `.asm` is
   assembled at origin 0 and wrapped with `tvc_cas_payload`, so the source
   needs an `ORG` in the CAS load range. `INCLUDE`, `INCBIN` and `IMPORT`
   read the root folder relative to the including file (`..` may step up,
   not out of the root; a leading `/` starts at the root). Build writes
   `<stem>.cas` and, for ASM, `<stem>.toml` (`rtvc-asm-v1`, written by
-  `asm::render_rtvc_asm_v1`, shared with `rtvc-asm`) beside the source.
-- Run (`Ctrl+R`, `Ctrl+Enter`; web shows `Ctrl+Enter`) boots a fresh
-  `DEV_BOOT_MACHINE` (`64kplus,tvc12,ex1:hostfile`, slot 0 left free for an
-  HBF card) to the BASIC prompt with `Emu::boot_to_prompt`, injects the CAS, types `RUN` (`Emu::run_program`), and gives the
-  Screen the keyboard by capturing it. **Run without reset** (`Ctrl+Shift+R`, or Shift-click
-  Run) injects into the current TVC instead; there is no check yet that it
-  is at the BASIC prompt. Errors (`file:line: message`) appear under the tool
-  row; clicking one moves the cursor to the line, which the gutter marks.
+  `asm::render_rtvc_asm_v1`, shared with `rtvc-asm`) beside the entry, and
+  shows the sizes. Every build replaces the debugger's **program labels**
+  (`BuildOutput::labels`: the symbols inside the assembled segments, so
+  `EQU` constants are left out; empty for BASIC). The disassembly prints a
+  `label:` line before a labelled address, and the breakpoints view names
+  addresses, program labels first, then ROM symbols.
+- Run (`Ctrl+R`, `Ctrl+Enter`; web shows `Ctrl+Enter`) cold-boots the
+  project's machine to the BASIC prompt (`Emu::cold_boot_to_prompt`): the
+  same machine resets in place with `COLD_FLAG` (U0 `0B22H` = `FFH`) set,
+  another machine is built fresh, and in both cases the inserted tape, DSKs
+  and host folder stay. Then, by `run`: `inject` writes the CAS into RAM and
+  types `RUN` (`Emu::run_program`); `load` writes the CAS beside the entry,
+  makes the host file card the LOAD/SAVE device and types `LOAD "<STEM>"`
+  and `RUN` (`Emu::run_program_from_host_folder`; refused without a host
+  file card). The typed `RUN` waits until the load returns to the prompt.
+  The Screen gets the keyboard by capturing it; **Run full screen**, or Run
+  with **Always run full screen** (`run_full_screen` in the settings), also
+  turns the Developer view off. **Run without reset** (`Ctrl+Shift+R`, or
+  Shift-click Run) uses the current TVC instead; there is no check yet that
+  it is at the BASIC prompt. Errors (`file:line: message`) appear under the
+  tool row; clicking one opens its file (an included one, or the entry) and
+  moves the cursor to the line, which the gutter marks.
 - BASIC files have a `...` menu with **Renumber** (`basic::renumber`): a
   start and step (10 and 10 by default), new numbers in line order, and the
   targets after `GOTO`, `GOSUB` (with `ON ...` lists), `THEN`, `ELSE` and
@@ -753,7 +804,7 @@ only while Developer tools are on; Simple mode shows just the Screen.
   dropped; jumps to missing lines are left as they were and counted in the
   status. The buffer changes but is not saved. Hungarian letters in source
   are tokenized to their TVC codes (see [basic.md](basic.md#tokenized-program-format)).
-- ``Ctrl+` `` toggles View > Developer tools. It is taken before the TVC sees
+- ``Ctrl+` `` toggles View > Developer view. It is taken before the TVC sees
   the key; on the web egui gets the key even while the canvas has focus, so
   the canvas key queue only keeps it from the TVC. Turning the tools off
   drops editor focus and `rtvcFocusScreen` refocuses the canvas, because the
@@ -961,7 +1012,7 @@ setting is and restores the setting afterwards. Fast boot also skips the
 firmware boot screen, which would otherwise wait for a key and swallow the
 first typed keys. Gamebase launches, the IDE's Run, `-i` without a snapshot,
 and tests use it. The host file card on the booted machine serves the
-current A: and B: mounts.
+current host folder.
 
 `cargo bundle-web <snapshot>` creates a lightweight static snapshot player.
 `cargo xtask bundle-web-skeleton` builds the player without an embedded
@@ -1024,13 +1075,13 @@ playing tape is shown after a card device as well, since a game's own loader
 reads the cassette port whatever the selectors say. The hover text gives the
 selector bytes and the boot default.
 
-### Modes and panes
+### Views and panes
 
-Simple mode shows the 4:3 TVC screen. View > Developer tools (``Ctrl+` ``)
-switches to Developer mode, which uses `egui_dock`; a new workspace places
-Screen above IO Log. View > IDE Layout and View > Debugger Layout replace the
-whole layout with a preset, which is also how to get back to a known
-arrangement.
+The Play view shows the 4:3 TVC screen. View > Developer view (``Ctrl+` ``)
+switches to the Developer view, which uses `egui_dock`; a new workspace
+places Screen above IO Log. View > Panes opens or closes single panes, and
+View > Layout > Debug or IDE replaces the whole layout with a preset, which
+is also how to get back to a known arrangement.
 
 The status bar starts with the controls and speed so they stay visible on a
 portrait phone: Reset, a Run/Pause button, and `FPS: <emulated frames/s>
@@ -1040,11 +1091,12 @@ the machine, and audio or file messages.
 
 rtvc is a TVC emulator; the Zx82 and CPC 464 are aids for converting games.
 The Machine menu's System selector (TVC, Zx82, CPC 464) therefore appears
-only in Developer mode, or while a Zx82 or CPC is active (for example after
-loading a `.z80` file or a CPC snapshot), so that Simple mode can return to
-the TVC. `--cpc`, `--zx82`, and snapshots switch machines in either mode.
+only in the Developer view, or while a Zx82 or CPC is active (for example
+after loading a `.z80` file or a CPC snapshot), so that the Play view can
+return to the TVC. `--cpc`, `--zx82`, and snapshots switch machines in either
+view.
 
-Debugger Layout opens CPU, Disassembly, Memory, Breakpoints, ROM Symbols,
+Layout > Debug opens CPU, Disassembly, Memory, Breakpoints, ROM Symbols,
 Events, Frame History, Instruction Trace, Screen, and IO Log panes. Pane
 rendering does not advance emulation. Memory/disassembly ranges and event
 histories are bounded.
@@ -1295,8 +1347,10 @@ the value of `--machine`. The `+`-separated ids of 0.8.11 and older
 `rtvc.toml` also stores `default_device` (`auto` when absent, `tape` or
 `ex<n>`; set after each reset, see
 [Devices Menu and Active Device](#devices-menu-and-active-device)) and the
-host file card settings beside the machine id: `root_dir` (native), and the drive mounts `drive_a` and `drive_b`.
-The legacy `host_file_dir` is read as the A: mount. A
+host file card settings beside the machine id: `root_dir` (native) and the
+IDE's `project`, which is also the host folder. The legacy `host_file_dir`
+(absolute) is served when there is no project; `drive_a` is migrated (see
+[rtvc root folder](#rtvc-root-folder)). A
 cartridge image is a 16 KiB `.crt` file in `roms/`. BASIC autostarts an image
 whose first four bytes are `MOPS`, which covers `pack_man.crt` and
 `VT-DOS12-CART.crt`. The HBF card and the VT-DOS cartridge are separate: the

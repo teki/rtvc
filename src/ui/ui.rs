@@ -17,8 +17,6 @@ use crate::emu::{
     CartId, DiskGeometry, Emu, ExpansionCard, MachineType, ProgEntry, RomVersion, cartridge_stems,
     is_tape_for_system, tape_extensions,
 };
-use crate::host_file::DRIVES;
-use crate::ide::Drive;
 use crate::machine::System;
 use crate::machine::VidModel;
 use crate::workspace::{self, Workspace, WorkspaceMode, WorkspaceTab};
@@ -425,7 +423,6 @@ pub struct EmuApp {
     game_library: Box<GameLibraryState>,
     file_manager: Box<crate::file_manager::FileManager>,
     ide: Box<crate::ide::Ide>,
-    /// Simple mode shows IDE A: instead of the Screen (Ctrl+`).
     /// Ctrl held, from the web key queue, so Ctrl+` (the editor flip, which
     /// egui handles) is kept from the TVC.
     #[cfg(target_arch = "wasm32")]
@@ -451,7 +448,9 @@ impl EmuApp {
         let (game_tx, game_rx) = std::sync::mpsc::channel();
         let workspace = Workspace::load(&app_state_file.path);
         let mut ide = Box::<crate::ide::Ide>::default();
-        ide.restore_files(app_state_file.state.ide_files.clone());
+        ide.restore_project(app_state_file.state.project.clone());
+        ide.always_full_screen = app_state_file.state.run_full_screen;
+        ide.restore_file(app_state_file.state.project_file.clone());
 
         emu.recent_tapes = dedupe_recent_paths(&app_state_file.state.recent_tapes);
         emu.recent_disks = dedupe_recent_paths(&app_state_file.state.recent_disks);
@@ -1609,6 +1608,7 @@ impl EmuApp {
 
             if self.emu.system() == System::Tvc {
                 self.draw_tvc_machine_options(ui);
+                self.draw_project_machine_item(ui);
             }
 
             ui.separator();
@@ -1626,6 +1626,29 @@ impl EmuApp {
                 ui.close();
             }
         });
+    }
+
+    /// Use current machine for project: the project's `machine` becomes
+    /// this machine, so Run boots it.
+    fn draw_project_machine_item(&mut self, ui: &mut egui::Ui) {
+        let Some(project) = self.ide.project() else {
+            return;
+        };
+        let current = self.emu.machine_type.id();
+        let same = project.machine_id() == current;
+        let item = ui
+            .add_enabled(
+                !same,
+                egui::Button::new(format!("Use current machine for {}", project.name())),
+            )
+            .on_hover_text(format!("Run boots {}", project.machine_id()))
+            .on_disabled_hover_text(format!("{} already runs on this machine", project.name()));
+        if item.clicked() {
+            if let Err(err) = self.ide.set_project_machine(&self.emu, &current) {
+                self.file_status = Some(err);
+            }
+            ui.close();
+        }
     }
 
     fn draw_system_selector(&mut self, ui: &mut egui::Ui) {
@@ -1673,15 +1696,18 @@ impl EmuApp {
         ui.menu_button("View", |ui| {
             let mut developer = self.workspace.is_developer();
             if ui
-                .checkbox(&mut developer, "Developer tools (Ctrl+`)")
+                .checkbox(&mut developer, "Developer view (Ctrl+`)")
+                .on_hover_text("The dock of IDE and debugger panes; off is the Play view")
                 .changed()
             {
                 self.set_developer_tools(ui.ctx(), developer);
             }
+            ui.separator();
 
             ui.add_enabled_ui(developer, |ui| {
                 ui.menu_button("Panes", |ui| {
                     for (tab, label) in [
+                        (WorkspaceTab::Ide, "IDE"),
                         (WorkspaceTab::IoLog, "IO Log"),
                         (WorkspaceTab::Cpu, "CPU"),
                         (WorkspaceTab::Disassembly, "Disassembly"),
@@ -1691,8 +1717,6 @@ impl EmuApp {
                         (WorkspaceTab::Events, "Events"),
                         (WorkspaceTab::FrameHistory, "Frame History"),
                         (WorkspaceTab::InstructionTrace, "Instruction Trace"),
-                        (WorkspaceTab::Ide(Drive::A), "IDE A:"),
-                        (WorkspaceTab::Ide(Drive::B), "IDE B:"),
                     ] {
                         let is_open = self.workspace.has_tab(tab);
                         if ui.selectable_label(is_open, label).clicked() {
@@ -1707,19 +1731,30 @@ impl EmuApp {
                     }
                 });
 
-                if ui.button("IDE Layout").clicked() {
-                    self.release_screen_capture();
-                    self.workspace.ide_layout();
-                    self.save_workspace();
-                    ui.close();
-                }
-
-                if ui.button("Debugger Layout").clicked() {
-                    self.release_screen_capture();
-                    self.workspace.debugger_layout();
-                    self.save_workspace();
-                    ui.close();
-                }
+                ui.menu_button("Layout", |ui| {
+                    if ui
+                        .button("Debug")
+                        .on_hover_text(
+                            "Screen, CPU, disassembly, memory and the other debugger panes",
+                        )
+                        .clicked()
+                    {
+                        self.release_screen_capture();
+                        self.workspace.debugger_layout();
+                        self.save_workspace();
+                        ui.close();
+                    }
+                    if ui
+                        .button("IDE")
+                        .on_hover_text("The IDE beside the Screen and the IO Log")
+                        .clicked()
+                    {
+                        self.release_screen_capture();
+                        self.workspace.ide_layout();
+                        self.save_workspace();
+                        ui.close();
+                    }
+                });
             });
         });
     }
@@ -1977,10 +2012,9 @@ PI                           — π (3.141592654)
             },
             #[cfg(target_arch = "wasm32")]
             root_dir: None,
-            drive_mounts: std::array::from_fn(|drive| {
-                Some(self.emu.drive_mount(drive).to_string())
-            }),
-            ide_files: self.ide.open_files(),
+            run_full_screen: self.ide.always_full_screen,
+            project: self.ide.project_dir(),
+            project_file: self.ide.open_file(),
         }
     }
 
@@ -2080,7 +2114,7 @@ PI                           — π (3.141592654)
         !self.file_manager.open && self.workspace.accepts_machine_input(self.screen_captured)
     }
 
-    /// View > Developer tools and Ctrl+`: switches between the plain screen
+    /// View > Developer view and Ctrl+`: switches between the Play view
     /// and the docked developer panes.
     fn set_developer_tools(&mut self, ctx: &egui::Context, on: bool) {
         if !on {
@@ -2097,22 +2131,18 @@ PI                           — π (3.141592654)
 
     fn open_file_manager(&mut self) {
         self.release_machine_keys();
-        let start = self.emu.drive_root_path(0).unwrap_or_default();
+        let start = self.emu.host_folder_root_path().unwrap_or_default();
         let files = self.emu.files().clone();
-        // Make sure the default drive folders exist before listing the root.
-        for folder in crate::files::DRIVE_FOLDERS {
-            let _ = files.mkdir(folder);
-        }
+        // Make sure the default host folder exists before listing the root.
+        let _ = files.mkdir(crate::files::DEFAULT_HOST_FOLDER);
         self.file_manager.show_at(files.as_ref(), &start);
     }
 
     /// Root paths the file manager must not delete, move, or write into:
-    /// mounted drive folders and, on native, disk images in HBF drives.
+    /// the host folder and, on native, disk images in HBF drives.
     fn busy_root_paths(&self) -> Vec<String> {
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
-        let mut busy: Vec<String> = (0..DRIVES)
-            .filter_map(|drive| self.emu.drive_root_path(drive))
-            .collect();
+        let mut busy: Vec<String> = self.emu.host_folder_root_path().into_iter().collect();
         #[cfg(not(target_arch = "wasm32"))]
         for path in self.emu.loaded_disk_file_name.iter().flatten() {
             let path = std::path::Path::new(path);
@@ -2262,7 +2292,10 @@ PI                           — π (3.141592654)
                     workspace.show(ui, screen_texture, emu, debugger_ui, ide, screen_captured)
                 })
                 .inner;
-            if action == Some(crate::ide::IdeAction::Ran) {
+            if action == Some(crate::ide::IdeAction::RanFullScreen) {
+                self.release_machine_keys();
+                self.set_developer_tools(ctx, false);
+            } else if action == Some(crate::ide::IdeAction::Ran) {
                 surrender_focus(ctx);
                 self.release_machine_keys();
             } else if was_captured && !self.screen_captured {
@@ -2865,7 +2898,7 @@ impl eframe::App for EmuApp {
                     self.import_uploads(loc, files);
                 }
                 PendingFile::HostFile { name, bytes } => {
-                    let folder = self.emu.drive_root_path(0).unwrap_or_default();
+                    let folder = self.emu.host_folder_root_path().unwrap_or_default();
                     let path = crate::files::join(&folder, &name);
                     // Written through the store, so the change queue persists it.
                     match self.emu.files().write(&path, &bytes) {
@@ -3104,52 +3137,6 @@ impl EmuApp {
             audio.push_samples(&samples);
         }
     }
-}
-
-/// Root folders as nested menu entries; returns the chosen root-relative path.
-fn draw_folder_choices(
-    ui: &mut egui::Ui,
-    files: &dyn crate::files::FileStore,
-    dir: &str,
-    current: Option<&str>,
-    depth: usize,
-) -> Option<String> {
-    let folders: Vec<String> = files
-        .list(dir)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|entry| entry.is_dir)
-        .map(|entry| crate::files::join(dir, &entry.name))
-        .collect();
-    if depth == 0 && folders.is_empty() {
-        ui.add_enabled(false, egui::Label::new("(no folders in the root)"));
-    }
-    let mut chosen = None;
-    for path in folders {
-        let name = crate::files::file_name(&path).to_string();
-        let selected = current == Some(path.as_str());
-        let has_children = depth < 4
-            && files
-                .list(&path)
-                .is_ok_and(|entries| entries.iter().any(|entry| entry.is_dir));
-        if has_children {
-            ui.menu_button(format!("{name}/"), |ui| {
-                if ui
-                    .selectable_label(selected, format!("Mount {name}"))
-                    .clicked()
-                {
-                    chosen = Some(path.clone());
-                }
-                ui.separator();
-                if let Some(inner) = draw_folder_choices(ui, files, &path, current, depth + 1) {
-                    chosen = Some(inner);
-                }
-            });
-        } else if ui.selectable_label(selected, name).clicked() {
-            chosen = Some(path);
-        }
-    }
-    chosen
 }
 
 /// Takes keyboard focus away from whichever widget has it, so the Screen
