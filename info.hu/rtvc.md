@@ -339,8 +339,23 @@ fordítja. A Run hidegindítja a projekt gépét a behelyezett média
 megtartásával, majd `inject` esetén a memóriába írja a CAS-t és begépeli a
 `RUN`-t, `load` esetén a gazdamappát teszi aktív eszközzé, és begépeli a
 `LOAD "<NÉV>"` és `RUN` parancsokat. Assembly fordítás után a hibakereső a
-program címkéit is mutatja. A részletek az
-[angol referenciában](../info/rtvc.md#ide-and-projects) találhatók.
+program címkéit is mutatja. A Run is megírja a `.cas` (assemblynél a `.toml`
+szimbólum-) fájlt, mint a Build; ha ez nem sikerül, `inject` esetén a program
+ettől még elindul. A `.gfx` fájlok képszerkesztőben, a `.sfx` fájlok
+hangszerkesztőben nyílnak meg; ezeket az assembler `INCGFX` és `INCSFX`
+direktívája húzza be (lásd [assembler.md](assembler.md)). A hangszerkesztő
+lejátszása az emulált hangáramkörön szól, a gép hangja mellé keverve. A
+részletek az [angol referenciában](../info/rtvc.md#ide-and-projects)
+találhatók.
+
+### Gyökérmappa és fájlkezelő
+
+Az rtvc gyökérmappája (alapértelmezésben `~/Documents/rtvc`, a `--root-dir`
+kapcsolóval vagy a **Choose root folder...** ponttal módosítható) tartja a
+projekteket, a gazdagépes fájlkártya mappáját (a nyitott projekt, vagy `A`)
+és a Gamebase letöltéseit (`gamebase/`). A **File > File Manager...** két
+panelen mutatja, a `.dsk` lemezképeket mappaként nyitja meg. A részletek az
+[angol referenciában](../info/rtvc.md#rtvc-root-folder) találhatók.
 
 ### Gamebase
 

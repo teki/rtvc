@@ -4,7 +4,8 @@ class RtvcAudioProcessor extends AudioWorkletProcessor {
     this.queue = [];
     this.queueOffset = 0;
     this.buffered = 0;
-    this.maxBuffered = sampleRate;
+    // At most 150 ms: a backlog would otherwise stay as a permanent delay.
+    this.maxBuffered = Math.round(sampleRate * 0.15);
     this.port.onmessage = (event) => this.enqueue(event.data);
   }
 

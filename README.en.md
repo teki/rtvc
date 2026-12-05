@@ -38,6 +38,8 @@ built, based on the figures of the TVC hardware book.
 - Full browser-based egui web application, plus lightweight snapshot bundles
   for standalone demos.
 - TCP socket debugger for native GUI and headless use.
+- Experimental IDE with projects, a Z80 assembler, BASIC, and image and
+  sound editors.
 
 ## Documentation
 

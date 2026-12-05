@@ -4,115 +4,20 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
-- **Run** in the IDE writes the entry's `.cas` (and `.toml`) as **Build**
-  does, so the file beside the entry is always the program that last ran.
-- Sound plays with less delay: the audio output keeps at most 150 ms
-  queued (it could hold up to a second, which delayed the TVC's sound after
-  a stall). The sound editor's play position now follows the sound.
-- Sound editor for `.sfx` files in the IDE: an effect is a row of steps
-  (note or rest, volume, length in 20 ms ticks) drawn on a grid, played
-  through the emulated sound circuit, and copied as BASIC `SOUND` lines.
-  `INCSFX "jump.sfx"` in `rtvc-asm` emits tone tables for the ROM's
-  `TONE_SET`; [info/assembler.md](info/assembler.md) has a player routine.
-- The image editor selects and moves: the **Select** tool drags a box and
-  moves its pixels, arrows nudge it, and Copy, Cut, Paste, Delete, **Crop**
-  and **New sprite** work on it. **Grab screen** takes the TVC screen as a
-  sprite in its mode and palette. The tool keys (P, L, R, F, I, S, G) now
-  work when the canvas has focus.
-- TVC tapes are TZX images, saved as `.tvt`, with several files on one tape.
-  `.cas` files and ZIPs still open, as one-file or several-file tapes.
-  Devices > Tape can **Wind to** a file, **Extract file** as `.cas`, and
-  **Save tape as...** `.tvt`; dropping a `.tvt` loads and runs its first file.
-  **Record** puts `SAVE` and `OPEN OUTPUT` onto the tape at its position, as a
-  cassette deck does, so buffered data files work on tape. The tape signal
-  now follows the ROM's own timings. `rtvc-cas2wav` takes several `.cas`
-  files or a `.tvt`, and the new `rtvc-tape` lists, builds and splits tapes.
-- The Tape and Disk menus are one **Devices** menu: Tape, then each fitted
-  VT-DOS or host folder card, with what is inserted. The status bar shows the
-  active LOAD/SAVE device (the ROM's `0B05H`/`0B0DH` selectors) instead of
-  fixed Tape and Disk labels, and a playing tape even when a disk is active.
-  Clicking it, or **Active device** in the menu, switches device without a
-  `POKE`; **Make default after reset** sets it again after every reset. The
-  `default_device` setting replaces `host_file_default` (migrated). The TCP
-  debugger adds `devices` and `set_device`.
-- The BASIC 1.2 ROM listing (`roms/TVC12_D3.64K.asm`) explains the
-  floating-point arithmetic and the expression evaluator instruction by
-  instruction: addition, multiplication, division, comparison, normalizing
-  and rounding; operator precedence, string concatenation and slicing, DEF
-  function calls, the symbol table and array subscripts; and the built-in
-  functions, with the series behind ATN, SIN, EXP, LOG and SQR and the
-  numbered constants they use (`TVC12_D4.64K.asm`). It records ROM
-  quirks: strings compare by length first (`"B"<"AA"` is true), a division
-  whose result would pass 1E+63 gives 0 instead of Overflow, and `XOR`
-  ORs the high bytes (`256 XOR 256` is 256). The statements (DEF to
-  VERIFY) are explained too, with more quirks: `ELSE` needs a `:` before it,
-  `INPUT PROMPT "Q",A` is an error (a `:` must follow the prompt), and in
-  `PLOT x1,y1,x2,y2` only the last point is drawn. The screen editor in
-  `TVC12_D4.64K.asm` is explained as well: the ASCII copy of the screen,
-  the row status bytes that join wrapped rows into one line, the cursor
-  keys, insert and delete, and the 2, 4 and 16 colour renderers. So are
-  the command loop and tokenizer, with the keyword table one entry per
-  line: a line number must be 1-9999 (`0.5 PRINT 7` runs at once, `12.7`
-  becomes line 12), keywords are found without word boundaries (`TOTAL`
-  is stored as `TO` + `TAL`), and any program edit makes `CONTINUE` fail.
-  The cassette file layer in `TVC12_D7.64K.asm` (OPEN, CREATE, CLOSE,
-  character and block I/O, VERIFY) is explained with its error codes: a
-  buffered file is written as one tape block per 256 bytes, names are
-  upper-cased (`LOAD "pong.cas"` finds `PONG.CAS`), and a protected file
-  cannot be opened for reading while another file is being written.
-- The host file card serves one folder in the new rtvc root folder
-  (`~/Documents/rtvc` by default): the open IDE project's folder, or `A`.
-  `A:` and `B:` before a name are ignored. An existing `files/` folder or
-  `host_file_dir` setting is still served when no project is open.
-- Fast boot now reaches the BASIC prompt at once: power-on and a cold reset
-  (RESET pressed twice) run the patched boot at full speed. A single, warm
-  reset and machines with a crt cartridge boot as before.
-  `--fast-boot` turns Fast boot on for one run without saving it.
-- `--machine <id>` (`-m`) boots a given TVC configuration for one run, and
-  `-i` without a snapshot now boots to the BASIC prompt before injecting.
-  Machine ids are now comma separated (`64kplus,tvc12,ex0:vtdos12`); the old
-  `64k+tvc12+ex0:vtdos12` form is still read.
-- Gamebase launches and the IDE's Run boot their machine instead of loading
-  an embedded snapshot; `snapshots/boot12dos.rtvcsnap.zip`,
-  `snapshots/dev12hostfile.rtvcsnap.zip` and `cargo xtask dev-snapshot` are
-  gone.
-- View > Developer view (``Ctrl+` ``) turns on the docked panes; View >
-  Layout > Debug or IDE resets them to a preset. The Play view shows just
-  the screen.
-- IDE with projects: a project is a folder with a `project.toml` that names
-  the entry file, the machine Run boots and how Run starts the program
-  (inject, or `LOAD` from the project folder). New project writes a starter
-  `main.asm` or `main.bas`; Make project from folder turns an existing one
-  into a project; Machine > Use current machine for project. Build and Run
-  always build the entry; Run cold-boots the project's machine and keeps the
-  inserted media, Run full screen also leaves the Developer view. Build
-  errors open the file they are in, and the debugger shows the program's
-  labels. Syntax colours and line numbers for BASIC and Z80 assembly; Build
-  writes the `.cas` (and `.toml` symbols for assembly) beside the entry.
-  Binary files open in a hex view, a CAS with its BASIC listing, and a DSK
-  can be booted (`...` > Boot this disk). BASIC
-  files can be renumbered (`...` > Renumber), with `GOTO`, `GOSUB`, `THEN`,
-  `ELSE` and `RESTORE` targets updated. Find (`Ctrl+F`, F3), go to line
-  (`Ctrl+G`), comment toggle (`Ctrl+/`) and block indent (Tab, Shift+Tab);
-  quitting or leaving the web page with unsaved files asks first.
-- Image editor for `.gfx` sprite files in the IDE, and `INCGFX` in
-  rtvc-asm: it packs the sprites into TVC video bytes in 2-, 4- or
-  16-colour mode and defines each sprite's label, width, height and bytes
-  per row.
-- BASIC source may contain the Hungarian letters (á, é, í, ó, ö, ő, ú, ü,
-  ű and capitals); `rtvc-basic`, `rtvc-tocas` and the editor store them with
-  the TVC's own character codes, and listings show them again.
-- File > File Manager...: a two-panel file manager for the root folder.
-  It opens DSK images as folders, copies and moves files between folders
-  and images, renames, deletes, makes folders and new DSK images, and
-  uploads and downloads files.
-- Gamebase downloads are saved in the root folder under `gamebase/`, on the
-  desktop and in the browser, instead of `rtvc-media/`.
-- rtvc-asm and rtvc-c80 TOML quote symbol names that contain a dot
-  (`"F1.LOOP" = 0x8002`). Local labels and struct fields wrote bare dotted
-  keys before, which made the TOML invalid for `IMPORT` and other readers.
-- rtvc-asm reports source errors as `file:line: message`, which editors can
-  jump to, instead of `rtvc-asm: line N: message`.
+## v0.9.0 - 2026-12-05
+
+- Experimental IDE in the Developer view: projects, Build and Run, and image
+  (`.gfx`) and sound (`.sfx`) editors, which `rtvc-asm` pulls in with
+  `INCGFX` and `INCSFX`.
+- Tapes are multi-file TZX images (`.tvt`) with recording; new `rtvc-tape`
+  tool.
+- One Devices menu for tape, disk and host folder, with the active device in
+  the status bar.
+- An rtvc root folder (`~/Documents/rtvc`) for projects and files, with a
+  two-panel File Manager.
+- Fast boot goes straight to the BASIC prompt; the embedded boot snapshots
+  are gone.
+- Sound no longer lags after a stall.
 
 ## v0.8.13 - 2026-11-27
 

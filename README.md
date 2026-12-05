@@ -39,6 +39,8 @@ TVC hardverkönyv ábrái alapján készült.
 - Teljes böngészős egui webalkalmazás, valamint könnyű snapshot-csomagok
   önálló demókhoz.
 - TCP socket hibakereső natív GUI és headless használathoz.
+- Kísérleti IDE projektekkel, Z80 assemblerrel, BASIC-kel, kép- és
+  hangszerkesztővel.
 
 ## Letöltés
 
@@ -238,6 +240,20 @@ beállított gépet teszi a projekt gépévé. A `...` menüben választható a
 belépési fájl, átszámozható a BASIC, és indítható egy `.dsk`; a bináris
 fájlok hexanézetben nyílnak meg. Assembly fordítás után a hibakereső a
 program címkéit is mutatja.
+A `.gfx` fájl képszerkesztőben nyílik meg (toll, vonal, téglalap, kitöltés,
+kijelölés és mozgatás másolással és beillesztéssel, a TVC palettája és
+módjai, valamint **Grab screen**, amely a TVC képernyőjét veszi át
+sprite-ként); az assembly az `INCGFX "ship.gfx"` sorral húzza be a spriteokat
+(lásd [info.hu/assembler.md](info.hu/assembler.md)). A `.sfx` fájl
+hangszerkesztőben nyílik meg: egy hangeffekt hangjai és hangerői lépésenként
+rajzolhatók, az emulált hangáramkörön lejátszhatók, és BASIC `SOUND`
+sorokként másolhatók; az assembly az `INCSFX "jump.sfx"` sorral húzza be az
+effekteket, egy rövid lejátszórutinnal együtt (lásd
+[info.hu/assembler.md](info.hu/assembler.md)).
+
+A **File > File Manager...** két panelen mutatja a gyökérmappát. A `.dsk`
+lemezképeket mappaként nyitja meg, így a meghajtómappák és a lemezképek között
+fájlok másolhatók (F5 másolás, F6 mozgatás, F8 törlés, Tab: panelváltás).
 
 ## Futtatás forrásból
 

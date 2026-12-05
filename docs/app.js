@@ -1,9 +1,11 @@
-import init, { WebHandle } from "./rtvc.js?v=6b092c3e";
-import { installSoftKeyboard, isSoftKeyEvent } from "./soft-keyboard.js?v=6b092c3e";
+import init, { WebHandle } from "./rtvc.js?v=6b13a3b4";
+import { installSoftKeyboard, isSoftKeyEvent } from "./soft-keyboard.js?v=6b13a3b4";
 
 const DB_NAME = "rtvc";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const MEDIA_STORE = "recent-media";
+// rtvc root folder: one record per file, keyed by its root-relative path.
+const FILES_STORE = "files";
 const MAX_RECENT_PER_KIND = 10;
 const keyboardEvents = [];
 const activeKeyCodes = new Map();
@@ -14,6 +16,8 @@ let audioInitPromise;
 globalThis.rtvcStartupAudioError = null;
 globalThis.rtvcStartupStorageError = null;
 globalThis.rtvcStartupRecentMedia = [];
+globalThis.rtvcStartupFiles = [];
+globalThis.rtvcGetStartupFiles = () => globalThis.rtvcStartupFiles;
 globalThis.rtvcGetStartupAudioError = () => globalThis.rtvcStartupAudioError;
 globalThis.rtvcGetStartupStorageError = () => globalThis.rtvcStartupStorageError;
 globalThis.rtvcGetStartupRecentMedia = () => globalThis.rtvcStartupRecentMedia;
@@ -38,6 +42,8 @@ globalThis.rtvcAudioResume = () => {
 globalThis.rtvcAudioPush = (samples) => {
   audioSink?.push(samples);
 };
+
+globalThis.rtvcAudioQueued = () => audioSink?.queued() ?? 0;
 
 function ensureAudioSink() {
   if (audioSink) {
@@ -126,6 +132,38 @@ globalThis.rtvcStoreRecentMedia = async (kind, name, bytes) => {
   }
 };
 
+globalThis.rtvcLoadFiles = async () => {
+  const db = await openDatabase();
+  const records = await requestResult(
+    db.transaction(FILES_STORE, "readonly").objectStore(FILES_STORE).getAll()
+  );
+  return records.map((record) => ({ path: record.path, bytes: new Uint8Array(record.bytes) }));
+};
+
+// Root folder changes are applied strictly in order, one transaction per batch.
+let filesQueue = Promise.resolve();
+globalThis.rtvcApplyFileChanges = (changes) => {
+  const batch = Array.from(changes, (change) => ({
+    path: change.path,
+    bytes: change.bytes ? Uint8Array.from(change.bytes).buffer : null,
+  }));
+  const run = filesQueue.then(async () => {
+    const db = await openDatabase();
+    const transaction = db.transaction(FILES_STORE, "readwrite");
+    const store = transaction.objectStore(FILES_STORE);
+    for (const change of batch) {
+      if (change.bytes) {
+        store.put({ path: change.path, bytes: change.bytes, modified: Date.now() });
+      } else {
+        store.delete(change.path);
+      }
+    }
+    await transactionDone(transaction);
+  });
+  filesQueue = run.catch(() => {});
+  return run;
+};
+
 globalThis.rtvcClearRecentMedia = async (kind) => {
   const db = await openDatabase();
   const records = await requestResult(
@@ -148,7 +186,7 @@ async function createAudioSink(sampleRate) {
     context = new AudioContext();
   }
   try {
-    await context.audioWorklet.addModule("./audio-worklet.js?v=6b092c3e");
+    await context.audioWorklet.addModule("./audio-worklet.js?v=6b13a3b4");
   } catch (error) {
     void context.close();
     throw error;
@@ -161,6 +199,9 @@ async function createAudioSink(sampleRate) {
   node.connect(context.destination);
   const ratio = context.sampleRate / sampleRate;
   let resamplePhase = 0;
+  // When the queued sound ends, in context time, mirroring the worklet's
+  // 150 ms limit, so the app can tell how far behind the output plays.
+  let queueEnd = 0;
 
   return {
     push(samples) {
@@ -169,7 +210,13 @@ async function createAudioSink(sampleRate) {
       }
       const input = Float32Array.from(samples);
       const output = ratio === 1 ? input : resample(input);
+      const now = context.currentTime;
+      queueEnd = Math.min(Math.max(queueEnd, now) + output.length / context.sampleRate, now + 0.15);
       node.port.postMessage(output, [output.buffer]);
+    },
+    queued() {
+      const latency = context.outputLatency || context.baseLatency || 0;
+      return Math.max(0, queueEnd - context.currentTime) + latency;
     },
     resume() {
       if (context.state !== "running") {
@@ -199,10 +246,31 @@ function openDatabase() {
       if (!db.objectStoreNames.contains(MEDIA_STORE)) {
         db.createObjectStore(MEDIA_STORE, { keyPath: "id" });
       }
+      if (!db.objectStoreNames.contains(FILES_STORE)) {
+        db.createObjectStore(FILES_STORE, { keyPath: "path" });
+        migrateHostFiles(request.transaction);
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Unable to open IndexedDB"));
   });
+}
+
+// Version 1 kept host file card files as `hostfile` media records with flat
+// names; they belong in drive A:'s folder.
+function migrateHostFiles(transaction) {
+  const media = transaction.objectStore(MEDIA_STORE);
+  const files = transaction.objectStore(FILES_STORE);
+  media.getAll().onsuccess = (event) => {
+    for (const record of event.target.result) {
+      if (record.kind !== "hostfile") {
+        continue;
+      }
+      const path = record.name.includes("/") ? record.name : `A/${record.name}`;
+      files.put({ path, bytes: record.bytes, modified: record.usedAt ?? Date.now() });
+      media.delete(record.id);
+    }
+  };
 }
 
 function requestResult(request) {
@@ -242,6 +310,14 @@ function installKeyboard(canvas) {
     target.addEventListener("keydown", onKeyDown);
     target.addEventListener("keyup", onKeyUp);
   }
+  // The TVC reads keys from the canvas; Rust calls this when the Screen
+  // takes the keyboard back from an egui text field (IDE Run, Ctrl+`).
+  globalThis.rtvcFocusScreen = () => {
+    if (document.activeElement !== softInput) {
+      // Let egui finish blurring its text input first.
+      setTimeout(() => canvas.focus(), 0);
+    }
+  };
   // Moving focus between the canvas and the soft keyboard releases held keys
   // but keeps Developer-mode screen capture, so typing still reaches the TVC.
   const onBlur = (event) => {
@@ -262,11 +338,34 @@ function installKeyboard(canvas) {
   });
 }
 
+// F3 and F5-F8 drive the file manager; outside it the browser keeps them
+// (F5 reloads the page).
+const FILE_MANAGER_KEYS = new Set([114, 116, 117, 118, 119]);
+globalThis.rtvcFileManagerOpen = false;
+globalThis.rtvcSetFileManagerOpen = (open) => {
+  globalThis.rtvcFileManagerOpen = open;
+};
+
+// IDE buffers live in memory until saved: ask before leaving the page.
+let rtvcUnsaved = false;
+globalThis.rtvcSetUnsaved = (unsaved) => {
+  rtvcUnsaved = unsaved;
+};
+window.addEventListener("beforeunload", (event) => {
+  if (rtvcUnsaved) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+
 function onKeyDown(event) {
   if (isSoftKeyEvent(event)) {
     return;
   }
   const code = legacyKeyCode(event);
+  if (FILE_MANAGER_KEYS.has(code) && !globalThis.rtvcFileManagerOpen) {
+    return;
+  }
   const text =
     !event.ctrlKey && !event.metaKey && event.key.length === 1 ? event.key : "";
   if (event.repeat || activeKeyCodes.has(event.code)) {
@@ -347,6 +446,11 @@ function legacyKeyCode(event) {
     ArrowDown: 40,
     Insert: 45,
     Delete: 46,
+    F3: 114,
+    F5: 116,
+    F6: 117,
+    F7: 118,
+    F8: 119,
     F9: 120,
     Semicolon: 186,
     Equal: 187,
@@ -412,14 +516,16 @@ async function run() {
     return [];
   });
   const startupLaunch = loadStartupLaunch(bundledMedia);
-  await init({ module_or_path: "./rtvc_bg.wasm?v=6b092c3e" });
+  await init({ module_or_path: "./rtvc_bg.wasm?v=6b13a3b4" });
   const canvas = document.getElementById("tvc_canvas");
   globalThis.rtvcStartupAudioError = await globalThis.rtvcAudioInit(44100);
   try {
     globalThis.rtvcStartupRecentMedia = await globalThis.rtvcLoadRecentMedia();
+    globalThis.rtvcStartupFiles = await globalThis.rtvcLoadFiles();
     globalThis.rtvcStartupStorageError = null;
   } catch (error) {
     globalThis.rtvcStartupRecentMedia = [];
+    globalThis.rtvcStartupFiles = [];
     globalThis.rtvcStartupStorageError =
       error instanceof Error ? error.message : String(error);
   }
