@@ -35,7 +35,7 @@ Decided 2026-12-05 for the device, workspace and tape work:
 3. [TVC Tapes as TZX](tvc-tzx-tape.md). Step 5 (block list, Save tape) goes
    into the Devices menu's Tape entry.
 4. The remaining [Integrated Editors](editors-progress.md) work (image
-   editor select/move, grab from screen).
+   editor select/move, grab from screen; done).
 
 The C80 plans are a separate track: C80 is not part of the IDE yet.
 

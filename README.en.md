@@ -255,8 +255,9 @@ machine for project** makes the machine you set up the one Run boots. The
 `...` menu sets the entry file, renumbers BASIC, and boots a `.dsk`; binary
 files open in a hex view. After an assembly build the debugger shows the
 program's labels.
-A `.gfx` file opens in an image editor (pen, line, rectangle, fill, the
-TVC palette and modes); assembly pulls its sprites in with
+A `.gfx` file opens in an image editor (pen, line, rectangle, fill,
+select and move with copy and paste, the TVC palette and modes, and
+**Grab screen** to take the TVC screen as a sprite); assembly pulls its sprites in with
 `INCGFX "ship.gfx"` (see [info/assembler.md](info/assembler.md)).
 
 **File > File Manager...** shows the root folder in two panels. It opens

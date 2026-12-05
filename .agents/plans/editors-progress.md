@@ -9,9 +9,9 @@ file card with Disk menu folders, the Gamebase cache under
 `<root>/gamebase/` (`3fea791`, `30540cb`), the shared DSK library with the
 file manager (`eeccac4`), the dev boot snapshot (`6ba544e`), the IDE
 panes with Run and Build (`e274af8`), the BASIC extras (`d0cdf77`), and
-the editor extras (`d312923`), the editor speed check, and the image editor with `INCGFX` (uncommitted).
-Next: the rest of the image editor (select and move, grab from screen) or
-another later round.
+the editor extras (`d312923`), the editor speed check, the image editor with
+`INCGFX`, and its select/move and grab from screen (2026-12-05).
+Next: another later round.
 
 ## Done
 
@@ -115,6 +115,17 @@ another later round.
   rectangle, fill, save, reopen after reload, the text view, and Build of
   an `.asm` with `INCGFX`. The tool row's right-hand labels now give way in
   narrow panes (they had covered and blocked the Text button).
+- Image editor, select and grab ([gfx_editor.rs](../../src/ui/gfx_editor.rs)):
+  the Select tool (`Selection` with lifted pixels over a base sprite, so a
+  move does not erase what it passes), nudge, Delete, Escape, Ctrl+A, Copy,
+  Cut and Paste as `.gfx` pixel rows (key fallback to an internal copy),
+  Crop and New sprite widened to whole bytes. Grab screen uses
+  `Vid::screen_capture` / `Emu::screen_capture` and `grab_screen`; the empty
+  file offers From the TVC screen. Found and fixed: the canvas response had
+  an automatic id, so the tool keys never saw it focused. Verified in the
+  browser pane: grab of the BASIC screen (256x240, 4 colours), select and
+  drag of "TV", New sprite (20x9), S, Ctrl+A, arrows, copy and paste, save
+  and reload.
 - **Spikes, settled**: eframe text input works in a dock pane on web; the
   canvas key handler does not see keys while egui's text input has focus.
 - Docs: [info/rtvc.md](../../info/rtvc.md) (host file card drives, rtvc root
@@ -150,13 +161,11 @@ another later round.
 - Web: text inserted through composition (the browser automation's `type`,
   possibly IME input) can repeat in the next focused egui text field; plain
   key presses do not.
-- Image editor: no select and move, no grab from screen; undo is per
-  session; comments in a `.gfx` are lost on the first edit; a sprite is not
+- Image editor: undo is per session; a moved or pasted block is opaque; comments in a `.gfx` are lost on the first edit; a sprite is not
   shown on the TVC screen until a program draws it.
 - Web typing in files of several thousand lines is slow (80-100 ms per key
   at 7,600 lines): TextEdit lays out and paints the whole text.
 
 ## Next
 
-1. Image editor: select and move, grab from screen.
-2. Later rounds from the plan: the sound editor, the debugger pane, C80.
+1. Later rounds from the plan: the sound editor, the debugger pane, C80.

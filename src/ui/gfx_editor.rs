@@ -1,11 +1,13 @@
 //! The IDE's image editor for `.gfx` files: a pixel canvas in a TVC mode
-//! with the file's palette, pen, line, rectangle, fill and pick tools, a
-//! grid and zoom. The `.gfx` text stays the buffer the IDE saves; every
-//! edit writes it again (comments in the file are not kept).
+//! with the file's palette, pen, line, rectangle, fill, pick and select
+//! tools, a grid and zoom, and a grab of the TVC screen. The `.gfx` text
+//! stays the buffer the IDE saves; every edit writes it again (comments in
+//! the file are not kept).
 
-use eframe::egui::{self, Color32, Key, Modifiers, Pos2, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, Event, Key, Modifiers, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::gfx::{self, GfxError, GfxFile, GfxMode, GfxPalette, GfxSprite};
+use crate::tvc_vid::ScreenCapture;
 
 /// Undo steps kept per editor.
 const MAX_UNDO: usize = 100;
@@ -17,10 +19,18 @@ pub enum Tool {
     Rect,
     Fill,
     Pick,
+    Select,
 }
 
 impl Tool {
-    const ALL: [Tool; 5] = [Tool::Pen, Tool::Line, Tool::Rect, Tool::Fill, Tool::Pick];
+    const ALL: [Tool; 6] = [
+        Tool::Pen,
+        Tool::Line,
+        Tool::Rect,
+        Tool::Fill,
+        Tool::Pick,
+        Tool::Select,
+    ];
 
     fn label(self) -> &'static str {
         match self {
@@ -29,6 +39,7 @@ impl Tool {
             Tool::Rect => "Rect",
             Tool::Fill => "Fill",
             Tool::Pick => "Pick",
+            Tool::Select => "Select",
         }
     }
 
@@ -39,8 +50,72 @@ impl Tool {
             Tool::Rect => Key::R,
             Tool::Fill => Key::F,
             Tool::Pick => Key::I,
+            Tool::Select => Key::S,
         }
     }
+}
+
+/// A rectangle of sprite pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Area {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+}
+
+impl Area {
+    pub(crate) fn from_corners(a: (usize, usize), b: (usize, usize)) -> Area {
+        Area {
+            x: a.0.min(b.0),
+            y: a.1.min(b.1),
+            w: a.0.abs_diff(b.0) + 1,
+            h: a.1.abs_diff(b.1) + 1,
+        }
+    }
+}
+
+/// The selected rectangle of a sprite. Once moved, its pixels are lifted:
+/// the sprite is `base` (the sprite without them) with `pixels` stamped at
+/// `x`, `y`, so it can move on without losing what it covers.
+#[derive(Clone, Debug)]
+struct Selection {
+    sprite: usize,
+    x: i64,
+    y: i64,
+    w: usize,
+    h: usize,
+    lifted: Option<(GfxSprite, GfxSprite)>,
+}
+
+impl Selection {
+    /// The part inside a sprite of `width` x `height`.
+    fn clip(&self, width: usize, height: usize) -> Option<Area> {
+        let left = self.x.max(0);
+        let top = self.y.max(0);
+        let right = (self.x + self.w as i64).min(width as i64);
+        let bottom = (self.y + self.h as i64).min(height as i64);
+        (left < right && top < bottom).then(|| Area {
+            x: left as usize,
+            y: top as usize,
+            w: (right - left) as usize,
+            h: (bottom - top) as usize,
+        })
+    }
+
+    fn contains(&self, x: i64, y: i64) -> bool {
+        (self.x..self.x + self.w as i64).contains(&x)
+            && (self.y..self.y + self.h as i64).contains(&y)
+    }
+}
+
+/// What a drag with the Select tool is doing.
+#[derive(Clone, Copy)]
+enum SelectDrag {
+    /// Drawing a new selection from this pixel.
+    Area((usize, usize)),
+    /// Moving the selection, held at this offset from its corner.
+    Move(i64, i64),
 }
 
 /// A press on the canvas being dragged.
@@ -63,6 +138,12 @@ pub struct GfxEditor {
     zoom: f32,
     grid: bool,
     stroke: Option<Drag>,
+    selection: Option<Selection>,
+    select_drag: Option<SelectDrag>,
+    /// The last copied pixels, for Paste when the system clipboard has none.
+    clipboard: Option<GfxSprite>,
+    /// A grab that did not fit the image, shown in the tool row.
+    message: Option<String>,
     undo: Vec<GfxFile>,
     redo: Vec<GfxFile>,
     new_size: (usize, usize),
@@ -80,12 +161,20 @@ impl Default for GfxEditor {
             zoom: 12.0,
             grid: true,
             stroke: None,
+            selection: None,
+            select_drag: None,
+            clipboard: None,
+            message: None,
             undo: Vec::new(),
             redo: Vec::new(),
             new_size: (16, 16),
         }
     }
 }
+
+/// Reads the TVC screen for Grab screen; `None` when the machine is not a
+/// TVC.
+pub type ScreenSource<'a> = &'a dyn Fn() -> Option<ScreenCapture>;
 
 /// What the IDE should do after the editor drew.
 pub enum GfxAction {
@@ -95,21 +184,38 @@ pub enum GfxAction {
 
 impl GfxEditor {
     /// Draws the editor for the `.gfx` source `text`, writing it on edits.
-    pub fn ui(&mut self, ui: &mut egui::Ui, id: egui::Id, text: &mut String) -> Option<GfxAction> {
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: egui::Id,
+        text: &mut String,
+        screen: ScreenSource,
+    ) -> Option<GfxAction> {
         if *text != self.text || (self.file.is_none() && self.error.is_none()) {
             self.load(text);
         }
         let Some(file) = self.file.as_mut() else {
-            return self.start_ui(ui, text);
+            return self.start_ui(ui, text, screen);
         };
         let before = file.clone();
         self.sprite = self.sprite.min(file.sprites.len().saturating_sub(1));
 
-        ui.horizontal_wrapped(|ui| self.controls(ui));
+        ui.horizontal_wrapped(|ui| self.controls(ui, screen));
         ui.horizontal_wrapped(|ui| self.palette_row(ui));
         // The controls can add, delete or undo sprites.
         let count = self.file().sprites.len();
         self.sprite = self.sprite.min(count.saturating_sub(1));
+        if self
+            .selection
+            .as_ref()
+            .is_some_and(|sel| sel.sprite != self.sprite)
+            || self.tool != Tool::Select
+        {
+            self.deselect();
+        }
+        if let Some(message) = &self.message {
+            ui.colored_label(ui.visuals().warn_fg_color, message);
+        }
         ui.separator();
         self.canvas(ui, id, &before);
 
@@ -138,10 +244,16 @@ impl GfxEditor {
             }
         }
         self.stroke = None;
+        self.deselect();
     }
 
     /// Shown when the text is empty or not a valid image.
-    fn start_ui(&mut self, ui: &mut egui::Ui, text: &mut String) -> Option<GfxAction> {
+    fn start_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        text: &mut String,
+        screen: ScreenSource,
+    ) -> Option<GfxAction> {
         let mut action = None;
         ui.vertical_centered(|ui| {
             ui.add_space(24.0);
@@ -169,8 +281,34 @@ impl GfxEditor {
                     }
                 }
             });
+            if ui
+                .button("From the TVC screen")
+                .on_hover_text("A sprite of the whole screen, in its mode and palette")
+                .clicked()
+            {
+                match screen() {
+                    Some(capture) => {
+                        let mode = GfxMode::from_port(capture.mode);
+                        if let Ok((file, _)) = grab_screen(&GfxFile::new(mode), &capture) {
+                            *text = file.to_text();
+                            self.load(text);
+                            self.undo.clear();
+                            self.redo.clear();
+                        }
+                    }
+                    None => self.message = Some("Grab needs a TVC.".to_string()),
+                }
+            }
+            if let Some(message) = &self.message {
+                ui.weak(message);
+            }
         });
         action
+    }
+
+    /// The selected sprite.
+    fn current(&self) -> Option<&GfxSprite> {
+        self.file.as_ref()?.sprites.get(self.sprite)
     }
 
     fn file(&mut self) -> &mut GfxFile {
@@ -185,7 +323,7 @@ impl GfxEditor {
         self.redo.clear();
     }
 
-    fn controls(&mut self, ui: &mut egui::Ui) {
+    fn controls(&mut self, ui: &mut egui::Ui, screen: ScreenSource) {
         let snapshot = self.file().clone();
         // Sprite selector, add, delete, name and size.
         let names: Vec<String> = snapshot.sprites.iter().map(|s| s.name.clone()).collect();
@@ -260,6 +398,7 @@ impl GfxEditor {
                 }
                 self.file().sprites[index].resize(width, height);
                 self.new_size = (width, height);
+                self.deselect();
             }
         }
         ui.separator();
@@ -276,6 +415,7 @@ impl GfxEditor {
             self.push_undo(snapshot.clone());
             *self.file() = change_mode(&snapshot, mode);
             self.color = self.color.min(mode.colors() as u8 - 1);
+            self.deselect();
         }
         ui.separator();
         for tool in Tool::ALL {
@@ -308,6 +448,219 @@ impl GfxEditor {
         {
             self.redo_step();
         }
+        ui.separator();
+        if ui
+            .button("Grab screen")
+            .on_hover_text(
+                "Add the TVC screen as a sprite, in the image's mode and the screen's palette",
+            )
+            .clicked()
+        {
+            self.message = match screen() {
+                Some(capture) => self.grab(&capture).err(),
+                None => Some("Grab needs a TVC.".to_string()),
+            };
+        }
+        if self.selection.is_some() {
+            if ui
+                .button("Crop")
+                .on_hover_text("Cut the sprite down to the selection (widened to whole bytes)")
+                .clicked()
+            {
+                self.crop_to_selection();
+            }
+            if ui
+                .button("New sprite")
+                .on_hover_text("A new sprite from the selection (widened to whole bytes)")
+                .clicked()
+            {
+                self.sprite_from_selection();
+            }
+        }
+    }
+
+    /// Adds the screen as a sprite and selects it.
+    pub(crate) fn grab(&mut self, capture: &ScreenCapture) -> Result<(), String> {
+        let snapshot = self.file().clone();
+        let (file, index) = grab_screen(&snapshot, capture)?;
+        self.push_undo(snapshot);
+        *self.file() = file;
+        self.sprite = index;
+        Ok(())
+    }
+
+    fn deselect(&mut self) {
+        self.selection = None;
+        self.select_drag = None;
+    }
+
+    /// Selects all of the current sprite.
+    pub(crate) fn select_all(&mut self) {
+        let Some(sprite) = self.current() else {
+            return;
+        };
+        let (w, h) = (sprite.width, sprite.height);
+        self.tool = Tool::Select;
+        self.selection = Some(Selection {
+            sprite: self.sprite,
+            x: 0,
+            y: 0,
+            w,
+            h,
+            lifted: None,
+        });
+    }
+
+    /// Selects `area` of the current sprite.
+    pub(crate) fn select(&mut self, area: Area) {
+        self.tool = Tool::Select;
+        self.selection = Some(Selection {
+            sprite: self.sprite,
+            x: area.x as i64,
+            y: area.y as i64,
+            w: area.w,
+            h: area.h,
+            lifted: None,
+        });
+    }
+
+    /// The selected pixels.
+    fn selected_pixels(&mut self) -> Option<GfxSprite> {
+        let index = self.sprite;
+        let selection = self.selection.as_ref()?;
+        if let Some((pixels, _)) = &selection.lifted {
+            return Some(pixels.clone());
+        }
+        let sprite = self.file.as_ref()?.sprites.get(index)?;
+        let area = selection.clip(sprite.width, sprite.height)?;
+        Some(copy_area(sprite, area))
+    }
+
+    /// Moves the selection's corner to `x`, `y`, lifting its pixels first.
+    pub(crate) fn move_selection_to(&mut self, x: i64, y: i64) {
+        let index = self.sprite;
+        let Some(mut selection) = self.selection.take() else {
+            return;
+        };
+        if selection.lifted.is_none() {
+            let snapshot = self.file().clone();
+            let mut base = snapshot.sprites[index].clone();
+            let Some(area) = selection.clip(base.width, base.height) else {
+                return;
+            };
+            let pixels = copy_area(&base, area);
+            clear_area(&mut base, area);
+            self.push_undo(snapshot);
+            selection.lifted = Some((pixels, base));
+        }
+        let Some((pixels, base)) = &selection.lifted else {
+            return;
+        };
+        let mut sprite = base.clone();
+        stamp(&mut sprite, pixels, x, y);
+        self.file().sprites[index] = sprite;
+        selection.x = x;
+        selection.y = y;
+        self.selection = Some(selection);
+    }
+
+    /// Clears the selected pixels to 0; the selection stays.
+    pub(crate) fn delete_selection(&mut self) {
+        let index = self.sprite;
+        let Some(selection) = self.selection.as_mut() else {
+            return;
+        };
+        if let Some((_, base)) = selection.lifted.take() {
+            self.file().sprites[index] = base;
+            return;
+        }
+        let selection = selection.clone();
+        let snapshot = self.file().clone();
+        let sprite = &snapshot.sprites[index];
+        let Some(area) = selection.clip(sprite.width, sprite.height) else {
+            return;
+        };
+        self.push_undo(snapshot);
+        clear_area(&mut self.file().sprites[index], area);
+    }
+
+    /// Copies the selection as rows of pixel digits, the `.gfx` notation.
+    fn copy_selection(&mut self, ctx: &egui::Context) {
+        if let Some(pixels) = self.selected_pixels() {
+            ctx.copy_text(pixel_rows(&pixels));
+            self.clipboard = Some(pixels);
+        }
+    }
+
+    /// Pastes `pixels` as a lifted selection at the selection's corner, or
+    /// at the top left.
+    pub(crate) fn paste(&mut self, pixels: GfxSprite) {
+        let index = self.sprite;
+        if index >= self.file().sprites.len() {
+            return;
+        }
+        let max = self.file().mode.colors() as u8 - 1;
+        let mut pixels = pixels;
+        for value in &mut pixels.pixels {
+            *value = (*value).min(max);
+        }
+        let (x, y) = self
+            .selection
+            .as_ref()
+            .map_or((0, 0), |sel| (sel.x.max(0), sel.y.max(0)));
+        let snapshot = self.file().clone();
+        let base = snapshot.sprites[index].clone();
+        self.push_undo(snapshot);
+        self.tool = Tool::Select;
+        self.selection = Some(Selection {
+            sprite: index,
+            x,
+            y,
+            w: pixels.width,
+            h: pixels.height,
+            lifted: Some((pixels, base)),
+        });
+        self.move_selection_to(x, y);
+    }
+
+    /// The selection widened to whole bytes, inside the sprite.
+    fn byte_area(&mut self) -> Option<Area> {
+        let mode = self.file.as_ref()?.mode;
+        let sprite = self.current()?;
+        let area = self.selection.as_ref()?.clip(sprite.width, sprite.height)?;
+        Some(byte_aligned(area, mode, sprite.width))
+    }
+
+    /// Cuts the sprite down to the selection.
+    pub(crate) fn crop_to_selection(&mut self) {
+        let Some(area) = self.byte_area() else {
+            return;
+        };
+        let index = self.sprite;
+        let snapshot = self.file().clone();
+        let sprite = &snapshot.sprites[index];
+        let mut cropped = copy_area(sprite, area);
+        cropped.name = sprite.name.clone();
+        self.push_undo(snapshot);
+        self.file().sprites[index] = cropped;
+        self.new_size = (area.w, area.h);
+        self.deselect();
+    }
+
+    /// Adds a sprite with the selected pixels and selects it.
+    pub(crate) fn sprite_from_selection(&mut self) {
+        let Some(area) = self.byte_area() else {
+            return;
+        };
+        let Some(pixels) = self.current().map(|sprite| copy_area(sprite, area)) else {
+            return;
+        };
+        self.new_size = (area.w, area.h);
+        self.add_sprite();
+        let index = self.sprite;
+        let name = self.file().sprites[index].name.clone();
+        self.file().sprites[index] = GfxSprite { name, ..pixels };
+        self.deselect();
     }
 
     /// Adds a sprite of the last used size and selects it.
@@ -340,6 +693,7 @@ impl GfxEditor {
     }
 
     fn undo_step(&mut self) {
+        self.deselect();
         if let Some(previous) = self.undo.pop() {
             let current = std::mem::replace(self.file(), previous);
             self.redo.push(current);
@@ -347,6 +701,7 @@ impl GfxEditor {
     }
 
     fn redo_step(&mut self) {
+        self.deselect();
         if let Some(next) = self.redo.pop() {
             let current = std::mem::replace(self.file(), next);
             self.undo.push(current);
@@ -449,7 +804,72 @@ impl GfxEditor {
                 if input.consume_key(Modifiers::NONE, Key::G) {
                     self.grid = !self.grid;
                 }
+                if input.consume_key(Modifiers::COMMAND, Key::A) {
+                    self.select_all();
+                }
+                if self.selection.is_some() {
+                    if input.consume_key(Modifiers::NONE, Key::Escape)
+                        || input.consume_key(Modifiers::NONE, Key::Enter)
+                    {
+                        self.deselect();
+                    } else if input.consume_key(Modifiers::NONE, Key::Delete)
+                        || input.consume_key(Modifiers::NONE, Key::Backspace)
+                    {
+                        self.delete_selection();
+                    }
+                }
+                // Arrows nudge the selection a pixel; with Shift, a byte
+                // across or 8 rows down.
+                let byte = file.mode.pixels_per_byte() as i64;
+                for (key, dx, dy) in [
+                    (Key::ArrowLeft, -1, 0),
+                    (Key::ArrowRight, 1, 0),
+                    (Key::ArrowUp, 0, -1),
+                    (Key::ArrowDown, 0, 1),
+                ] {
+                    for (modifiers, step) in
+                        [(Modifiers::NONE, (1, 1)), (Modifiers::SHIFT, (byte, 8))]
+                    {
+                        while let Some(sel) = &self.selection
+                            && input.consume_key(modifiers, key)
+                        {
+                            let (x, y) = (sel.x + dx * step.0, sel.y + dy * step.1);
+                            self.move_selection_to(x, y);
+                        }
+                    }
+                }
             });
+            // Clipboard events, or the plain Cmd+C/X/V keys where the host
+            // sends no clipboard event (the internal clipboard serves then).
+            let events = ui.input(|input| input.events.clone());
+            let command_key = |key: Key| {
+                events.iter().any(|event| {
+                    matches!(event, Event::Key { key: k, pressed: true, modifiers, .. }
+                        if *k == key && modifiers.command_only())
+                })
+            };
+            let has = |want: fn(&Event) -> bool| events.iter().any(want);
+            let copy = has(|e| matches!(e, Event::Copy)) || command_key(Key::C);
+            let cut = has(|e| matches!(e, Event::Cut)) || command_key(Key::X);
+            let pasted = events.iter().find_map(|event| match event {
+                Event::Paste(text) => Some(text.clone()),
+                _ => None,
+            });
+            if cut {
+                self.copy_selection(ui.ctx());
+                self.delete_selection();
+            } else if copy {
+                self.copy_selection(ui.ctx());
+            }
+            let max = file.mode.colors() as u8 - 1;
+            let paste = match pasted {
+                Some(text) => pixels_from_rows(&text, max).or_else(|| self.clipboard.clone()),
+                None if command_key(Key::V) => self.clipboard.clone(),
+                None => None,
+            };
+            if let Some(pixels) = paste {
+                self.paste(pixels);
+            }
         }
         // Ctrl+wheel and pinch.
         let zoom = ui.input(|i| Some(i.zoom_delta()).filter(|delta| *delta != 1.0));
@@ -459,8 +879,25 @@ impl GfxEditor {
             .auto_shrink([false; 2])
             .show(ui, |ui| {
                 let size = Vec2::new(cell.x * sprite.width as f32, cell.y * sprite.height as f32);
-                let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-                let response = response.on_hover_cursor(egui::CursorIcon::Crosshair);
+                // The canvas's own id, so the keys above find it focused.
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                let response = ui
+                    .interact(rect, canvas_id, Sense::click_and_drag())
+                    .on_hover_cursor(egui::CursorIcon::Crosshair);
+                if response.has_focus() {
+                    // Arrows and Escape act on the selection, not on focus.
+                    ui.memory_mut(|m| {
+                        m.set_focus_lock_filter(
+                            canvas_id,
+                            egui::EventFilter {
+                                tab: false,
+                                horizontal_arrows: true,
+                                vertical_arrows: true,
+                                escape: true,
+                            },
+                        )
+                    });
+                }
                 if let Some(delta) = zoom.filter(|_| response.hovered()) {
                     self.zoom = (self.zoom * delta).clamp(2.0, 48.0);
                 }
@@ -482,6 +919,12 @@ impl GfxEditor {
                         .clamp(0.0, sprite.height as f32 - 1.0);
                     (x as usize, y as usize)
                 };
+                let cell_at = |pos: Pos2| {
+                    (
+                        ((pos.x - rect.left()) / cell.x).floor() as i64,
+                        ((pos.y - rect.top()) / cell.y).floor() as i64,
+                    )
+                };
 
                 // Start, continue and finish strokes.
                 let (pressed, down, released, secondary, pos) = ui.input(|i| {
@@ -501,6 +944,18 @@ impl GfxEditor {
                     let value = if secondary { 0 } else { self.color };
                     match self.tool {
                         Tool::Pick => self.color = sprite.get(at.0, at.1),
+                        Tool::Select => {
+                            let (x, y) = (at.0 as i64, at.1 as i64);
+                            match &self.selection {
+                                Some(sel) if sel.contains(x, y) => {
+                                    self.select_drag = Some(SelectDrag::Move(x - sel.x, y - sel.y));
+                                }
+                                _ => {
+                                    self.deselect();
+                                    self.select_drag = Some(SelectDrag::Area(at));
+                                }
+                            }
+                        }
                         Tool::Fill => {
                             self.push_undo(before.clone());
                             let index = self.sprite;
@@ -536,6 +991,34 @@ impl GfxEditor {
                         }
                     } else {
                         stroke.last = at;
+                    }
+                }
+                if down && let (Some(drag), Some(pos)) = (self.select_drag, pos) {
+                    match drag {
+                        SelectDrag::Area(start) => {
+                            self.select(Area::from_corners(start, clamp(pos)));
+                        }
+                        SelectDrag::Move(dx, dy) => {
+                            let (x, y) = cell_at(pos);
+                            let target = (x - dx, y - dy);
+                            if self
+                                .selection
+                                .as_ref()
+                                .is_some_and(|sel| (sel.x, sel.y) != target)
+                            {
+                                self.move_selection_to(target.0, target.1);
+                            }
+                        }
+                    }
+                }
+                if released && let Some(drag) = self.select_drag.take() {
+                    // A click without a drag clears the selection.
+                    if let SelectDrag::Area(start) = drag
+                        && self.selection.as_ref().is_some_and(|sel| {
+                            (sel.x, sel.y, sel.w, sel.h) == (start.0 as i64, start.1 as i64, 1, 1)
+                        })
+                    {
+                        self.selection = None;
                     }
                 }
                 if released && let Some(stroke) = self.stroke.take() {
@@ -606,6 +1089,26 @@ impl GfxEditor {
                     }
                     for y in first_y..=last_y {
                         painter.hline(rect.x_range(), rect.top() + y as f32 * cell.y, thin);
+                    }
+                }
+                if let Some(sel) = &self.selection {
+                    let outline = Rect::from_min_size(
+                        rect.min + Vec2::new(sel.x as f32 * cell.x, sel.y as f32 * cell.y),
+                        Vec2::new(sel.w as f32 * cell.x, sel.h as f32 * cell.y),
+                    );
+                    for (width, color) in [(3.0_f32, Color32::BLACK), (1.0, Color32::WHITE)] {
+                        painter.rect_stroke(
+                            outline,
+                            0.0,
+                            Stroke::new(width, color),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    if let Some(pos) = pos.filter(|_| response.hovered()) {
+                        let (x, y) = cell_at(pos);
+                        if sel.contains(x, y) {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
+                        }
                     }
                 }
                 if let Some(at) = pos.filter(|_| response.hovered()).and_then(pixel_at) {
@@ -703,6 +1206,136 @@ pub(crate) fn flood_fill(sprite: &mut GfxSprite, at: (usize, usize), value: u8) 
             stack.push((x, y + 1));
         }
     }
+}
+
+/// The pixels of `area`.
+pub(crate) fn copy_area(sprite: &GfxSprite, area: Area) -> GfxSprite {
+    let mut out = GfxSprite::new(&sprite.name, area.w, area.h);
+    for y in 0..area.h {
+        for x in 0..area.w {
+            out.set(x, y, sprite.get(area.x + x, area.y + y));
+        }
+    }
+    out
+}
+
+/// Sets `area` to 0.
+pub(crate) fn clear_area(sprite: &mut GfxSprite, area: Area) {
+    for y in area.y..area.y + area.h {
+        for x in area.x..area.x + area.w {
+            sprite.set(x, y, 0);
+        }
+    }
+}
+
+/// Writes `pixels` with their corner at `x`, `y`; what falls outside the
+/// sprite is dropped.
+pub(crate) fn stamp(sprite: &mut GfxSprite, pixels: &GfxSprite, x: i64, y: i64) {
+    for py in 0..pixels.height {
+        for px in 0..pixels.width {
+            let (tx, ty) = (x + px as i64, y + py as i64);
+            if (0..sprite.width as i64).contains(&tx) && (0..sprite.height as i64).contains(&ty) {
+                sprite.set(tx as usize, ty as usize, pixels.get(px, py));
+            }
+        }
+    }
+}
+
+/// `area` widened to whole bytes of `mode`, inside a sprite `width` wide
+/// (itself whole bytes).
+pub(crate) fn byte_aligned(area: Area, mode: GfxMode, width: usize) -> Area {
+    let step = mode.pixels_per_byte();
+    let left = area.x / step * step;
+    let right = (area.x + area.w).next_multiple_of(step).min(width);
+    Area {
+        x: left,
+        w: right - left,
+        ..area
+    }
+}
+
+/// Pixels as `.gfx` rows: `.` for 0, else one hex digit.
+pub(crate) fn pixel_rows(pixels: &GfxSprite) -> String {
+    let mut out = String::new();
+    for y in 0..pixels.height {
+        for x in 0..pixels.width {
+            let value = pixels.get(x, y);
+            out.push(if value == 0 {
+                '.'
+            } else {
+                char::from_digit(u32::from(value), 16)
+                    .unwrap_or('.')
+                    .to_ascii_uppercase()
+            });
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Pixel rows as [`pixel_rows`] writes them, or `None` when `text` is not
+/// a rectangle of them. Values above `max` become `max`.
+pub(crate) fn pixels_from_rows(text: &str, max: u8) -> Option<GfxSprite> {
+    let rows: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|row| !row.is_empty())
+        .collect();
+    let width = rows.first()?.chars().count();
+    if rows.iter().any(|row| row.chars().count() != width) {
+        return None;
+    }
+    let mut pixels = GfxSprite::new("CLIP", width, rows.len());
+    for (y, row) in rows.iter().enumerate() {
+        for (x, ch) in row.chars().enumerate() {
+            let value = if ch == '.' { 0 } else { ch.to_digit(16)? as u8 };
+            pixels.set(x, y, value.min(max));
+        }
+    }
+    Some(pixels)
+}
+
+/// `file` with the screen added as a sprite named `SCREEN` (or `SCREEN2`,
+/// ...), and the new sprite's index. An image with no sprites takes the
+/// screen's mode; the 2- and 4-colour palette becomes the screen's.
+pub(crate) fn grab_screen(
+    file: &GfxFile,
+    capture: &ScreenCapture,
+) -> Result<(GfxFile, usize), String> {
+    let mode = GfxMode::from_port(capture.mode);
+    if file.mode != mode && !file.sprites.is_empty() {
+        return Err(format!(
+            "The screen is in {mode}-colour mode and this image in {}: grab into a new image.",
+            file.mode
+        ));
+    }
+    let mut out = file.clone();
+    out.mode = mode;
+    if mode == GfxMode::Sixteen {
+        out.palette = None;
+    } else {
+        let colors = capture.palette[..mode.colors()].to_vec();
+        if out.palette.is_some() || colors != mode.default_palette() {
+            out.palette = Some(GfxPalette {
+                name: out.palette.as_ref().and_then(|p| p.name.clone()),
+                colors,
+                line: 0,
+            });
+        }
+    }
+    let name = std::iter::once("SCREEN".to_string())
+        .chain((2..).map(|n| format!("SCREEN{n}")))
+        .find(|name| !out.sprites.iter().any(|s| s.name == *name))
+        .unwrap_or_default();
+    let lines = capture.lines.min(mode.screen_size().1);
+    out.sprites.push(gfx::sprite_from_bytes(
+        &name,
+        mode,
+        capture.width_bytes,
+        lines,
+        &capture.bytes,
+    ));
+    Ok((out.clone(), out.sprites.len() - 1))
 }
 
 /// `file` in another mode: widths round up to whole bytes, pixel values

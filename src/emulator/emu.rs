@@ -356,6 +356,12 @@ impl Emu {
         self.machine.tvc()
     }
 
+    /// The TVC screen as video bytes, for the image editor's grab.
+    pub fn screen_capture(&self) -> Option<crate::tvc_vid::ScreenCapture> {
+        self.tvc()
+            .map(|tvc| tvc.bus.vid.screen_capture(tvc.bus.mmu.get_vid_mem()))
+    }
+
     pub fn tvc_mut(&mut self) -> Option<&mut Tvc> {
         self.machine.tvc_mut()
     }

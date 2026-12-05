@@ -1394,3 +1394,27 @@ fn boot_disk_inserts_and_cold_boots() {
     run_frames(&mut emu, 600);
     assert!(idles_at_prompt(&mut emu), "VT-DOS booted to the prompt");
 }
+
+/// The grab reads what the screen shows: BASIC's 4-colour mode, 64 bytes by
+/// 240 lines, with the `ok` prompt drawn in it.
+#[test]
+fn screen_capture_reads_the_displayed_screen() {
+    let machine = MachineType::standard(false, RomVersion::V1_2, false);
+    let mut emu = Box::new(Emu::new(machine));
+    emu.boot_to_prompt(machine).unwrap();
+    let capture = emu.screen_capture().unwrap();
+    assert_eq!(
+        (capture.mode & 3, capture.width_bytes, capture.lines),
+        (1, 64, 240)
+    );
+    assert_eq!(capture.bytes.len(), 64 * 240);
+    assert!(capture.bytes.iter().any(|&b| b != 0), "the prompt is drawn");
+    let vram = emu.read_raw_bank("vid", 0, 64 * 240);
+    if let Some(vram) = vram {
+        assert_eq!(
+            capture.bytes[..64],
+            vram[..64],
+            "line 0 is the first 64 bytes"
+        );
+    }
+}

@@ -43,6 +43,15 @@ impl GfxMode {
         }
     }
 
+    /// The mode of port 06H's mode bits (2 and 3 are both 16 colours).
+    pub fn from_port(bits: u8) -> Self {
+        match bits & 3 {
+            0 => Self::Two,
+            1 => Self::Four,
+            _ => Self::Sixteen,
+        }
+    }
+
     /// The full-screen size in this mode's pixels.
     pub fn screen_size(self) -> (usize, usize) {
         (64 * self.pixels_per_byte(), 240)
@@ -324,6 +333,25 @@ pub fn unpack_byte(mode: GfxMode, byte: u8) -> Vec<u8> {
             }
         })
         .collect()
+}
+
+/// A sprite of `width_bytes` by `lines` video bytes (row after row)
+/// unpacked in `mode`.
+pub fn sprite_from_bytes(
+    name: &str,
+    mode: GfxMode,
+    width_bytes: usize,
+    lines: usize,
+    bytes: &[u8],
+) -> GfxSprite {
+    let mut sprite = GfxSprite::new(name, width_bytes * mode.pixels_per_byte(), lines);
+    sprite.pixels = bytes
+        .iter()
+        .take(width_bytes * lines)
+        .flat_map(|&byte| unpack_byte(mode, byte))
+        .collect();
+    sprite.pixels.resize(sprite.width * sprite.height, 0);
+    sprite
 }
 
 /// A colour number as the palette port value (`IxGxRxB`, bits 6, 4, 2, 0).

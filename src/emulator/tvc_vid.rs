@@ -793,6 +793,43 @@ impl Vid {
 
     /// Simplified current-state renderer. It intentionally does not emulate
     /// sync acquisition, retrace blanking, or mid-frame register changes.
+    /// What the screen shows, for grabbing into an image: the mode, the
+    /// palette, and the bytes of each displayed line, read as
+    /// [`Vid::draw_frame`] reads them. Before the CRTC is programmed it is
+    /// the firmware's 64 bytes by 240 lines from address 0.
+    pub fn screen_capture(&self, vram: &[u8]) -> ScreenCapture {
+        let (width, rows, rasters, start) = if self.is_initialized() {
+            (
+                (self.crtc.horizontal_displayed() as usize).min(FRAMEBUFFER_CHARACTER_CLOCKS),
+                self.crtc.vertical_displayed() as usize,
+                self.crtc.max_raster() as usize + 1,
+                self.crtc.display_start(),
+            )
+        } else {
+            (64, 60, 4, 0)
+        };
+        let lines = rows.saturating_mul(rasters).min(FRAMEBUFFER_HEIGHT);
+        let mut bytes = Vec::with_capacity(width * lines);
+        for y in 0..lines {
+            let (row, raster) = (y / rasters, y % rasters);
+            for character in 0..width {
+                let ma = start.wrapping_add((row * width + character) as u16) & 0x3fff;
+                bytes.push(
+                    vram.get(gen_address(ma, raster as u8) as usize)
+                        .copied()
+                        .unwrap_or(0),
+                );
+            }
+        }
+        ScreenCapture {
+            mode: self.generator.mode,
+            palette: self.generator.palette.map(|color| color.igrb),
+            width_bytes: width,
+            lines,
+            bytes,
+        }
+    }
+
     pub fn draw_frame(&self, vram: &[u8], framebuffer: &mut [u32]) {
         let programmed_width = self.crtc.horizontal_displayed() as usize;
         let active_width = programmed_width.min(FRAMEBUFFER_CHARACTER_CLOCKS);
@@ -826,6 +863,19 @@ impl Vid {
             }
         }
     }
+}
+
+/// The displayed screen as video bytes; see [`Vid::screen_capture`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScreenCapture {
+    /// Port 06H mode bits: 0 two colours, 1 four, 2 and 3 sixteen.
+    pub mode: u8,
+    /// The four palette registers as colour numbers (IGRB).
+    pub palette: [u8; 4],
+    pub width_bytes: usize,
+    pub lines: usize,
+    /// `lines` rows of `width_bytes` bytes.
+    pub bytes: Vec<u8>,
 }
 
 impl Default for Vid {

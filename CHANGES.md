@@ -4,6 +4,11 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+- The image editor selects and moves: the **Select** tool drags a box and
+  moves its pixels, arrows nudge it, and Copy, Cut, Paste, Delete, **Crop**
+  and **New sprite** work on it. **Grab screen** takes the TVC screen as a
+  sprite in its mode and palette. The tool keys (P, L, R, F, I, S, G) now
+  work when the canvas has focus.
 - TVC tapes are TZX images, saved as `.tvt`, with several files on one tape.
   `.cas` files and ZIPs still open, as one-file or several-file tapes.
   Devices > Tape can **Wind to** a file, **Extract file** as `.cas`, and

@@ -444,7 +444,7 @@ impl Ide {
         self.bar_row(ui, &place);
 
         self.message_row(ui, &place);
-        self.editor(ui, &place);
+        self.editor(ui, &place, emu);
         // After the editor, so text typed in the same frame is saved too.
         command.and_then(|command| self.run_command(&place, emu, command))
     }
@@ -1181,7 +1181,7 @@ impl Ide {
         }
     }
 
-    fn editor(&mut self, ui: &mut egui::Ui, place: &Place) {
+    fn editor(&mut self, ui: &mut egui::Ui, place: &Place, emu: &Emu) {
         let pane = &mut self.pane;
         if let Some((path, bytes)) = &pane.info {
             hex_view(ui, path, bytes, &mut pane.listing);
@@ -1205,7 +1205,7 @@ impl Ide {
         if kind == SourceKind::Image && !pane.image_text {
             let image = &mut self.image;
             if let Some(crate::gfx_editor::GfxAction::ShowText) =
-                image.ui(ui, editor_id(), &mut buffer.text)
+                image.ui(ui, editor_id(), &mut buffer.text, &|| emu.screen_capture())
             {
                 pane.image_text = true;
             }

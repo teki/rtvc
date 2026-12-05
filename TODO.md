@@ -43,7 +43,6 @@ Open issues and planned improvements for the TVC emulator.
 - [ ] Extend the IDE. See the
   [Integrated Editors plan](.agents/plans/editors.md) and
   [progress record](.agents/plans/editors-progress.md).
-  - Finish the remaining image editor tools (select and move, grab from screen).
   - Add TVC sound editor and source-level debugger panes.
 
 - [ ] Finish remaining `rtvc-asm` timing and port build items.

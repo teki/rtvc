@@ -793,8 +793,26 @@ the old `Ide(A)`/`Ide(B)` tabs load with one IDE tab
   Ctrl+Shift+Z) for the session. Pixels are drawn with the mode's aspect
   (2 colours 1:2, 4 colours 1:1, 16 colours 2:1). An empty file offers a
   new 2-, 4- or 16-colour image with one 16x16 sprite; a file that does not
-  parse shows the error and opens as text. Not done yet: select and move,
-  and grabbing an image from the TVC screen.
+  parse shows the error and opens as text.
+- **Select** (key S) drags a box; dragging inside it moves the pixels,
+  which are lifted on the first move (the sprite keeps the pixels under
+  them, so the block can pass over others; the block itself is opaque).
+  Arrows nudge it a pixel, with Shift a byte across or 8 rows down; Delete
+  clears it to 0, Escape or a click outside drops it, Ctrl+A selects the
+  sprite. Copy, Cut and Paste use the system clipboard as `.gfx` pixel
+  rows (`.` and hex digits), so rows pasted from the Text view or another
+  editor work too, with an internal copy where the host sends only the key
+  (browser automation). A paste lands at the selection's corner, or the top
+  left, as a lifted selection. **Crop** cuts the sprite down to the
+  selection and **New sprite** makes one from it, both widened to whole
+  bytes. The canvas takes its id from the editor so the keys reach it
+  (before, the tool keys did not work).
+- **Grab screen** adds the TVC screen as a sprite, `SCREEN` (then
+  `SCREEN2`, ...), as the CRTC shows it (`Vid::screen_capture`: start
+  address, rows and rasters, normally 64 bytes by 240 lines) unpacked in
+  the screen's mode, with the screen's 2- or 4-colour palette. An image
+  with sprites in another mode refuses it; an empty file offers **From the
+  TVC screen**, which takes the screen's mode.
 - Each pane keeps its last highlighted `LayoutJob` and gutter job and reuses
   them while the text and colours are unchanged; the jobs still go to egui
   every frame, because egui keeps only galleys used in the last frame and
