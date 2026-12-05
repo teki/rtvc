@@ -4,6 +4,14 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+- TVC tapes are TZX images, saved as `.tvt`, with several files on one tape.
+  `.cas` files and ZIPs still open, as one-file or several-file tapes.
+  Devices > Tape can **Wind to** a file, **Extract file** as `.cas`, and
+  **Save tape as...** `.tvt`; dropping a `.tvt` loads and runs its first file.
+  **Record** puts `SAVE` and `OPEN OUTPUT` onto the tape at its position, as a
+  cassette deck does, so buffered data files work on tape. The tape signal
+  now follows the ROM's own timings. `rtvc-cas2wav` takes several `.cas`
+  files or a `.tvt`, and the new `rtvc-tape` lists, builds and splits tapes.
 - The Tape and Disk menus are one **Devices** menu: Tape, then each fitted
   VT-DOS or host folder card, with what is inserted. The status bar shows the
   active LOAD/SAVE device (the ROM's `0B05H`/`0B0DH` selectors) instead of

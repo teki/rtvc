@@ -205,12 +205,55 @@ Az Egyszerű mód közvetlenül irányítja a billentyűzetbemenetet.
 
 ### Kazetta lejátszás
 
-A csatlakoztatott CAS fájlok CPU ciklusokban mért impulzus-intervallumokká konvertálódnak. A szalag pozíció
-csak akkor halad előre, ha a lejátszás aktív és a motor bit be van állítva. A `0x59` port
-az aktuális intervallum szintet mintavételezi.
+A TVC-szalag TZX-kép, `.tvt` kiterjesztéssel
+([info.hu/tvc.md](tvc.md)): minden blokk egy szünet, egy turbóblokk a ROM
+vezető-, szinkron- és bitidőzítésével (a bájtok bitsorrendje megfordítva,
+mert a TZX a legfelső bitet küldi először) és egy záróhang. Az
+`Emu::insert_machine_tape` a `.tvt`-t változatlanul veszi át, a `.cas`-ból
+vagy egy ZIP `.cas` fájljaiból (név szerinti sorrendben) szalagot készít
+([tvc_tape.rs](../src/emulator/tvc_tape.rs) `TvcTapeFile`, `encode_tzx`; a
+szalagon a név a fájlnév nagybetűvel, legfeljebb 16 karakter). A sima `.tzx`
+kiterjesztés a Zx82-é és a CPC-é marad.
 
-A `cargo run --bin rtvc-cas2wav -- input.cas output.wav [tape-name]` kompatibilis
-előjel nélküli 8 bites mono 44,1 kHz-es WAV kimenetet ír.
+A TVC `TapeInterface`-e a Zx82-höz és a CPC-hez hasonlóan `TapePlayer`-t
+tartalmaz. Ez lenyomott PLAY mellett játszik, amíg a `05H` port egyik
+motorbitje be van állítva; a `59H` port a szintjét olvassa. A
+`decode_files` a ROM olvasójához hasonlóan méri az éleket, ellenőrzi a
+blokkok CRC-jét, és megtalálja a szalagon a TVC-fájlokat. Így az Eszközök >
+Szalag menü listázni tudja őket: **Wind to** (tekerés egy fájlhoz vagy az
+elejére), **Extract file** (`.cas`-ként) és **Save tape as...** (`.tvt`). A
+befecskendezés a szalagpozíción álló fájlt veszi. Egy `.tvt` behúzása
+betölti és elindítja az első fájlját (`LOAD ""`, `RUN`); a begépelt
+billentyűk megvárják, amíg a motor leáll.
+
+A **Record** a PLAY-jel együtt lenyomja a REC gombot. Amíg le van nyomva, a
+lejátszó nem halad, és a motor minden futása alatt rögzül a kimenet minden
+élének ciklusa (`50H`-`57H` portok). Amikor a motor leáll, az `Emu` a futást a
+szalagpozíciótól kezdve ráírja a szalagképre, és eldobja az utána
+következőket, ahogy egy kazettás magnó felülírja a szalagot. A 100 000
+ciklusnál hosszabb szünetek közötti élsorozatokból turbóblokk lesz, ha
+egyetlen érvényes TVC-blokként dekódolhatók, különben a mért hosszúságú
+`13H` impulzussorozat (`recording_to_tzx`, `splice_recording`,
+`TapeBlock::offset`). Utána a szalag a felvétel végére tekeredik. Ha nincs
+szalag, a Record üres szalagot tesz be („new tape.tvt”); a `.cas`-ból
+készült szalag neve `.tvt`-re változik. Lemezre csak a Save tape as... ír. A
+Stop, az Eject és a pillanatkép betöltése felengedi a REC-et. A REC
+lenyomása alatt az állapotsor `REC`-et mutat.
+
+A pillanatkép a motor és a kimenet állapotát és a szalagpozíciót menti, a
+szalagot nem; betöltéskor a szalag kikerül.
+
+Parancssori eszközök:
+
+- `rtvc-cas2wav <input.cas|input.tvt>... <output.wav> [--name NÉV]` az
+  éleket (`tape_edges`, `wav_samples`) előjel nélküli 8 bites mono 44,1 kHz-es
+  WAV-ként írja: `F8H`/`08H` csúcsok, `80H` csend a szünetekben. Több `.cas`
+  egy szalagra kerül; a `--name` vagy a régi harmadik argumentum egyetlen
+  `.cas` nevét adja meg.
+- `rtvc-tape list <tape.tvt|file.cas>...`, `rtvc-tape build <out.tvt>
+  <file.cas|tape.tvt>... [--title CÍM]` (`32H` archív-info címmel) és
+  `rtvc-tape extract <tape.tvt> [SZÁM] [--out MAPPA]`, amely minden fájlt a
+  szalagon lévő nevével `.cas`-ként ír ki.
 
 ### Közvetlen kazetta befecskendezés
 

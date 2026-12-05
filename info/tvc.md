@@ -1713,6 +1713,82 @@ Sector 1 continues the CRC from the data-block header. CRC resets before each
 later sector. The stream ends with five pilot pulses and two nominal seconds
 (about 1 s) of silence.
 
+### Files and blocks
+
+The cassette file layer (BASIC 1.2 `TVC12_D7`, `CAS_CREATE_WRITE`,
+`CAS_CHOUT`, `CAS_BKOUT`, `CAS_WRITE_PHYSICAL_BLOCK`) decides what goes into
+the blocks. Every block has its own motor start, pilot and tail, and the
+same layout: `00H`, `6AH`, block type, file type, protection, sector count,
+then the sectors.
+
+- **Header block** (type `FFH`, 10,240 pilot periods): one sector, number 0.
+  Its data is the counted file name (length byte, then at most 16
+  characters, upper-cased) followed by whatever the program wrote with
+  character output before the first block output.
+- **Unbuffered file** (file type `11H`): BASIC `SAVE` writes the 16-byte
+  program header as characters, so the header sector is the name plus those
+  16 bytes; then one block output writes the payload as a single data block
+  (5,120 pilot periods), 256 bytes per sector, sectors numbered from 1. That
+  is the layout in [Header block](#header-block) and
+  [Data block and sectors](#data-block-and-sectors).
+- **Buffered file** (file type `01H`, opened with `OPEN OUTPUT`, which sets
+  `CAS_BUFFER`, `0B6BH`): the first character written writes the header
+  block at once, holding only the name. Characters then collect in a
+  256-byte buffer, and the buffer is written as a data block of **one
+  sector** when the next character arrives, or at `CLOSE`. The sector
+  numbers continue from block to block (1, 2, 3, ...; the counter at `0E31H`
+  is one byte and wraps). The last block's sector has the end byte `FFH`;
+  a file whose length is a multiple of 256 ends with a full sector, not an
+  empty one. A file closed without any data is a lone header block with the
+  end byte `FFH`.
+
+Each sector's CRC covers the sector, and the first sector's also the block
+fields from `6AH`; the seed is `MUDDLE` (`0B6FH`), which is zero after an
+open or close. Between the blocks of a buffered file the motor stops, so
+the gaps depend on how fast the program writes.
+
+Measured in rtvc: `OPEN OUTPUT "DATA"`, 300 characters, `CLOSE OUTPUT` gives
+a header block whose sector is `04H "DATA"`, a data block with sector 1
+(256 bytes, end `00H`) and one with sector 2 (44 bytes, end `FFH`); all
+three are file type `01H`. `SAVE "S"` of `10 PRINT 1` gives a header sector
+of 18 bytes (`01H "S"` and the program header) and one data block with
+sector 1 (8 bytes, end `FFH`), file type `11H`.
+
+A `.cas` file holds the bytes a file's blocks carry after the header's
+name: for an unbuffered file the 16-byte program header and the payload,
+for a buffered file the data. The container block records the file type
+(see [Container layout](#container-layout)).
+
+### TZX representation
+
+A TVC tape can be stored as a TZX 1.20 file, as the CPC's `.cdt` files are.
+TZX times everything in 3.5 MHz T-states, 1.12 times the TVC's 3.125 MHz
+cycles, and counts pilot pulses as half periods. Each TVC block becomes:
+
+1. a pause block (`20H`) of 1,046 ms, the motor-start delay (a pause of 0
+   would mean "stop the tape");
+2. a turbo-speed data block (`11H`) with the values below, holding the
+   block's bytes from the `00H` after the sync through the last CRC, with
+   8 used bits in the last byte and a pause of 0;
+3. a pure-tone block (`12H`) of 10 pulses of 819 T-states: the five tail
+   periods.
+
+| Turbo block field | T-states (3.5 MHz) | TVC (3.125 MHz cycles) |
+| --- | ---: | ---: |
+| pilot pulse | 819 | half period 731.5 |
+| sync first and second pulse | 1,287 | half period 1,149 |
+| zero bit pulse | 964 | half period 860.5 |
+| one bit pulse | 677 | half period 604.5 |
+| pilot pulses, header block | 20,480 | 10,240 periods |
+| pilot pulses, data block | 10,240 | 5,120 periods |
+
+The values are the measured ROM write timing (see
+[ROM write timing](#rom-write-timing)); the scaling error is under 0.1 %.
+TZX bits are most significant bit first, and the TVC sends the least
+significant bit first, so each byte is stored with its bits reversed. TZX
+has no hardware-type entry for the TVC, so no `33H` block is needed. The
+ROM reader measures periods, not levels, so the polarity is free.
+
 ## Raw DSK Images
 
 TVC-DOS disk images commonly use flat sector dumps. Geometry can be obtained

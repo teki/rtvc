@@ -88,10 +88,10 @@ impl Machine {
         }
     }
 
-    /// Pulse-level tape of the Zx82 or CPC; the TVC uses its own CAS path.
+    /// The inserted tape's player.
     pub fn tape_player(&self) -> Option<&TapePlayer> {
         match self {
-            Self::Tvc(_) => None,
+            Self::Tvc(tvc) => tvc.bus.tape_player(),
             Self::Zx82(zx82) => zx82.tape(),
             Self::Cpc(cpc) => cpc.bus.tape(),
         }
@@ -99,7 +99,7 @@ impl Machine {
 
     pub fn tape_player_mut(&mut self) -> Option<&mut TapePlayer> {
         match self {
-            Self::Tvc(_) => None,
+            Self::Tvc(tvc) => tvc.bus.tape_player_mut(),
             Self::Zx82(zx82) => zx82.tape_mut(),
             Self::Cpc(cpc) => cpc.bus.tape_mut(),
         }
@@ -115,19 +115,18 @@ impl Machine {
         }
     }
 
-    /// Returns false on the TVC, which loads CAS files instead.
-    pub fn insert_tape(&mut self, tape: Tape) -> bool {
+    /// Inserts a tape with PLAY pressed.
+    pub fn insert_tape(&mut self, tape: Tape) {
         match self {
-            Self::Tvc(_) => return false,
+            Self::Tvc(tvc) => tvc.bus.insert_tape(tape),
             Self::Zx82(zx82) => zx82.insert_tape(tape),
             Self::Cpc(cpc) => cpc.bus.insert_tape(tape),
         }
-        true
     }
 
     pub fn eject_tape(&mut self) {
         match self {
-            Self::Tvc(_) => {}
+            Self::Tvc(tvc) => tvc.bus.eject_tape(),
             Self::Zx82(zx82) => zx82.eject_tape(),
             Self::Cpc(cpc) => cpc.bus.eject_tape(),
         }

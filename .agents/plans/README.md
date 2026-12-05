@@ -79,5 +79,7 @@ The C80 plans are a separate track: C80 is not part of the IDE yet.
   ([progress](rtvc-asm-workflow-improvements-progress.md))
 - [TVC Tapes as TZX (`.tvt`)](tvc-tzx-tape.md) — TZX-based TVC tape images
   with several named files, buffered blocks, a block list with seeking,
-  `SAVE` recording, and `.cas` kept as an input format (design)
+  `SAVE` recording, and `.cas` kept as an input format (steps 1-7 done;
+  WAV import and snapshot resume open,
+  [progress](tvc-tzx-tape-progress.md))
 - [TVC Video Signal Pipeline and Television Sync](tvc-video-signal-pipeline.md)

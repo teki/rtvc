@@ -34,7 +34,7 @@ TVC hardverkönyv ábrái alapján készült.
 - Z80 CPU-emuláció FUSE és ZEX validációs tesztkészletekkel.
 - MC6845-alapú videokimenet gyors képkockás és interleaved renderelési móddal.
 - Natív billentyűzet-, video- és hangkezelés az asztali felületen.
-- CAS kazettabetöltés és DSK lemezkép-támogatás.
+- CAS és több fájlos `.tvt` szalagok (felvétellel), DSK lemezkép-támogatás.
 - Snapshot mentés/betöltés `.rtvcsnap` és `.rtvcsnap.zip` formátumban.
 - Teljes böngészős egui webalkalmazás, valamint könnyű snapshot-csomagok
   önálló demókhoz.
@@ -79,7 +79,8 @@ megjeleníteni:
 | `rtvc-basic` | Számozott TVC BASIC forrás fordítása CAS vagy nyers programbájtokká. | `rtvc-basic demo.bas -o demo.cas` |
 | `rtvc-tocas` | `.bas`, `.asm` és `rtvc-asm-v1` TOML források fordítása melléjük írt `.cas` fájlokká. | `rtvc-tocas demo.bas helper.asm program.toml` |
 | `rtvc-disasm` | Bináris vagy ROM-adatok visszafordítása újra lefordítható assembly forrássá. | `rtvc-disasm --origin C000H rom.bin -o rom.asm` |
-| `rtvc-cas2wav` | TVC CAS kazettakép átalakítása 44,1 kHz-es WAV fájllá. | `rtvc-cas2wav bemenet.cas kimenet.wav` |
+| `rtvc-cas2wav` | TVC `.cas` fájlok vagy `.tvt` szalag átalakítása 44,1 kHz-es WAV fájllá egy valódi TVC-hez. | `rtvc-cas2wav a.cas b.cas kimenet.wav` |
+| `rtvc-tape` | `.tvt` szalagok listázása, összeállítása és szétbontása. | `rtvc-tape build jatekok.tvt a.cas b.cas` |
 | `rtvc-tap2toml` | ZX Spectrum TAP kazettakép átalakítása elemzési és portolási TOML formátumba. | `rtvc-tap2toml jatek.tap -o jatek.toml` |
 
 Az assembler és disassembler szintaxisát és kimeneti formátumait az
@@ -159,7 +160,8 @@ Támogatott felhasználói fájlok:
 
 | Fájltípus | Cél |
 | --- | --- |
-| `.cas` | TVC kazettakép. |
+| `.cas` | TVC kazettakép: egy fájl. |
+| `.tvt` | TVC-szalag (TZX): több fájl, mint egy kazettán. |
 | `.dsk` | Floppy lemezkép HBF/VT-DOS használathoz. |
 | `.zip` | Programarchívum, amely `.cas` vagy `.dsk` fájlt tartalmaz. |
 | `.rtvcsnap` | Nyers rtvc snapshot. |
@@ -168,6 +170,18 @@ Támogatott felhasználói fájlok:
 A snapshot a legegyszerűbb módja az aktuális gépállapot megőrzésének. A natív
 alkalmazás tud tömörített `.rtvcsnap.zip` fájlokat menteni, `.rtvcsnap` és
 `.rtvcsnap.zip` fájlokat betölteni, és közvetlenül snapshot-útvonalról indulni.
+
+### Szalagok
+
+TVC-n az **Eszközök > Tape** menü `.cas`, `.zip` és `.tvt` fájlokat nyit meg.
+A `.tvt` egy kazettához hasonlóan több fájlt tartalmaz; a `.cas` fájlokból és
+egy ZIP `.cas` fájljaiból egy szalag lesz. A **Wind to** egy fájlhoz tekeri a
+szalagot, az **Extract file** egy fájlt `.cas`-ként ment, a **Save tape
+as...** a szalagot `.tvt`-ként menti.
+
+A **Record** lenyomja a REC és a PLAY gombot: a `SAVE` és az `OPEN OUTPUT` a
+szalag pozíciójától ír, és felülírja az utána következőket (ha nincs szalag,
+üres szalag kerül be). Utána a szalagot a **Save tape as...** menti el.
 
 ### Gazdagépes fájlok
 

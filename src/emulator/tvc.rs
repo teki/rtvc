@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use crate::bus::CpuBus;
-use crate::cas::{TVC_CAS_HEADER_LEN, TVC_CAS_LOAD_ADDR, TapeBitstreamGenerator};
+use crate::cas::{TVC_CAS_HEADER_LEN, TVC_CAS_LOAD_ADDR};
 use crate::expansion::{Card, ExpansionSlots};
 use crate::hbf::HBF;
 use crate::host_file::HostFileCard;
@@ -19,6 +19,7 @@ use crate::snapshot;
 use crate::sound::SoundTimer;
 use crate::tape::TapeInterface;
 use crate::tvc_vid::Vid;
+use crate::tzx::{Tape, TapePlayer};
 use crate::z80::Z80;
 use crate::z80_bus_cycles::BusCycles;
 
@@ -43,7 +44,7 @@ pub struct TvcBus {
     // Active-low interrupt status bits exposed by the 0x59/0x5D status port.
     pub(crate) pend_it: u8,
     pub(crate) extensions: ExpansionSlots,
-    tape: TapeInterface,
+    pub(crate) tape: TapeInterface,
     sound: SoundTimer,
     // Last Z80 PC before an I/O instruction, used only for debug logging.
     pub trace_pc: u16,
@@ -534,8 +535,35 @@ impl TvcBus {
         self.tape.input_bit()
     }
 
-    pub fn play_tape(&mut self, generator: TapeBitstreamGenerator) {
-        self.tape.play(generator);
+    /// Inserts a tape with PLAY pressed.
+    pub fn insert_tape(&mut self, tape: Tape) {
+        self.tape.insert(tape);
+    }
+
+    pub fn eject_tape(&mut self) {
+        self.tape.eject();
+    }
+
+    /// Presses or releases REC; see [`TapeInterface::set_record`].
+    pub fn set_tape_record(&mut self, on: bool) {
+        self.tape.set_record(on);
+    }
+
+    pub fn tape_recording(&self) -> bool {
+        self.tape.is_recording()
+    }
+
+    /// The output edges of each motor run recorded since the last call.
+    pub fn take_tape_recordings(&mut self) -> Vec<Vec<u64>> {
+        self.tape.take_recordings()
+    }
+
+    pub fn tape_player(&self) -> Option<&TapePlayer> {
+        self.tape.player()
+    }
+
+    pub fn tape_player_mut(&mut self) -> Option<&mut TapePlayer> {
+        self.tape.player_mut()
     }
 
     pub fn stop_tape(&mut self) {
@@ -556,10 +584,6 @@ impl TvcBus {
 
     pub(crate) fn tape_motor_on(&self) -> bool {
         self.tape.motor_on()
-    }
-
-    pub(crate) fn tape_elapsed_cycles(&self) -> u64 {
-        self.tape.state().0
     }
 
     pub(crate) fn write_tape_snapshot(&self, w: &mut snapshot::Writer) {

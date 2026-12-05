@@ -148,6 +148,9 @@ impl EmuApp {
     /// The tape status text: name and loading progress.
     fn tape_status_text(&self) -> String {
         let name = self.emu.loaded_tape.as_deref().unwrap_or("(none)");
+        if self.emu.tape_recording() {
+            return format!("Tape: {name} REC");
+        }
         match self.tape_percent() {
             Some(percent) => format!("Tape: {name} {percent}%"),
             None => format!("Tape: {name}"),
@@ -320,12 +323,8 @@ impl EmuApp {
                 ui.close();
             }
 
-            if self.emu.tvc().is_some_and(|tvc| tvc.bus.tape_play_active()) {
-                if ui.button("Stop").clicked() {
-                    self.emu.stop_tape();
-                    self.save_app_state();
-                    ui.close();
-                }
+            if self.emu.tape_player().is_some() {
+                self.draw_tape_controls(ui);
             } else if ui
                 .add_enabled(tape_selected, egui::Button::new("Play"))
                 .clicked()
@@ -334,6 +333,180 @@ impl EmuApp {
                 self.save_app_state();
                 ui.close();
             }
+            let mut record = self.emu.tape_recording();
+            if ui
+                .checkbox(&mut record, "Record")
+                .on_hover_text(
+                    "REC and PLAY down: SAVE and OPEN OUTPUT write onto the tape at its \
+                     position and record over what follows. With no tape in, a blank \
+                     tape goes in. Save tape as... keeps it.",
+                )
+                .changed()
+            {
+                self.emu.set_tape_record(record);
+                ui.close();
+            }
+        }
+    }
+
+    /// Play/Stop, Rewind, Eject, Wind to, Save tape as and, on the TVC,
+    /// Extract file, for the inserted tape.
+    fn draw_tape_controls(&mut self, ui: &mut egui::Ui) {
+        let Some(player) = self.emu.tape_player() else {
+            return;
+        };
+        let (playing, finished) = (player.is_playing(), player.is_finished());
+        // The TVC's and CPC's PLAY key stays down; the motor gates the tape.
+        let play_stays_down = self.emu.system() != System::Zx82;
+        if playing {
+            if ui.button("Stop").clicked() {
+                self.emu.stop_tape();
+                ui.close();
+            }
+        } else if ui
+            .add_enabled(!finished, egui::Button::new("Play"))
+            .clicked()
+        {
+            if let Some(player) = self.emu.tape_player_mut() {
+                player.play();
+            }
+            ui.close();
+        }
+        if ui.button("Rewind").clicked() {
+            if let Some(player) = self.emu.tape_player_mut() {
+                player.rewind();
+                if play_stays_down {
+                    player.play();
+                }
+            }
+            ui.close();
+        }
+        ui.menu_button("Wind to", |ui| self.draw_wind_items(ui));
+        if self.emu.system() == System::Tvc {
+            ui.menu_button("Extract file", |ui| self.draw_extract_items(ui));
+        }
+        if ui
+            .button("Save tape as...")
+            .on_hover_text("The tape as an image file: .tvt on the TVC")
+            .clicked()
+        {
+            self.save_tape_image();
+            ui.close();
+        }
+        if ui.button("Eject").clicked() {
+            self.emu.eject_machine_tape();
+            self.save_app_state();
+            ui.close();
+        }
+    }
+
+    /// The tape's files (TVC) or blocks (Zx82, CPC); a click winds there.
+    fn draw_wind_items(&mut self, ui: &mut egui::Ui) {
+        let Some(player) = self.emu.tape_player() else {
+            return;
+        };
+        let position = player.position();
+        let mut wind = None;
+        if ui
+            .selectable_label(position == 0, "Start of the tape")
+            .clicked()
+        {
+            wind = Some(0);
+        }
+        if self.emu.system() == System::Tvc {
+            let files = self.emu.tape_files();
+            if files.is_empty() {
+                ui.add_enabled(false, egui::Label::new("No TVC files found"));
+            }
+            let current = files.iter().rposition(|found| found.segment <= position);
+            for (index, found) in files.iter().enumerate() {
+                if ui
+                    .selectable_label(current == Some(index), tape_file_label(index, &found.file))
+                    .clicked()
+                {
+                    wind = Some(found.segment);
+                }
+            }
+        } else {
+            let current = player.current_block();
+            egui::ScrollArea::vertical()
+                .max_height(400.0)
+                .show(ui, |ui| {
+                    for (index, block) in player.tape().blocks.iter().enumerate() {
+                        let label = format!("{}. {}", index + 1, block.label);
+                        if ui.selectable_label(current == Some(index), label).clicked() {
+                            wind = Some(block.segment);
+                        }
+                    }
+                });
+        }
+        if let Some(segment) = wind {
+            self.emu.wind_tape_to(segment);
+            ui.close();
+        }
+    }
+
+    /// One item per TVC file on the tape; a click saves it as a `.cas`.
+    fn draw_extract_items(&mut self, ui: &mut egui::Ui) {
+        let files: Vec<_> = self
+            .emu
+            .tape_files()
+            .iter()
+            .map(|found| found.file.clone())
+            .collect();
+        if files.is_empty() {
+            ui.add_enabled(false, egui::Label::new("No TVC files found"));
+        }
+        for (index, file) in files.iter().enumerate() {
+            if ui
+                .button(tape_file_label(index, file))
+                .on_hover_text("Save as a .cas file")
+                .clicked()
+            {
+                let name = match file.name_text().to_lowercase() {
+                    name if name.is_empty() => "tape.cas".to_string(),
+                    name if name.ends_with(".cas") => name,
+                    name => format!("{name}.cas"),
+                };
+                self.save_bytes_dialog(&name, &file.to_cas());
+                ui.close();
+            }
+        }
+    }
+
+    fn save_tape_image(&mut self) {
+        let Some(image) = self.emu.tape_image().map(<[u8]>::to_vec) else {
+            return;
+        };
+        let loaded = self
+            .emu
+            .loaded_tape
+            .clone()
+            .unwrap_or_else(|| "tape".to_string());
+        let stem = loaded
+            .rsplit_once('.')
+            .map_or(loaded.as_str(), |(stem, _)| stem)
+            .to_string();
+        let extension = match self.emu.system() {
+            System::Tvc => "tvt",
+            _ => loaded.rsplit_once('.').map_or("tzx", |(_, ext)| ext),
+        };
+        self.save_bytes_dialog(&format!("{stem}.{extension}"), &image);
+    }
+
+    /// Saves `data` through a save dialog (native) or a download (web).
+    fn save_bytes_dialog(&mut self, name: &str, data: &[u8]) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            super::download_file(name, data, "application/octet-stream");
+            self.file_status = Some(format!("Download of {name} started"));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = rfd::FileDialog::new().set_file_name(name).save_file() {
+            self.file_status = Some(match std::fs::write(&path, data) {
+                Ok(()) => format!("Saved: {}", path.display()),
+                Err(err) => format!("Save failed: {err}"),
+            });
         }
     }
 
@@ -414,42 +587,11 @@ impl EmuApp {
             ui.add_enabled(false, egui::Label::new("No tape inserted"));
             return;
         };
-        let (playing, finished) = (player.is_playing(), player.is_finished());
         ui.separator();
         for description in &player.tape().descriptions {
             ui.label(description);
         }
-        if playing {
-            if ui.button("Stop").clicked() {
-                if let Some(player) = self.emu.tape_player_mut() {
-                    player.stop();
-                }
-                ui.close();
-            }
-        } else if ui
-            .add_enabled(!finished, egui::Button::new("Play"))
-            .clicked()
-        {
-            if let Some(player) = self.emu.tape_player_mut() {
-                player.play();
-            }
-            ui.close();
-        }
-        if ui.button("Rewind").clicked() {
-            let is_cpc = self.emu.system() == System::Cpc;
-            if let Some(player) = self.emu.tape_player_mut() {
-                player.rewind();
-                if is_cpc {
-                    // The CPC's PLAY key stays down; the motor relay gates it.
-                    player.play();
-                }
-            }
-            ui.close();
-        }
-        if ui.button("Eject").clicked() {
-            self.emu.eject_machine_tape();
-            ui.close();
-        }
+        self.draw_tape_controls(ui);
     }
 
     fn draw_disk_image_entries(&mut self, ui: &mut egui::Ui) {
@@ -583,4 +725,9 @@ impl EmuApp {
             }
         }
     }
+}
+
+/// "1. HELLO.CAS, program, 1,234 bytes".
+fn tape_file_label(index: usize, file: &crate::tvc_tape::TvcTapeFile) -> String {
+    format!("{}. {}", index + 1, file.describe())
 }

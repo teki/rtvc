@@ -153,9 +153,9 @@ Open issues and planned improvements for the TVC emulator.
 
 - [ ] Add UPM cartridge support.
 
-- [ ] TVC tapes as TZX (`.tvt`): multi-file and multi-load tapes, buffered
-  data files, a block list with seeking, `SAVE` recording, and `.cas` kept as
-  an input format. See the [TVC TZX Tape plan](.agents/plans/tvc-tzx-tape.md).
+- [ ] TVC tapes: import WAV recordings of real tapes, and resume the tape
+  position when a snapshot is loaded and the same tape inserted again. See
+  the [TVC TZX Tape plan](.agents/plans/tvc-tzx-tape.md) (steps 1-7 done).
 
 - [ ] Reduce the full web bundle size before upgrading egui; the code editor
   crates need egui 0.34 or later.

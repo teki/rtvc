@@ -46,8 +46,9 @@ and full-web frontends.
 | [src/emulator/cpc_vid.rs](../src/emulator/cpc_vid.rs) | CPC CRTC, Gate Array pixel decoding and palette, simple monitor |
 | [src/key.rs](../src/key.rs) | keyboard matrix and host-key adaptation |
 | [src/sound.rs](../src/sound.rs) | sound divider, timer, DAC, PCM generation |
-| [src/cas.rs](../src/cas.rs) | CAS container encoding and CAS-to-pulse-interval conversion |
-| [src/tape.rs](../src/tape.rs) | cassette transport and signal sampling |
+| [src/cas.rs](../src/cas.rs) | CAS container encoding and decoding, program image flattening |
+| [src/emulator/tvc_tape.rs](../src/emulator/tvc_tape.rs) | TVC tape blocks, sectors and CRCs; CAS ↔ tape file; `.tvt` (TZX) encoding, edge decoding, recording, WAV rendering |
+| [src/emulator/tape.rs](../src/emulator/tape.rs) | TVC cassette interface: motor, output flip-flop, the inserted `TapePlayer`, and recording |
 | [src/emulator/expansion.rs](../src/emulator/expansion.rs) | `SlotDevice` card interface, `Card` enum, four-slot routing and slot interrupts |
 | [src/emulator/hbf.rs](../src/emulator/hbf.rs) | HBF card memory and registers |
 | [src/emulator/host_file.rs](../src/emulator/host_file.rs) | host file card, its port protocol, name mapping, and file stores |
@@ -227,7 +228,7 @@ pauses.
 
 These tapes go through `Emu::insert_machine_tape`. Tapes opened from
 Devices > Tape join the recent-tape list that TVC CAS files use; each machine's
-Tape submenu lists only the entries it can load (`.cas`/`.zip` on the TVC,
+Tape submenu lists only the entries it can load (`.cas`/`.zip`/`.tvt` on the TVC,
 `.tzx`/`.tap` on the Zx82, `.tzx`/`.cdt` on the CPC). Unlike CAS files they
 are not restored at startup. Native `--tape` mounts them after `--cpc` or
 `--zx82`, and Devices > Tape offers Open, the recent tapes, Play, Stop,
@@ -434,12 +435,50 @@ after a new build is deployed.
 
 ### Cassette playback
 
-Mounted CAS files are converted to pulse intervals in CPU cycles. Tape position
-advances only while playback is active and a motor bit is set. Port `0x59`
-samples the current interval level.
+A TVC tape is a TZX image, saved as `.tvt`
+([info/tvc.md](tvc.md#tzx-representation)): each block is a pause, a turbo
+block of the ROM's pilot, sync and bit timings with the bytes bit-reversed
+(TZX is most significant bit first), and a tail tone. `Emu::insert_machine_tape`
+takes a `.tvt` as it is and turns a `.cas`, or each `.cas` of a ZIP in name
+order, into one ([tvc_tape.rs](../src/emulator/tvc_tape.rs) `TvcTapeFile`,
+`encode_tzx`; the tape name is the file name upper-cased, at most 16
+characters). The plain `.tzx` extension stays with the Zx82 and CPC.
 
-`cargo run --bin rtvc-cas2wav -- input.cas output.wav [tape-name]` writes compatible
-unsigned 8-bit mono 44.1 kHz WAV output.
+The TVC's `TapeInterface` holds a `TapePlayer`, the same as the Zx82 and CPC.
+It plays with PLAY down while a motor bit of port `05H` is set; port `59H`
+reads its level. `decode_files` finds the TVC files on the tape again,
+measuring edges as the ROM reader does and checking each block's CRCs, so
+Devices > Tape can list them: **Wind to** a file or the start, **Extract
+file** as `.cas`, and **Save tape as...** `.tvt`. Injection takes the file at
+the tape position. Dropping a `.tvt` loads and runs its first file
+(`LOAD ""`, `RUN`); typed keys wait while the motor runs.
+
+**Record** presses REC with PLAY. While it is down the player does not
+advance and each run of the motor keeps the cycle of every output edge (ports
+`50H`-`57H`). When the motor stops, `Emu` writes the run onto the tape image
+at the tape position and drops what followed, as a cassette deck records over
+a tape: each burst of edges between gaps of more than 100,000 cycles becomes
+a turbo block when it decodes as one valid TVC block, and `13H` pulse
+sequences of the measured lengths otherwise (`recording_to_tzx`,
+`splice_recording`, using `TapeBlock::offset`). The tape is then wound to the
+end of the recording. With no tape in, Record inserts a blank one, "new
+tape.tvt"; a tape that came from a `.cas` is renamed to `.tvt`. Nothing is
+written to disk until Save tape as.... Stop, Eject and loading a snapshot
+release REC. The status bar shows `REC` while it is down.
+
+Snapshots keep the motor, output and the tape position, but not the tape;
+loading one takes the tape out.
+
+Command-line tools:
+
+- `rtvc-cas2wav <input.cas|input.tvt>... <output.wav> [--name NAME]` renders
+  the edges (`tape_edges`, `wav_samples`) as unsigned 8-bit mono 44.1 kHz:
+  peaks `F8H`/`08H`, silence `80H` in the gaps. Several `.cas` files go on
+  one tape; `--name`, or the old third argument, names a single `.cas`.
+- `rtvc-tape list <tape.tvt|file.cas>...`, `rtvc-tape build <out.tvt>
+  <file.cas|tape.tvt>... [--title TITLE]` (an archive-info `32H` title) and
+  `rtvc-tape extract <tape.tvt> [NUMBER] [--out DIR]`, which writes each file
+  as a `.cas` named after its tape name.
 
 ### Direct cassette injection
 

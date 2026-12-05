@@ -71,7 +71,9 @@ The values below are the ROM's write timing; see
 | data pilot 5,120 periods | 10,240 pilot pulses |
 
 The data bytes of each turbo block are the bytes the TVC sends after sync,
-starting with the `00H` byte outside the CRC and ending with the last CRC.
+starting with the `00H` byte outside the CRC and ending with the last CRC,
+each with its bits reversed: TZX plays bits most significant first, the TVC
+sends the least significant first.
 They include the `6AH` start byte, block type, buffering flag, sector headers
 and end-of-file flags, exactly as listed in
 [Header block](../../info/tvc.md#header-block) and
@@ -147,15 +149,18 @@ sources:
 - When the payload is a multiple of 256 bytes, it emits one extra empty
   sector that the sector count does not include. rtvc should not copy this.
 
-Buffered files (`01H`) use a different block layout that
-[info/tvc.md](../../info/tvc.md) does not describe yet. Step 1 adds it from the
-BASIC 1.2 cassette routines in [roms/](../../roms/) (buffered flag at
-`0x0B6B`) before the encoder supports it.
+Buffered files (`01H`) are described in
+[Files and blocks](../../info/tvc.md#files-and-blocks): a header block with
+only the name, then one single-sector data block per 256 bytes, sector
+numbers continuing across blocks. So a `TvcTapeFile` is a name, a file
+type, a protection byte and a byte stream; for an unbuffered file the first
+16 stream bytes go into the header sector, and the rest into one data block.
 
 ## Module Layout
 
 - **`tvc_tape.rs`** (new, under `src/emulator/`): the TVC tape format.
-  - `TvcTapeFile { name, kind, program_header: [u8; 16], payload }`.
+  - `TvcTapeFile { name, file_type, protect, stream }`, where `stream` is
+    what a `.cas` holds after its container block.
   - `TvcTapeFile::from_cas(name, &[u8])` and `to_cas()`, built on
     `decode_cas_container` and `encode_tvc_cas` in
     [cas.rs](../../src/emulator/cas.rs).

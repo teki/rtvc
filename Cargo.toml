@@ -70,6 +70,10 @@ name = "rtvc-cas2wav"
 path = "src/bin/cas2wav.rs"
 
 [[bin]]
+name = "rtvc-tape"
+path = "src/bin/rtvc_tape.rs"
+
+[[bin]]
 name = "rtvc-asm"
 path = "src/bin/rtvc_asm.rs"
 

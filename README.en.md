@@ -33,7 +33,7 @@ built, based on the figures of the TVC hardware book.
 - Z80 CPU emulation with FUSE and ZEX validation test harnesses.
 - MC6845-based video output with fast-frame and interleaved rendering modes.
 - Native keyboard, video, and sound through the desktop UI.
-- CAS cassette loading and DSK disk image support.
+- CAS and multi-file `.tvt` tapes (with recording) and DSK disk image support.
 - Snapshot save/load using `.rtvcsnap` and `.rtvcsnap.zip`.
 - Full browser-based egui web application, plus lightweight snapshot bundles
   for standalone demos.
@@ -105,7 +105,8 @@ run any tool with `--help` for its complete options:
 | `rtvc-basic` | Compile numbered TVC BASIC source to CAS or raw program bytes. | `rtvc-basic demo.bas -o demo.cas` |
 | `rtvc-tocas` | Convert `.bas`, `.asm`, and `rtvc-asm-v1` TOML sources to sibling `.cas` files. | `rtvc-tocas demo.bas helper.asm program.toml` |
 | `rtvc-disasm` | Convert binary or ROM bytes to round-trippable assembler source. | `rtvc-disasm --origin C000H rom.bin -o rom.asm` |
-| `rtvc-cas2wav` | Convert a TVC CAS cassette image to a 44.1 kHz WAV file. | `rtvc-cas2wav input.cas output.wav` |
+| `rtvc-cas2wav` | Convert TVC `.cas` files or a `.tvt` tape to a 44.1 kHz WAV file for a real TVC. | `rtvc-cas2wav a.cas b.cas output.wav` |
+| `rtvc-tape` | List, build and split `.tvt` tapes. | `rtvc-tape build games.tvt a.cas b.cas` |
 | `rtvc-tap2toml` | Convert a ZX Spectrum TAP image to structured TOML for analysis and porting tools. | `rtvc-tap2toml game.tap -o game.toml` |
 
 See the [assembler reference](info/assembler.md) for the assembler and
@@ -181,7 +182,8 @@ Supported user files:
 
 | File type | Purpose |
 | --- | --- |
-| `.cas` | TVC cassette image. |
+| `.cas` | TVC cassette image: one file. |
+| `.tvt` | TVC tape (TZX): several files, as on a cassette. |
 | `.dsk` | Floppy disk image for HBF/VT-DOS. |
 | `.zip` | Program archive containing a `.cas` or `.dsk` file. |
 | `.rtvcsnap` | Raw rtvc snapshot. |
@@ -190,6 +192,17 @@ Supported user files:
 Snapshots are the easiest way to preserve the current machine state. The native
 app can save compressed `.rtvcsnap.zip` files, load `.rtvcsnap` or
 `.rtvcsnap.zip` files, and start directly from a snapshot path.
+
+### Tapes
+
+On the TVC, **Devices > Tape** opens `.cas`, `.zip` and `.tvt` files. A `.tvt`
+holds several files, as a cassette does; `.cas` files and the `.cas` files of
+a ZIP become one tape. **Wind to** moves the tape to a file, **Extract file**
+saves one as `.cas`, and **Save tape as...** saves the tape as `.tvt`.
+
+**Record** presses REC and PLAY: `SAVE` and `OPEN OUTPUT` write onto the tape
+at its position and record over what follows (with no tape in, a blank one
+goes in). Save the tape with **Save tape as...** afterwards.
 
 ### Host files
 

@@ -29,7 +29,7 @@ jobs:
         run: cargo build --release --bin rtvc
 
       - name: Build command-line tools
-        run: cargo build --release --no-default-features --features cli-tools --bin rtvc-dsk --bin rtvc-asm --bin rtvc-basic --bin rtvc-tocas --bin rtvc-disasm --bin rtvc-cas2wav --bin rtvc-tap2toml
+        run: cargo build --release --no-default-features --features cli-tools --bin rtvc-dsk --bin rtvc-asm --bin rtvc-basic --bin rtvc-tocas --bin rtvc-disasm --bin rtvc-cas2wav --bin rtvc-tape --bin rtvc-tap2toml
 
       - name: Build web app
         run: cargo xtask bundle-web-full package/rtvc-windows-x64/web
@@ -46,6 +46,7 @@ jobs:
           Copy-Item target/release/rtvc-tocas.exe $PackageDir/
           Copy-Item target/release/rtvc-disasm.exe $PackageDir/
           Copy-Item target/release/rtvc-cas2wav.exe $PackageDir/
+          Copy-Item target/release/rtvc-tape.exe $PackageDir/
           Copy-Item target/release/rtvc-tap2toml.exe $PackageDir/
           Copy-Item README.md $PackageDir/
           Copy-Item README.en.md $PackageDir/
@@ -94,7 +95,7 @@ jobs:
         run: cargo build --release --bin rtvc --target ${{ matrix.target }}
 
       - name: Build command-line tools
-        run: cargo build --release --no-default-features --features cli-tools --target ${{ matrix.target }} --bin rtvc-dsk --bin rtvc-asm --bin rtvc-basic --bin rtvc-tocas --bin rtvc-disasm --bin rtvc-cas2wav --bin rtvc-tap2toml
+        run: cargo build --release --no-default-features --features cli-tools --target ${{ matrix.target }} --bin rtvc-dsk --bin rtvc-asm --bin rtvc-basic --bin rtvc-tocas --bin rtvc-disasm --bin rtvc-cas2wav --bin rtvc-tape --bin rtvc-tap2toml
 
       - name: Build web app
         run: cargo xtask bundle-web-full package/${{ matrix.folder }}/web
@@ -150,7 +151,7 @@ jobs:
         run: cargo build --release --bin rtvc
 
       - name: Build command-line tools
-        run: cargo build --release --no-default-features --features cli-tools --bin rtvc-dsk --bin rtvc-asm --bin rtvc-basic --bin rtvc-tocas --bin rtvc-disasm --bin rtvc-cas2wav --bin rtvc-tap2toml
+        run: cargo build --release --no-default-features --features cli-tools --bin rtvc-dsk --bin rtvc-asm --bin rtvc-basic --bin rtvc-tocas --bin rtvc-disasm --bin rtvc-cas2wav --bin rtvc-tape --bin rtvc-tap2toml
 
       - name: Build web app
         run: cargo xtask bundle-web-full package/$FOLDER/web
@@ -159,7 +160,7 @@ jobs:
         run: |
           dir="package/$FOLDER"
           mkdir -p "$dir"
-          for bin in rtvc rtvc-dsk rtvc-asm rtvc-basic rtvc-tocas rtvc-disasm rtvc-cas2wav rtvc-tap2toml; do
+          for bin in rtvc rtvc-dsk rtvc-asm rtvc-basic rtvc-tocas rtvc-disasm rtvc-cas2wav rtvc-tape rtvc-tap2toml; do
             install -m 755 "target/release/$bin" "$dir/"
           done
           cp README.md README.en.md LICENSE "$dir/"

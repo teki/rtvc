@@ -499,9 +499,13 @@ fn load_tape_snapshot_restores_selection_and_can_play() {
     assert!(emu.tvc().unwrap().bus.tape_motor_on());
     emu.play_tape();
     assert!(emu.tvc().unwrap().bus.tape_play_active());
-    let before = emu.tvc().unwrap().bus.tape_elapsed_cycles();
-    emu.tvc_mut().unwrap().run_for_a_frame();
-    assert!(emu.tvc().unwrap().bus.tape_elapsed_cycles() > before);
+    for _ in 0..60 {
+        emu.tvc_mut().unwrap().run_for_a_frame();
+    }
+    assert!(
+        emu.tape_player().unwrap().position() > 0,
+        "the motor plays the tape"
+    );
 }
 
 #[test]
@@ -678,8 +682,10 @@ fn basic_save_and_load_go_through_the_host_file_card() {
     assert_eq!(file_type, crate::cas::TVC_CAS_TYPE_UNBUFFERED);
     let payload = &saved[crate::cas::TVC_CAS_HEADER_LEN..];
     assert!(stream.len() > 16 && payload.contains(&0x0A));
-    let generator = TapeBitstreamGenerator::new(&saved, "hello.cas");
-    assert!(generator.is_ok(), "saved file is not a valid tape image");
+    assert!(
+        crate::tvc_tape::TvcTapeFile::from_cas("hello.cas", &saved).is_ok(),
+        "saved file is not a valid tape image"
+    );
 
     let program = emu.read_raw_bank("u0", 0x19EF, payload.len()).unwrap();
     assert_eq!(program, payload);

@@ -6,7 +6,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::cas::TapeBitstreamGenerator;
 use crate::cpc::Cpc;
 use crate::devices::{ActiveDevice, Device};
 use crate::disasm::DisassembledInstruction;
@@ -25,6 +24,9 @@ use crate::machine::{DebugRunToIrqResult, FramebufferRef, Machine, System};
 use crate::mmu::RomBank;
 use crate::snapshot::{self, Reader, Writer};
 use crate::tvc::{ExecutionTrace, Tvc};
+use crate::tvc_tape::{
+    FoundFile, TvcTapeFile, blank_tzx, decode_files, encode_tzx, recording_to_tzx, splice_recording,
+};
 use crate::tzx::{Tape, TapePlayer};
 use crate::z80::Z80State;
 use crate::zx82::Zx82;
@@ -86,6 +88,11 @@ pub struct Emu {
     pub progs: Vec<ProgEntry>,
     pub selected_prog: usize,
     pub loaded_tape: Option<String>,
+    /// The inserted tape as an image file (TZX for the TVC, also when it was
+    /// built from a `.cas`), for Save tape as.
+    tape_image: Option<Vec<u8>>,
+    /// The TVC files found on the inserted tape.
+    tape_files: Vec<FoundFile>,
     pub loaded_disk: [Option<String>; MAX_DISK_UNITS],
     pub loaded_tape_file_name: Option<String>,
     pub loaded_disk_file_name: [Option<String>; MAX_DISK_UNITS],
@@ -149,6 +156,8 @@ impl Emu {
             progs: Vec::new(),
             selected_prog: 0,
             loaded_tape: None,
+            tape_image: None,
+            tape_files: Vec::new(),
             loaded_disk: Default::default(),
             loaded_tape_file_name: None,
             loaded_disk_file_name: Default::default(),
@@ -395,10 +404,7 @@ impl Emu {
 
     /// Playing progress of the inserted tape, if any.
     pub fn tape_progress_percent(&self) -> Option<u8> {
-        match self.tape_player() {
-            Some(player) => Some(player.progress_percent()),
-            None => self.tvc().and_then(|tvc| tvc.bus.tape_progress_percent()),
-        }
+        self.tape_player().map(TapePlayer::progress_percent)
     }
 
     pub fn warp_active(&self) -> bool {
@@ -741,6 +747,7 @@ impl Emu {
             self.advance_boot_warp();
             self.advance_default_device();
         }
+        self.write_tape_recordings();
         hit_breakpoint
     }
 
@@ -791,6 +798,12 @@ impl Emu {
     }
 
     fn advance_typed_text(&mut self) {
+        // The TVC ROM reads no keys while its tape motor runs (interrupts
+        // are off during a block), so typing waits: `LOAD ""` then `RUN`
+        // types RUN after the load.
+        if self.tvc().is_some_and(|tvc| tvc.bus.tape_motor_on()) {
+            return;
+        }
         match self.typer.step() {
             TypedKeyStep::Idle => {}
             TypedKeyStep::Release(code) => self.machine.key_up(code),
@@ -1482,13 +1495,9 @@ impl Emu {
             self.add_recent_tape(path.to_string_lossy().to_string());
             return Ok(());
         }
-        let (display_name, buf) = read_cas_data(path)?;
-        let generator = TapeBitstreamGenerator::new(&buf, &display_name)?;
-        self.tvc_mut()
-            .ok_or("tape playback is available only on TVC")?
-            .bus
-            .play_tape(generator);
-        self.loaded_tape = Some(display_name);
+        let bytes = std::fs::read(path)?;
+        let name = path.file_name().ok_or("Invalid path")?.to_string_lossy();
+        self.insert_machine_tape(&name, &bytes)?;
         let path_str = path.to_string_lossy().to_string();
         self.loaded_tape_file_name = Some(path_str.clone());
         self.add_recent_tape(path_str);
@@ -1496,7 +1505,8 @@ impl Emu {
     }
 
     pub fn inject_tape_file_path(&mut self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-        let (display_name, buf) = read_cas_data(path)?;
+        let file_name = path.file_name().ok_or("Invalid path")?.to_string_lossy();
+        let (display_name, buf) = self.cas_to_inject(&file_name, &std::fs::read(path)?)?;
         if self
             .tvc_mut()
             .ok_or("tape injection is available only on TVC")?
@@ -1654,21 +1664,87 @@ impl Emu {
         errors
     }
 
-    /// Inserts a TZX, CDT, or TAP image into the Zx82 or CPC. Callers that
-    /// load from a file add it to the recent-tape list; it is not restored
-    /// at startup.
-    pub fn insert_machine_tape(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
-        let tape = Tape::parse(bytes).map_err(|error| format!("{name}: {error}"))?;
-        if !self.machine.insert_tape(tape) {
-            return Err("TZX/CDT/TAP tapes are not supported on the TVC".to_string());
+    /// The CAS image to inject from a `.cas`, ZIP or `.tvt` file. From a
+    /// `.tvt` that is the inserted tape, it is the file at the tape's
+    /// position; otherwise the first file.
+    fn cas_to_inject(
+        &self,
+        file_name: &str,
+        data: &[u8],
+    ) -> Result<(String, Vec<u8>), Box<dyn std::error::Error>> {
+        if !file_name.to_lowercase().ends_with(".tvt") {
+            return unpack_cas_bytes(file_name, data);
         }
+        let (files, _) = decode_files(&Tape::parse(data)?);
+        let position = self
+            .tape_player()
+            .filter(|_| {
+                self.loaded_tape_file_name.as_deref().is_some_and(|loaded| {
+                    Path::new(loaded).file_name() == Some(std::ffi::OsStr::new(file_name))
+                })
+            })
+            .map_or(0, TapePlayer::position);
+        let found = files
+            .iter()
+            .rev()
+            .find(|found| found.segment <= position)
+            .or(files.first())
+            .ok_or("no TVC file on the tape")?;
+        Ok((found.file.name_text(), found.file.to_cas()))
+    }
+
+    /// Inserts a tape with PLAY pressed: on the TVC a `.tvt`, or a `.cas`
+    /// or ZIP made into a tape; on the Zx82 and CPC a TZX, CDT, or TAP
+    /// image. Callers that load from a file add it to the recent-tape list.
+    pub fn insert_machine_tape(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        let tvc = self.system() == System::Tvc;
+        let image = if tvc {
+            tvc_tape_image(name, bytes).map_err(|error| format!("{name}: {error}"))?
+        } else {
+            bytes.to_vec()
+        };
+        let tape = Tape::parse(&image).map_err(|error| format!("{name}: {error}"))?;
+        self.tape_files = if tvc {
+            decode_files(&tape).0
+        } else {
+            Vec::new()
+        };
+        self.machine.insert_tape(tape);
+        self.tape_image = Some(image);
         self.loaded_tape = Some(name.to_string());
         Ok(())
+    }
+
+    /// The inserted tape as a file: a `.tvt` on the TVC, else the image
+    /// that was opened.
+    pub fn tape_image(&self) -> Option<&[u8]> {
+        self.tape_player().and(self.tape_image.as_deref())
+    }
+
+    /// The TVC files on the inserted tape, with where each starts.
+    pub fn tape_files(&self) -> &[FoundFile] {
+        if self.tape_player().is_some() {
+            &self.tape_files
+        } else {
+            &[]
+        }
+    }
+
+    /// Winds the tape to `segment` with PLAY down, as rewinding a cassette
+    /// to a counter position.
+    pub fn wind_tape_to(&mut self, segment: usize) {
+        if let Some(player) = self.tape_player_mut() {
+            player.seek_segment(segment);
+            player.play();
+        }
     }
 
     pub fn eject_machine_tape(&mut self) {
         self.machine.eject_tape();
         self.loaded_tape = None;
+        self.loaded_tape_file_name = None;
+        self.tape_image = None;
+        self.tape_files.clear();
     }
 
     pub fn tape_player(&self) -> Option<&TapePlayer> {
@@ -1680,17 +1756,80 @@ impl Emu {
     }
 
     pub fn stop_tape(&mut self) {
-        if let Some(tvc) = self.tvc_mut() {
-            tvc.bus.stop_tape();
+        self.set_tape_record(false);
+        if let Some(player) = self.tape_player_mut() {
+            player.stop();
         }
     }
 
-    pub fn get_current_tape_level(&self) -> f32 {
-        if let Some(tvc) = self.tvc()
-            && tvc.bus.tape_play_active()
-        {
-            return tvc.bus.current_tape_level();
+    /// Presses (with PLAY) or releases REC on the TVC's deck: while it is
+    /// down, each run of the motor is written onto the tape at its position
+    /// and what followed is recorded over. With no tape in, a blank one goes
+    /// in first.
+    pub fn set_tape_record(&mut self, on: bool) {
+        if self.system() != System::Tvc {
+            return;
         }
+        if on && self.tape_player().is_none() {
+            self.machine.insert_tape(Tape::default());
+            self.tape_image = Some(blank_tzx());
+            self.tape_files.clear();
+            self.loaded_tape = Some("new tape.tvt".to_string());
+            self.loaded_tape_file_name = None;
+        }
+        if let Some(tvc) = self.tvc_mut() {
+            tvc.bus.set_tape_record(on);
+        }
+        self.write_tape_recordings();
+    }
+
+    /// Whether REC is down.
+    pub fn tape_recording(&self) -> bool {
+        self.tvc().is_some_and(|tvc| tvc.bus.tape_recording())
+    }
+
+    /// Writes the motor runs recorded since the last call onto the tape
+    /// image, then winds the tape to the end of what was written.
+    fn write_tape_recordings(&mut self) {
+        let Some(tvc) = self.tvc_mut() else {
+            return;
+        };
+        let recordings = tvc.bus.take_tape_recordings();
+        if recordings.is_empty() {
+            return;
+        }
+        let (Some(mut image), Some(mut position)) = (
+            self.tape_image.clone(),
+            self.tape_player().map(TapePlayer::position),
+        ) else {
+            return;
+        };
+        let mut tape = Tape::parse(&image).unwrap_or_default();
+        for edges in recordings {
+            image = splice_recording(&image, &tape, position, &recording_to_tzx(&edges));
+            tape = Tape::parse(&image).unwrap_or_default();
+            position = tape.segments.len();
+        }
+        self.tape_files = decode_files(&tape).0;
+        self.machine.insert_tape(tape);
+        if let Some(player) = self.tape_player_mut() {
+            player.seek_segment(position);
+        }
+        self.tape_image = Some(image);
+        // The tape no longer matches the file it came from.
+        if let Some(name) = &self.loaded_tape
+            && !name.to_lowercase().ends_with(".tvt")
+        {
+            let stem = Path::new(name).file_stem().map_or_else(
+                || "new tape".to_string(),
+                |stem| stem.to_string_lossy().into_owned(),
+            );
+            self.loaded_tape = Some(format!("{stem}.tvt"));
+        }
+        self.loaded_tape_file_name = None;
+    }
+
+    pub fn get_current_tape_level(&self) -> f32 {
         if let Some(player) = self.tape_player()
             && player.is_playing()
         {
@@ -1764,13 +1903,7 @@ impl Emu {
             self.add_recent_tape_wasm(name.to_string(), bytes.to_vec());
             return Ok(());
         }
-        let (display_name, buf) = unpack_cas_bytes(name, bytes)?;
-        let generator = TapeBitstreamGenerator::new(&buf, &display_name)?;
-        self.tvc_mut()
-            .ok_or("tape playback is available only on TVC")?
-            .bus
-            .play_tape(generator);
-        self.loaded_tape = Some(display_name);
+        self.insert_machine_tape(name, bytes)?;
         self.loaded_tape_file_name = Some(name.to_string());
         #[cfg(target_arch = "wasm32")]
         {
@@ -1790,7 +1923,7 @@ impl Emu {
         name: &str,
         bytes: &[u8],
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let (display_name, buf) = unpack_cas_bytes(name, bytes)?;
+        let (display_name, buf) = self.cas_to_inject(name, bytes)?;
         if self
             .tvc_mut()
             .ok_or("tape injection is available only on TVC")?
@@ -1886,6 +2019,9 @@ impl Emu {
         if lower_name.ends_with(".cas") {
             self.inject_tape_bytes(file_to_run, bytes)?;
             self.finish_gamebase_start("RUN\r");
+        } else if lower_name.ends_with(".tvt") {
+            self.play_tape_bytes(file_to_run, bytes)?;
+            self.load_from_tape_and_run()?;
         } else if lower_name.ends_with(".dsk") {
             self.insert_disk_bytes(file_to_run, bytes)?;
             self.finish_gamebase_start("LOAD \"*\"\r");
@@ -1905,12 +2041,23 @@ impl Emu {
         if lower_name.ends_with(".cas") {
             self.inject_tape_file_path(path)?;
             self.finish_gamebase_start("RUN\r");
+        } else if lower_name.ends_with(".tvt") {
+            self.play_tape_file_path(path)?;
+            self.load_from_tape_and_run()?;
         } else if lower_name.ends_with(".dsk") {
             self.insert_disk_file_path(path)?;
             self.finish_gamebase_start("LOAD \"*\"\r");
         } else {
             return Err(format!("Unsupported game media: {file_to_run}").into());
         }
+        Ok(())
+    }
+
+    /// Makes the tape the LOAD/SAVE device and types `LOAD ""` (the first
+    /// file) and `RUN`, so a multi-file tape plays on from there.
+    fn load_from_tape_and_run(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.set_active_device(Device::Tape)?;
+        self.finish_gamebase_start("LOAD \"\"\rRUN\r");
         Ok(())
     }
 
@@ -2184,7 +2331,7 @@ pub fn classify_dropped_media(
     if lower.ends_with(".rtvcsnap") {
         return Ok(DroppedMedia::Snapshot(bytes.to_vec()));
     }
-    if lower.ends_with(".cas") || lower.ends_with(".dsk") {
+    if lower.ends_with(".cas") || lower.ends_with(".tvt") || lower.ends_with(".dsk") {
         return Ok(DroppedMedia::Launch {
             name: name.to_string(),
             bytes: bytes.to_vec(),
@@ -2192,7 +2339,7 @@ pub fn classify_dropped_media(
     }
     if !lower.ends_with(".zip") {
         return Err(
-            format!("Unsupported file: {name} (expected CAS, DSK, ZIP, or snapshot)").into(),
+            format!("Unsupported file: {name} (expected CAS, TVT, DSK, ZIP, or snapshot)").into(),
         );
     }
 
@@ -2261,7 +2408,7 @@ pub fn sniff_media_extension(bytes: &[u8]) -> Option<&'static str> {
 /// Tape image extensions the given system loads.
 pub fn tape_extensions(system: System) -> &'static [&'static str] {
     match system {
-        System::Tvc => &["cas", "zip"],
+        System::Tvc => &["cas", "zip", "tvt"],
         System::Zx82 => &["tzx", "tap"],
         System::Cpc => &["tzx", "cdt"],
     }
@@ -2419,16 +2566,6 @@ pub fn unzip_snapshot(data: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error>
     Err("zip archive does not contain a .rtvcsnap file".into())
 }
 
-fn read_cas_data(path: &Path) -> Result<(String, Vec<u8>), Box<dyn std::error::Error>> {
-    let file_name = path
-        .file_name()
-        .ok_or("Invalid path")?
-        .to_string_lossy()
-        .to_string();
-    let data = std::fs::read(path)?;
-    unpack_cas_bytes(&file_name, &data)
-}
-
 fn read_dsk_data(path: &Path) -> Result<(String, Vec<u8>), Box<dyn std::error::Error>> {
     let file_name = path
         .file_name()
@@ -2483,6 +2620,52 @@ fn zip_media_kinds(bytes: &[u8]) -> (bool, bool) {
         is_disk |= entry_name.ends_with(".dsk");
     }
     (is_cas, is_disk)
+}
+
+/// The CAS files in a `.cas` or a ZIP (all its `.cas` members, in name
+/// order), with their file names.
+pub fn unpack_cas_files(
+    file_name: &str,
+    data: &[u8],
+) -> Result<Vec<(String, Vec<u8>)>, Box<dyn std::error::Error>> {
+    if !file_name.to_lowercase().ends_with(".zip") {
+        return Ok(vec![unpack_cas_bytes(file_name, data)?]);
+    }
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(data))?;
+    let mut files = Vec::new();
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i)?;
+        let entry_name = file.name()?.to_string();
+        if entry_name.to_lowercase().ends_with(".cas") {
+            let mut buf = Vec::new();
+            file.read_to_end(&mut buf)?;
+            let name = Path::new(&entry_name)
+                .file_name()
+                .unwrap_or(entry_name.as_ref())
+                .to_string_lossy()
+                .to_string();
+            files.push((name, buf));
+        }
+    }
+    if files.is_empty() {
+        return Err("No .cas file found in zip archive".into());
+    }
+    files.sort_by_key(|(name, _)| name.to_lowercase());
+    Ok(files)
+}
+
+/// A TVC tape image (TZX): a `.tvt` as it is, or one built from a `.cas`
+/// or a ZIP of `.cas` files (one file each, in name order).
+pub fn tvc_tape_image(file_name: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+    if file_name.to_lowercase().ends_with(".tvt") {
+        return Ok(data.to_vec());
+    }
+    let files = unpack_cas_files(file_name, data)
+        .map_err(|err| err.to_string())?
+        .iter()
+        .map(|(name, cas)| TvcTapeFile::from_cas(name, cas))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(encode_tzx(&files, None))
 }
 
 pub fn unpack_cas_bytes(

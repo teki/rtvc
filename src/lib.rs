@@ -55,6 +55,8 @@ pub mod tape;
 pub mod tvc;
 #[path = "emulator/tvc_snapshot.rs"]
 pub mod tvc_snapshot;
+#[path = "emulator/tvc_tape.rs"]
+pub mod tvc_tape;
 #[path = "emulator/tvc_vid.rs"]
 pub mod tvc_vid;
 #[path = "emulator/tzx.rs"]

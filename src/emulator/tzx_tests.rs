@@ -101,3 +101,54 @@ fn player_stops_at_stop_blocks() {
     cpc.advance(100);
     assert!(cpc.is_finished());
 }
+
+#[test]
+fn blocks_are_listed_and_seekable() {
+    // A pause, a pure tone of 4 pulses, then a pulse sequence of 2.
+    let tape = Tape::parse(&tzx(&[
+        0x20, 0x0A, 0x00, //
+        0x12, 0x64, 0x00, 0x04, 0x00, //
+        0x13, 0x02, 0x10, 0x00, 0x20, 0x00,
+    ]))
+    .unwrap();
+    assert_eq!(
+        tape.blocks,
+        [
+            TapeBlock {
+                segment: 0,
+                offset: 10,
+                id: 0x20,
+                label: "Pause, 10 ms".to_string()
+            },
+            TapeBlock {
+                segment: 1,
+                offset: 13,
+                id: 0x12,
+                label: "Tone, 4 pulses".to_string()
+            },
+            TapeBlock {
+                segment: 5,
+                offset: 18,
+                id: 0x13,
+                label: "Pulses, 2".to_string()
+            },
+        ]
+    );
+    let mut player = TapePlayer::new(tape, TZX_CLOCK_HZ, false);
+    assert_eq!(player.current_block(), Some(0));
+    player.seek_block(2);
+    assert_eq!(player.current_block(), Some(2));
+    player.play();
+    player.advance(5);
+    assert!(player.level(), "the first pulse of block 2 is playing");
+    assert_eq!(player.current_block(), Some(2));
+    player.seek_block(1);
+    player.advance(150);
+    assert_eq!(player.position(), 2, "second pulse of the tone");
+    assert_eq!(player.current_block(), Some(1));
+    player.advance(1000);
+    assert!(player.is_finished());
+
+    let tap = Tape::parse(&[2, 0, 0x00, 0x01]).unwrap();
+    assert_eq!(tap.blocks[0].label, "Standard data, 2 bytes");
+}

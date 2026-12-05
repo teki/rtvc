@@ -1380,7 +1380,7 @@ impl EmuApp {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = &file.path {
             let lower = name.to_ascii_lowercase();
-            if lower.ends_with(".cas") || lower.ends_with(".dsk") {
+            if lower.ends_with(".cas") || lower.ends_with(".tvt") || lower.ends_with(".dsk") {
                 self.emu.start_gamebase_media_file(name, path)?;
                 self.finish_dropped_launch(name, ctx);
                 return Ok(format!("Started {name} on TVC 1.2 VT-DOS"));
@@ -1428,7 +1428,8 @@ impl EmuApp {
         self.emu_frame_accumulator = 0.0;
         #[cfg(target_arch = "wasm32")]
         {
-            let recent = if media_name.to_ascii_lowercase().ends_with(".cas") {
+            let lower = media_name.to_ascii_lowercase();
+            let recent = if lower.ends_with(".cas") || lower.ends_with(".tvt") {
                 self.emu
                     .recent_tapes_wasm
                     .first()

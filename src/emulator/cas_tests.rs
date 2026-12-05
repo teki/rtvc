@@ -21,9 +21,13 @@ fn cas_with_payload(payload_size: usize) -> Vec<u8> {
 
 #[test]
 fn exact_sector_sized_payload_does_not_overrun() {
-    let generator = TapeBitstreamGenerator::new(&cas_with_payload(256), "TEST");
+    let file = crate::tvc_tape::TvcTapeFile::from_cas("TEST", &cas_with_payload(256)).unwrap();
+    let blocks = file.blocks();
 
-    assert!(generator.is_ok());
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[1].sectors.len(), 1);
+    assert_eq!(blocks[1].sectors[0].data.len(), 256);
+    assert_eq!(blocks[1].sectors[0].end, 0xFF);
 }
 
 fn stub() -> Vec<u8> {

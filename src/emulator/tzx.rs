@@ -36,9 +36,24 @@ pub enum Segment {
     Stop48k,
 }
 
+/// One block of the image, for a block list and for seeking.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TapeBlock {
+    /// Index of the block's first segment.
+    pub segment: usize,
+    /// Byte offset of the block in the image: its id byte in a TZX, its
+    /// length word in a TAP.
+    pub offset: usize,
+    /// TZX block id; TAP blocks are standard-speed blocks (`10H`).
+    pub id: u8,
+    pub label: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Tape {
     pub segments: Vec<Segment>,
+    /// The blocks that carry a signal or a pause, in order.
+    pub blocks: Vec<TapeBlock>,
     /// Text descriptions found in the image (block 0x30).
     pub descriptions: Vec<String>,
     /// IDs of blocks that were skipped because they are not emulated.
@@ -76,6 +91,12 @@ fn parse_tap(data: &[u8]) -> Result<Tape, String> {
         let block = data
             .get(offset + 2..offset + 2 + len)
             .ok_or_else(|| format!("truncated TAP block at offset {offset}"))?;
+        tape.blocks.push(TapeBlock {
+            segment: tape.segments.len(),
+            offset,
+            id: 0x10,
+            label: block_label(0x10, block.len()),
+        });
         push_standard_block(&mut tape.segments, block, TAP_PAUSE_MS);
         offset += 2 + len;
     }
@@ -91,11 +112,13 @@ fn parse_tzx(data: &[u8]) -> Result<Tape, String> {
     }
     let mut tape = Tape::default();
     let segments = &mut tape.segments;
+    let blocks = &mut tape.blocks;
     let mut loop_start: Option<(usize, u16)> = None;
     let mut offset = 10;
     while offset < data.len() {
         let id = data[offset];
         let at = offset + 1;
+        let first_segment = segments.len();
         let len = match id {
             0x10 => {
                 let pause = read_u16(data, at)? as u32;
@@ -208,12 +231,45 @@ fn parse_tzx(data: &[u8]) -> Result<Tape, String> {
                 ));
             }
         };
+        if segments.len() > first_segment || id == 0x20 {
+            let data_len = match id {
+                0x10 => read_u16(data, at + 2)? as usize,
+                0x11 => read_u24(data, at + 15)? as usize,
+                0x14 => read_u24(data, at + 7)? as usize,
+                0x15 => read_u24(data, at + 5)? as usize,
+                0x12 | 0x13 => segments.len() - first_segment,
+                0x20 => read_u16(data, at)? as usize,
+                _ => 0,
+            };
+            blocks.push(TapeBlock {
+                segment: first_segment,
+                offset,
+                id,
+                label: block_label(id, data_len),
+            });
+        }
         offset = at + len;
     }
     if segments.is_empty() {
         return Err("tape image contains no signal blocks".to_string());
     }
     Ok(tape)
+}
+
+/// A block's name in a block list; `len` is the data bytes, the pulses of a
+/// tone or pulse block, or the milliseconds of a pause.
+fn block_label(id: u8, len: usize) -> String {
+    match id {
+        0x10 => format!("Standard data, {len} bytes"),
+        0x11 => format!("Turbo data, {len} bytes"),
+        0x12 => format!("Tone, {len} pulses"),
+        0x13 => format!("Pulses, {len}"),
+        0x14 => format!("Pure data, {len} bytes"),
+        0x15 => format!("Direct recording, {len} bytes"),
+        0x20 if len == 0 => "Stop the tape".to_string(),
+        0x20 => format!("Pause, {len} ms"),
+        _ => format!("Block {id:02X}H"),
+    }
 }
 
 fn push_standard_block(segments: &mut Vec<Segment>, block: &[u8], pause_ms: u32) {
@@ -355,11 +411,47 @@ impl TapePlayer {
     }
 
     pub fn rewind(&mut self) {
-        self.index = 0;
+        self.seek_segment(0);
+        self.playing = false;
+    }
+
+    /// Winds to the start of segment `index` (the end of the tape when it
+    /// is past it). Playing goes on if it was playing.
+    pub fn seek_segment(&mut self, index: usize) {
+        let index = index.min(self.tape.segments.len());
+        self.index = index;
         self.remaining = 0;
         self.level = false;
-        self.playing = false;
-        self.played_t_states = 0;
+        self.played_t_states = self.tape.segments[..index]
+            .iter()
+            .map(|segment| segment.t_states() as u64)
+            .sum();
+    }
+
+    /// Winds to the start of block `index` of [`Tape::blocks`].
+    pub fn seek_block(&mut self, index: usize) {
+        if let Some(block) = self.tape.blocks.get(index) {
+            self.seek_segment(block.segment);
+        }
+    }
+
+    /// The segment that is playing, or plays next.
+    pub fn position(&self) -> usize {
+        if self.remaining > 0 {
+            self.index - 1
+        } else {
+            self.index
+        }
+    }
+
+    /// The block that holds [`TapePlayer::position`]: the last one that
+    /// starts at or before it. `None` before the first block.
+    pub fn current_block(&self) -> Option<usize> {
+        let position = self.position();
+        self.tape
+            .blocks
+            .iter()
+            .rposition(|block| block.segment <= position)
     }
 
     /// Playing time elapsed, as a percentage of the tape's length.
