@@ -23,7 +23,7 @@ floppy támogatást használt.
 További történeti háttér a
 [VIDEOTON TVC weboldalon](http://tvc.hu/html/tvc_attekintes.html) olvasható.
 
-A gép felépítését a [TVC blokkvázlat](info/tvc-block-diagram.svg) mutatja, amely a
+A gép felépítését a [TVC blokkvázlat](https://raw.githubusercontent.com/teki/rtvc/refs/heads/master/info/tvc-block-diagram.svg) mutatja, amely a
 TVC hardverkönyv ábrái alapján készült.
 
 ## Funkciók

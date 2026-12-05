@@ -13,9 +13,9 @@ The companion [rtvc Implementation Reference](rtvc.md) describes how this
 repository models the machine, including renderer choices, snapshots, debugger
 interfaces, UI behavior, and build targets.
 
-![TVC block diagram](tvc-block-diagram.svg)
+[![TVC block diagram](tvc-block-diagram.svg)](https://raw.githubusercontent.com/teki/rtvc/refs/heads/master/info/tvc-block-diagram.svg)
 
-The [block diagram](tvc-block-diagram.svg) shows the main units and buses,
+The [block diagram](https://raw.githubusercontent.com/teki/rtvc/refs/heads/master/info/tvc-block-diagram.svg) shows the main units and buses,
 drawn from figures 1, 3, 7, 11 and 28 of the TVC hardware book. The CPU drives
 a direct data bus (D0-D7) and, through a 74LS245, a buffered data bus
 (BD0-BD7). The diagram also shows the cursor interrupt and the MA9 blanking

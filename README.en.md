@@ -22,7 +22,7 @@ support.
 More historical background is available on the
 [VIDEOTON TVC website](http://tvc.hu/html/tvc_attekintes.html) (Hungarian).
 
-The [TVC block diagram](info/tvc-block-diagram.svg) shows how the machine is
+The [TVC block diagram](https://raw.githubusercontent.com/teki/rtvc/refs/heads/master/info/tvc-block-diagram.svg) shows how the machine is
 built, based on the figures of the TVC hardware book.
 
 ## Features
