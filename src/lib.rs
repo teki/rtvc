@@ -92,11 +92,11 @@ pub mod file_manager;
 #[path = "ui/gfx_editor.rs"]
 pub mod gfx_editor;
 #[cfg(any(feature = "native", feature = "wasm-full"))]
-#[path = "ui/sfx_editor.rs"]
-pub mod sfx_editor;
-#[cfg(any(feature = "native", feature = "wasm-full"))]
 #[path = "ui/ide.rs"]
 pub mod ide;
+#[cfg(any(feature = "native", feature = "wasm-full"))]
+#[path = "ui/sfx_editor.rs"]
+pub mod sfx_editor;
 
 #[cfg(any(feature = "native", feature = "wasm-full"))]
 #[path = "ui/project.rs"]

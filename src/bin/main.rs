@@ -158,7 +158,9 @@ fn main() -> eframe::Result<()> {
                 println!(
                     "                         as machine_type in rtvc.toml, e.g. 64kplus,tvc12,ex0:vtdos12"
                 );
-                println!("  --cpc                  Boot the experimental Amstrad CPC 464 (for porting)");
+                println!(
+                    "  --cpc                  Boot the experimental Amstrad CPC 464 (for porting)"
+                );
                 println!("  --zx82                 Boot the Zx82, a ZX Spectrum 48K (for porting)");
                 println!("  -H, --headless         Enable headless execution mode");
                 println!(

@@ -243,8 +243,15 @@ fn run_writes_the_cas_as_build_does() {
         full_screen: false,
     };
     assert!(ide.run_command(&place, &mut emu, command).is_some());
-    let cas = place.store.read("Hello/main.cas").expect("Run wrote main.cas");
-    assert!(ide.pane.status.starts_with("Running main.bas"), "{}", ide.pane.status);
+    let cas = place
+        .store
+        .read("Hello/main.cas")
+        .expect("Run wrote main.cas");
+    assert!(
+        ide.pane.status.starts_with("Running main.bas"),
+        "{}",
+        ide.pane.status
+    );
     let built = studio::build(
         place.store.as_ref(),
         "Hello/main.bas",

@@ -40,12 +40,15 @@ fn parses_and_writes_back() {
     let jump = &file.effects[0];
     assert_eq!((jump.name.as_str(), jump.speed, jump.line), ("JUMP", 2, 2));
     assert_eq!(jump.steps.len(), 5);
-    assert_eq!(jump.steps[0], SfxStep {
-        pitch: Some(3349),
-        volume: 15,
-        ticks: 2,
-        line: 3
-    });
+    assert_eq!(
+        jump.steps[0],
+        SfxStep {
+            pitch: Some(3349),
+            volume: 15,
+            ticks: 2,
+            line: 3
+        }
+    );
     assert_eq!(jump.steps[2].ticks, 4);
     assert_eq!(jump.steps[3].pitch, None);
     assert_eq!(jump.steps[3].ticks, 3);
@@ -83,21 +86,27 @@ fn reports_errors_at_their_line() {
 fn tables_and_basic_add_the_tick_the_rom_takes_off() {
     let file = parse("sfx BEEP 3\nC4 7\n- 2\nA4 15 5\n").unwrap();
     let lines: Vec<String> = asm_lines(&file).into_iter().map(|(_, text)| text).collect();
-    assert_eq!(lines, [
-        "BEEP_LEN EQU 3",
-        "BEEP:",
-        " DB 4,7",
-        " DW 3349",
-        " DB 3,0",
-        " DW 4095",
-        " DB 5,15",
-        " DW 3652",
-        " DB 0",
-    ]);
-    assert_eq!(basic_lines(&file.effects[0], 100, 10), [
-        "100 SOUND PITCH 3349,VOLUME 7,DURATION 4;PITCH 4095,VOLUME 0,DURATION 3;\
+    assert_eq!(
+        lines,
+        [
+            "BEEP_LEN EQU 3",
+            "BEEP:",
+            " DB 4,7",
+            " DW 3349",
+            " DB 3,0",
+            " DW 4095",
+            " DB 5,15",
+            " DW 3652",
+            " DB 0",
+        ]
+    );
+    assert_eq!(
+        basic_lines(&file.effects[0], 100, 10),
+        [
+            "100 SOUND PITCH 3349,VOLUME 7,DURATION 4;PITCH 4095,VOLUME 0,DURATION 3;\
          PITCH 3652,VOLUME 15,DURATION 5",
-    ]);
+        ]
+    );
     let long = parse("sfx L\nC4 7\nC4 7\nC4 7\nC4 7\n").unwrap();
     let basic = basic_lines(&long.effects[0], 10, 10);
     assert_eq!(basic.len(), 2);
@@ -113,7 +122,10 @@ fn renders_each_step_for_its_length() {
     // 17 ticks in all, the rest and the tail included.
     assert_eq!(samples.len(), 17 * rate / 50);
     let tone = &samples[..rate / 5];
-    let rising = tone.windows(2).filter(|pair| pair[0] <= 0.0 && pair[1] > 0.0).count();
+    let rising = tone
+        .windows(2)
+        .filter(|pair| pair[0] <= 0.0 && pair[1] > 0.0)
+        .count();
     assert!((86..=90).contains(&rising), "{rising} cycles in 200 ms");
     let quiet = &samples[rate / 5 + rate / 50..];
     assert!(quiet.iter().all(|sample| sample.abs() < 0.05));

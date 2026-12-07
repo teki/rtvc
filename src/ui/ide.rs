@@ -413,7 +413,11 @@ impl Ide {
                 .filter(|kind| has_text && kind.has_editor());
             if let Some(kind) = visual {
                 let pane = &mut self.pane;
-                let label = if pane.image_text { kind.label() } else { "Text" };
+                let label = if pane.image_text {
+                    kind.label()
+                } else {
+                    "Text"
+                };
                 let hint = match kind {
                     SourceKind::Sound => "Switch between the sound editor and the .sfx text",
                     _ => "Switch between the image editor and the .gfx text",

@@ -456,8 +456,16 @@ impl SfxEditor {
         let ms = sfx.ticks() * 20;
         ui.weak(format!("{}.{:02} s", ms / 1000, ms % 1000 / 10));
         ui.separator();
-        let label = if self.playing.is_some() { "Stop" } else { "Play" };
-        if ui.button(label).on_hover_text("Play the effect (Space)").clicked() {
+        let label = if self.playing.is_some() {
+            "Stop"
+        } else {
+            "Play"
+        };
+        if ui
+            .button(label)
+            .on_hover_text("Play the effect (Space)")
+            .clicked()
+        {
             self.toggle_play();
         }
         if ui
@@ -567,7 +575,11 @@ impl SfxEditor {
                 step.ticks = ticks;
             }
         }
-        if ui.button("Insert").on_hover_text("Copy this step after it").clicked() {
+        if ui
+            .button("Insert")
+            .on_hover_text("Copy this step after it")
+            .clicked()
+        {
             self.push_undo(snapshot.clone());
             self.insert_step();
         }
@@ -635,7 +647,11 @@ impl SfxEditor {
         }
         let playing = self.play_position();
         self.clamp_selection();
-        let Some(sfx) = self.file.as_ref().and_then(|file| file.effects.get(self.effect)) else {
+        let Some(sfx) = self
+            .file
+            .as_ref()
+            .and_then(|file| file.effects.get(self.effect))
+        else {
             ui.centered_and_justified(|ui| {
                 ui.weak("No effects. Add one with +.");
             });
@@ -734,8 +750,9 @@ impl SfxEditor {
                     let from = self.paint_last.unwrap_or(pos);
                     self.paint_last = Some(pos);
                     let last = sfx.steps.len().saturating_sub(1);
-                    let column_of =
-                        |p: Pos2| (((p.x - rect.left()) / COLUMN).floor().max(0.0) as usize).min(last);
+                    let column_of = |p: Pos2| {
+                        (((p.x - rect.left()) / COLUMN).floor().max(0.0) as usize).min(last)
+                    };
                     let (a, b) = (column_of(from), column_of(pos));
                     for column in a.min(b)..=a.max(b) {
                         let center = rect.left() + (column as f32 + 0.5) * COLUMN;
@@ -861,11 +878,7 @@ impl SfxEditor {
                     let column = column_at(pos)?;
                     let step = shown.steps.get(column)?;
                     Some(if pos.y <= pitch_rect.bottom() {
-                        format!(
-                            "{}: {}",
-                            column + 1,
-                            sfx::note_name(note_at(pos))
-                        )
+                        format!("{}: {}", column + 1, sfx::note_name(note_at(pos)))
                     } else {
                         match step.pitch {
                             Some(pitch) => format!(

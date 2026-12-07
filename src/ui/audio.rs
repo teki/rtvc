@@ -87,9 +87,9 @@ impl NativeAudioSink {
 
     /// The sound queued and not yet played, in seconds.
     pub fn queued_seconds(&self) -> f64 {
-        self.queue
-            .lock()
-            .map_or(0.0, |queue| queue.len() as f64 / self.output_sample_rate as f64)
+        self.queue.lock().map_or(0.0, |queue| {
+            queue.len() as f64 / self.output_sample_rate as f64
+        })
     }
 
     pub fn push_samples(&mut self, samples: &[f32]) {

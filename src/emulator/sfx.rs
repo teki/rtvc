@@ -137,7 +137,10 @@ impl SfxFile {
                     format!("{:?} is not a valid name", sfx.name),
                 ));
             }
-            if names.iter().any(|name| name.eq_ignore_ascii_case(&sfx.name)) {
+            if names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&sfx.name))
+            {
                 return Err(SfxError::new(
                     sfx.line,
                     format!("duplicate name {}", sfx.name),
@@ -173,9 +176,7 @@ impl SfxFile {
             for step in &sfx.steps {
                 let length = (step.ticks != sfx.speed).then_some(step.ticks);
                 match step.pitch {
-                    Some(pitch) => {
-                        out.push_str(&format!("{} {}", pitch_text(pitch), step.volume))
-                    }
+                    Some(pitch) => out.push_str(&format!("{} {}", pitch_text(pitch), step.volume)),
                     None => out.push('-'),
                 }
                 if let Some(ticks) = length {
@@ -442,13 +443,7 @@ pub fn render(sfx: &Sfx) -> Vec<f32> {
     let mut tones: Vec<(Option<u16>, u8, u64)> = sfx
         .steps
         .iter()
-        .map(|step| {
-            (
-                step.pitch,
-                step.volume,
-                u64::from(step.ticks) * TICK_CYCLES,
-            )
-        })
+        .map(|step| (step.pitch, step.volume, u64::from(step.ticks) * TICK_CYCLES))
         .collect();
     tones.push((None, 0, 2 * TICK_CYCLES));
     crate::sound::render_tones(&tones)
