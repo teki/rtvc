@@ -6,6 +6,9 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 - Web on phones: an on-screen joystick (D-pad, Fire, Acc) and gamepad support
   for both TVC joystick ports.
+- Web on phones: Fast frame video by default in the snapshot player too, and
+  snapshots no longer switch phones to Interleaved; Fast frame draws about a
+  quarter faster.
 
 ## v0.9.0 - 2026-12-05
 

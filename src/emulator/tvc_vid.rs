@@ -839,27 +839,45 @@ impl Vid {
         let top = (FRAMEBUFFER_HEIGHT - active_height) / 2;
         let left = (FRAMEBUFFER_CHARACTER_CLOCKS - active_width) / 2;
         let border = IGRB_TO_RGBA[self.generator.border_igrb as usize];
-        framebuffer.fill(border);
+        let Some(framebuffer) = framebuffer.get_mut(..FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT)
+        else {
+            framebuffer.fill(border);
+            return;
+        };
+        // The colours of each byte's eight pixels, worked out once per frame
+        // rather than once per character: phones may run this without a JIT.
+        let mut byte_pixels = [[0u32; 8]; 256];
+        for (byte, pixels) in byte_pixels.iter_mut().enumerate() {
+            let packed = self.generator.paper_pixels(byte as u8);
+            for (pixel, rgba) in pixels.iter_mut().enumerate() {
+                *rgba = IGRB_TO_RGBA[((packed >> (pixel * 4)) & 0x0f) as usize];
+            }
+        }
 
-        for y in 0..active_height {
-            let row = y / rasters;
-            let raster = y % rasters;
-            for character in 0..active_width {
-                let ma = self
-                    .crtc
-                    .display_start()
-                    .wrapping_add((row * programmed_width + character) as u16)
-                    & 0x3fff;
+        let (above, rest) = framebuffer.split_at_mut(top * FRAMEBUFFER_WIDTH);
+        let (active, below) = rest.split_at_mut(active_height * FRAMEBUFFER_WIDTH);
+        above.fill(border);
+        below.fill(border);
+        let display_start = self.crtc.display_start();
+        for (y, line) in active
+            .as_chunks_mut::<FRAMEBUFFER_WIDTH>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
+            let row_start = display_start.wrapping_add((y / rasters * programmed_width) as u16);
+            let raster = (y % rasters) as u8;
+            let (margin_left, rest) = line.split_at_mut(left * 8);
+            let (paper, margin_right) = rest.split_at_mut(active_width * 8);
+            margin_left.fill(border);
+            margin_right.fill(border);
+            for (character, out) in paper.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+                let ma = row_start.wrapping_add(character as u16) & 0x3fff;
                 let byte = vram
-                    .get(gen_address(ma, raster as u8) as usize)
+                    .get(gen_address(ma, raster) as usize)
                     .copied()
                     .unwrap_or(0);
-                let packed = self.generator.paper_pixels(byte);
-                let base = (top + y) * FRAMEBUFFER_WIDTH + (left + character) * 8;
-                for pixel in 0..8 {
-                    let igrb = ((packed >> (pixel * 4)) & 0x0f) as usize;
-                    framebuffer[base + pixel] = IGRB_TO_RGBA[igrb];
-                }
+                *out = byte_pixels[byte as usize];
             }
         }
     }

@@ -485,6 +485,22 @@ The lightweight web dependency tree should contain `wasm-bindgen` but not cpal, 
   ```bash
   cargo run --bin perf_test
   ```
+  - Times single Z80 instructions only.
+
+- **Time whole TVC frames from a snapshot (native):**
+  ```bash
+  cargo run --release --example frame_bench -- snapshot.rtvcsnap 3000 fast-frame
+  ```
+  - Runs from the repo root (ROMs from `roms/`); the last argument is `fast-frame` or `interleaved` and defaults to the snapshot's model.
+  - Profile it with `cargo build --profile profiling --example frame_bench` and `samply record ./target/profiling/examples/frame_bench ...`.
+
+- **Time web frames as phone Safari runs them:**
+  ```bash
+  JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc
+  $JSC --useJIT=false -m examples/frame_bench.mjs -- $PWD/dist/rtvc-web-skeleton /abs/snapshot.rtvcsnap 60 fast-frame
+  ```
+  - Loads a bundle's `rtvc.js`/`rtvc_bg.wasm` in Safari's JavaScriptCore; `--useJIT=false` matched an iPhone Safari that ran without its compiler. Drop the flag for JIT speed.
+  - Works on `docs/` too. Give absolute paths and an unzipped snapshot.
 
 ## FUSE Testing Details
 

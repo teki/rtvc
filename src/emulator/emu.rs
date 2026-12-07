@@ -114,6 +114,9 @@ pub struct Emu {
     typer: KeyTyper,
     timed_keys: HashMap<u32, u32>,
     tvc_fast_boot: bool,
+    /// Snapshots keep the current video model instead of their own (phones,
+    /// which may not run Interleaved at full speed).
+    keep_vid_model_on_snapshot: bool,
     warp_loading: bool,
     /// Frames run since the fast boot that is being warped started.
     boot_warp_frames: Option<u32>,
@@ -178,6 +181,7 @@ impl Emu {
             typer: KeyTyper::default(),
             timed_keys: HashMap::new(),
             tvc_fast_boot: false,
+            keep_vid_model_on_snapshot: false,
             warp_loading: false,
             boot_warp_frames: None,
             default_device: None,
@@ -481,6 +485,12 @@ impl Emu {
 
     pub fn fast_boot(&self) -> bool {
         self.tvc().map_or(self.tvc_fast_boot, Tvc::fast_boot)
+    }
+
+    /// Makes TVC snapshots load in the current video model rather than the
+    /// one saved in them.
+    pub fn set_keep_vid_model_on_snapshot(&mut self, keep: bool) {
+        self.keep_vid_model_on_snapshot = keep;
     }
 
     pub fn set_fast_boot(&mut self, enabled: bool) {
@@ -909,6 +919,7 @@ impl Emu {
             return self.load_machine_snapshot(tag, data);
         }
         let fast_boot = self.fast_boot();
+        let kept_vid_model = self.keep_vid_model_on_snapshot.then(|| self.vid_model());
         let snapshot_state = Self::read_emu_snapshot_state(data)?;
         #[cfg(target_arch = "wasm32")]
         let snapshot_disks: [Option<WasmRecentFile>; MAX_DISK_UNITS] =
@@ -941,6 +952,9 @@ impl Emu {
         tvc.set_fast_boot(fast_boot);
         self.tvc_fast_boot = fast_boot;
         tvc.load_snapshot(data)?;
+        if let Some(vid_model) = kept_vid_model {
+            tvc.set_vid_model(vid_model);
+        }
         self.boot_warp_frames = None;
         self.default_device_pending = false;
         self.loaded_tape = None;

@@ -211,20 +211,14 @@ impl SoundTimer {
         old_counter == 0x0F && self.sound_counter == 0 && self.interrupt_enabled()
     }
 
+    /// Emits the samples due in the next `cycles`. The output level cannot
+    /// change within a call, so the samples are counted rather than stepped
+    /// to one at a time; this runs after every instruction.
     fn render_audio(&mut self, cycles: u64) {
-        let mut remaining = cycles;
-        while remaining > 0 {
-            let cycles_until_sample =
-                ((CPU_CLOCK_HZ - self.sample_accum) + AUDIO_SAMPLE_RATE as u64 - 1)
-                    / AUDIO_SAMPLE_RATE as u64;
-            let step = remaining.min(cycles_until_sample.max(1));
-            self.sample_accum += step * AUDIO_SAMPLE_RATE as u64;
-            remaining -= step;
-
-            if self.sample_accum >= CPU_CLOCK_HZ {
-                self.sample_accum -= CPU_CLOCK_HZ;
-                self.push_sample();
-            }
+        self.sample_accum += cycles * AUDIO_SAMPLE_RATE as u64;
+        while self.sample_accum >= CPU_CLOCK_HZ {
+            self.sample_accum -= CPU_CLOCK_HZ;
+            self.push_sample();
         }
     }
 

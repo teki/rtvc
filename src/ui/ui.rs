@@ -2298,7 +2298,10 @@ PI                           — π (3.141592654)
             self.sound_preview_sent = 0;
             // The preview goes behind the sound already queued, so the
             // editor's play position starts when that has played.
-            let queued = self.audio.as_ref().map_or(0.0, |audio| audio.queued_seconds());
+            let queued = self
+                .audio
+                .as_ref()
+                .map_or(0.0, |audio| audio.queued_seconds());
             self.ide
                 .sound_preview_started(Instant::now() + Duration::from_secs_f64(queued));
         }

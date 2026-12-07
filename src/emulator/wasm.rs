@@ -345,13 +345,17 @@ impl WebHandle {
         // Without a saved choice, touch devices start in Fast frame: phones
         // have less headroom, and some (Safari with Lockdown Mode) run
         // WebAssembly without a compiler, where Interleaved misses 50 FPS.
+        // Game snapshots keep that model too, rather than switching phones
+        // to the Interleaved model they were saved in.
+        let touch = web_sys::window().is_some_and(|window| is_touch_device(&window));
         let vid_model = app_state_file
             .state
             .vid_model
-            .or_else(|| is_touch_device(&web_sys::window()?).then_some(VidModel::FastFrame));
+            .or_else(|| touch.then_some(VidModel::FastFrame));
         if let Some(vid_model) = vid_model {
             emu.set_vid_model(vid_model);
         }
+        emu.set_keep_vid_model_on_snapshot(touch);
         emu.set_fast_boot(app_state_file.state.fast_boot);
         emu.set_warp_loading(app_state_file.state.warp_loading);
         emu.set_default_device(app_state_file.state.default_device);

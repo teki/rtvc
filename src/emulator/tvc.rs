@@ -1209,7 +1209,7 @@ impl Tvc {
             let (instruction_time, instruction_frame_complete, _) =
                 self.step_instruction(sync_video);
 
-            if self.breakpoints.contains(&self.z80.state.pc) {
+            if !self.breakpoints.is_empty() && self.breakpoints.contains(&self.z80.state.pc) {
                 do_break = true;
             }
             if self.keyboard_wait_watch == Some(false) && self.at_keyboard_wait() {

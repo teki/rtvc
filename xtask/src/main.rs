@@ -490,6 +490,18 @@ try {
   throw error;
 }
 emu.loadSnapshot(snapshot);
+// The snapshot brings its own video model. Phones run Fast frame instead:
+// Safari there may have no WebAssembly compiler, where Interleaved misses
+// 50 FPS. `?vid=interleaved` or `?vid=fast-frame` chooses explicitly.
+const vidModel = new URLSearchParams(location.search).get("vid")
+  ?? (matchMedia("(pointer: coarse)").matches ? "fast-frame" : null);
+if (vidModel) {
+  try {
+    emu.setVidModel(vidModel);
+  } catch (error) {
+    console.warn(error);
+  }
+}
 
 const width = emu.screenWidth();
 const height = emu.screenHeight();

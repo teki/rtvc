@@ -86,6 +86,19 @@ watches for the keyboard wait loop instruction by instruction
 (`Tvc::watch_keyboard_wait`), and tests step a few hundred instructions
 (`idles_at_prompt`) before checking the PC.
 
+## Web Speed on Phones
+
+An iPhone 15 Pro Max in Safari (Lockdown Mode off) ran a tight JavaScript and
+WebAssembly loop about 16x and 9x slower than Mac Safari, and exactly as fast
+as the Mac's command-line JavaScriptCore with `--useJIT=false`: Safari there
+was running without its compiler. So `jsc --useJIT=false` with
+`examples/frame_bench.mjs` (see the development skill) predicts phone frame
+times; the phone measured a little slower (33 ms against 28 ms for an
+Interleaved frame). Native and V8 profiles still show where the time goes,
+but count WebAssembly instructions: an interpreter pays for every one, so
+per-pixel and per-instruction loops matter most. The egui UI adds its own
+cost on top in the full web build.
+
 ## Measuring Cassette Output
 
 To time what the ROM writes to tape, run `SAVE` in a headless emulator and

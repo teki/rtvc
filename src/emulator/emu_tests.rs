@@ -43,6 +43,25 @@ fn zipped_snapshot_round_trips() {
 }
 
 #[test]
+fn snapshot_sets_video_model_unless_kept() {
+    let mut saved = Emu::new(MachineType::standard(true, RomVersion::V1_2, false));
+    saved.load_roms();
+    saved.set_vid_model(VidModel::Interleaved);
+    let snapshot = saved.save_snapshot();
+
+    let mut emu = Emu::new(MachineType::standard(true, RomVersion::V1_2, false));
+    emu.set_vid_model(VidModel::FastFrame);
+    emu.load_snapshot(&snapshot).unwrap();
+    assert_eq!(emu.vid_model(), VidModel::Interleaved);
+
+    let mut phone = Emu::new(MachineType::standard(true, RomVersion::V1_2, false));
+    phone.set_vid_model(VidModel::FastFrame);
+    phone.set_keep_vid_model_on_snapshot(true);
+    phone.load_snapshot(&snapshot).unwrap();
+    assert_eq!(phone.vid_model(), VidModel::FastFrame);
+}
+
+#[test]
 fn snapshot_restores_selected_program() {
     let mut emu = Emu::new(MachineType::standard(true, RomVersion::V1_2, false));
     emu.progs = vec![

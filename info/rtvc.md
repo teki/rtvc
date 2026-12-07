@@ -321,8 +321,13 @@ whole 608 x 288 framebuffer from the current VRAM, palette, and CRTC state.
 This is faster and simpler but cannot reproduce raster changes made during the
 frame. Lightweight WASM constructors default to Fast frame. The full web build
 also starts in Fast frame on touch devices (`(pointer: coarse)`) when no video
-model has been saved; phone browsers, especially iOS Safari without its JIT,
-cannot run Interleaved at full speed. JavaScript can call
+model has been saved, and there snapshots keep the current model instead of
+the one saved in them. The lightweight player likewise switches touch devices
+to Fast frame after loading its snapshot; `?vid=interleaved` or
+`?vid=fast-frame` in its URL chooses explicitly. Phone browsers, especially iOS
+Safari without its JIT, cannot run Interleaved at full speed: without a JIT a
+frame takes about 28 ms in Interleaved and 8 ms in Fast frame (JavaScriptCore
+on an M-series Mac, see the development skill). JavaScript can call
 `setVidModel("interleaved")`; `simple` and `realistic` remain accepted aliases.
 
 ### Current CRTC policy
