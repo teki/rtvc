@@ -64,6 +64,9 @@ The C80 plans are a separate track: C80 is not part of the IDE yet.
   VT-DOS, host folder), the active `LOAD`/`SAVE` device in the status bar,
   choosing it through the class 5 selectors, and a boot default
   (implemented; [progress](devices-menu-progress.md))
+- [Web Joystick](web-joystick.md) — on-screen D-pad and gamepads on TVC
+  joystick rows 8 and 9 in both web bundles
+  (implemented; [progress](web-joystick-progress.md))
 - [Expansion Card Abstraction and Host File Device](expansion-cards-and-host-file-device.md)
   ([progress](expansion-cards-and-host-file-device-progress.md))
 - [Frame History Debugger](frame-history-debugger.md)

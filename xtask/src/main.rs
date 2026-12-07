@@ -158,6 +158,8 @@ fn bundle_web_full(out_dir: Option<&Path>) -> Result<(), String> {
         .map_err(|err| format!("failed to write app.js: {err}"))?;
     fs::write(bundle_dir.join("soft-keyboard.js"), SOFT_KEYBOARD_JS)
         .map_err(|err| format!("failed to write soft-keyboard.js: {err}"))?;
+    fs::write(bundle_dir.join("soft-joystick.js"), SOFT_JOYSTICK_JS)
+        .map_err(|err| format!("failed to write soft-joystick.js: {err}"))?;
     fs::write(bundle_dir.join("audio-worklet.js"), AUDIO_WORKLET_JS)
         .map_err(|err| format!("failed to write audio-worklet.js: {err}"))?;
     write_bundled_media_index(&bundle_dir)?;
@@ -266,6 +268,8 @@ fn write_web_bundle(workspace: &Path, bundle_dir: &Path) -> Result<(), String> {
         .map_err(|err| format!("failed to write app.js: {err}"))?;
     fs::write(bundle_dir.join("soft-keyboard.js"), SOFT_KEYBOARD_JS)
         .map_err(|err| format!("failed to write soft-keyboard.js: {err}"))?;
+    fs::write(bundle_dir.join("soft-joystick.js"), SOFT_JOYSTICK_JS)
+        .map_err(|err| format!("failed to write soft-joystick.js: {err}"))?;
     fs::write(bundle_dir.join("audio-worklet.js"), AUDIO_WORKLET_JS)
         .map_err(|err| format!("failed to write audio-worklet.js: {err}"))?;
 
@@ -471,6 +475,7 @@ Raw snapshots named snapshot.rtvcsnap are also supported.
 
 const APP_JS: &str = r#"import init, { WasmTvc } from "./rtvc.js?v=__RTVC_BUILD__";
 import { installSoftKeyboard, isSoftKeyEvent } from "./soft-keyboard.js?v=__RTVC_BUILD__";
+import { installJoystick } from "./soft-joystick.js?v=__RTVC_BUILD__";
 
 const canvas = document.getElementById("screen");
 const status = document.getElementById("status");
@@ -705,6 +710,15 @@ const softInput = installSoftKeyboard({
   },
 });
 
+installJoystick({
+  setJoystick(port, mask) {
+    emu.setJoystick(port, mask);
+  },
+  onInput() {
+    audio.resume();
+  },
+});
+
 for (const target of [canvas, softInput]) {
   target.addEventListener("keydown", onKeyDown);
   target.addEventListener("keyup", onKeyUp);
@@ -791,6 +805,9 @@ function frame(now) {
 draw();
 requestAnimationFrame(frame);
 "#;
+
+/// On-screen joystick and gamepad input shared by both web bundles.
+const SOFT_JOYSTICK_JS: &str = include_str!("soft-joystick.js");
 
 /// Phone soft-keyboard support shared by both web bundles.
 const SOFT_KEYBOARD_JS: &str = r#"// A canvas cannot bring up a phone's on-screen keyboard, so a hidden textarea
@@ -1097,6 +1114,7 @@ const WEB_FULL_INDEX_HTML: &str = r#"<!doctype html>
 
 const WEB_FULL_APP_JS: &str = r#"import init, { WebHandle } from "./rtvc.js?v=__RTVC_BUILD__";
 import { installSoftKeyboard, isSoftKeyEvent } from "./soft-keyboard.js?v=__RTVC_BUILD__";
+import { installJoystick } from "./soft-joystick.js?v=__RTVC_BUILD__";
 
 const DB_NAME = "rtvc";
 const DB_VERSION = 2;
@@ -1397,6 +1415,18 @@ function installKeyboard(canvas) {
       globalThis.rtvcAudioResume();
     },
   });
+  // Rust reports each frame whether a TVC in the Play view takes joystick
+  // input; joystick changes reach it through the keyboard event queue.
+  const joystick = installJoystick({
+    bottom: "28px",
+    setJoystick(port, mask) {
+      keyboardEvents.push({ type: "joy", port, mask });
+    },
+    onInput() {
+      globalThis.rtvcAudioResume();
+    },
+  });
+  globalThis.rtvcSetJoystickAvailable = (available) => joystick.setAvailable(available);
   canvas.addEventListener("pointerdown", () => {
     if (document.activeElement !== softInput) {
       canvas.focus();
@@ -1665,6 +1695,14 @@ mod tests {
             assert!(app_js.contains("isSoftKeyEvent(event)"));
         }
         assert!(SOFT_KEYBOARD_JS.contains("export function installSoftKeyboard"));
+        for app_js in [APP_JS, WEB_FULL_APP_JS] {
+            assert!(app_js.contains(r#"from "./soft-joystick.js?v=__RTVC_BUILD__""#));
+            assert!(app_js.contains("installJoystick({"));
+        }
+        assert!(SOFT_JOYSTICK_JS.contains("export function installJoystick"));
+        assert!(APP_JS.contains("emu.setJoystick(port, mask)"));
+        assert!(WEB_FULL_APP_JS.contains(r#"type: "joy", port, mask"#));
+        assert!(WEB_FULL_APP_JS.contains("globalThis.rtvcSetJoystickAvailable"));
         assert!(APP_JS.contains("frameSeconds = emu.lastFrameSeconds();"));
         assert!(APP_JS.contains("emu.typeText(text)"));
     }

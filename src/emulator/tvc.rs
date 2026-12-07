@@ -1027,7 +1027,14 @@ impl Tvc {
     pub fn focus_change(&mut self, has_focus: bool) {
         if !has_focus {
             self.bus.key.reset();
+            self.bus.key.release_joysticks();
         }
+    }
+
+    /// Sets the pressed bits (`key::JOY_*`) of joystick `port` (0 = row 8,
+    /// 1 = row 9).
+    pub fn set_joystick(&mut self, port: usize, mask: u8) {
+        self.bus.key.set_joystick(port, mask);
     }
 
     pub fn set_breakpoint(&mut self, addr: u16) {
@@ -1251,6 +1258,7 @@ impl Tvc {
             }
             self.frame_complete = true;
         }
+        self.bus.key.joystick_frame();
 
         do_break
     }

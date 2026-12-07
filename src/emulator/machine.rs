@@ -405,6 +405,13 @@ impl Machine {
         code
     }
 
+    /// Sets a TVC joystick port's pressed bits; other machines ignore it.
+    pub fn set_joystick(&mut self, port: usize, mask: u8) {
+        if let Self::Tvc(tvc) = self {
+            tvc.set_joystick(port, mask);
+        }
+    }
+
     pub fn focus_change(&mut self, has_focus: bool) {
         match self {
             Self::Tvc(tvc) => tvc.focus_change(has_focus),

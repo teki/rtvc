@@ -210,6 +210,14 @@ impl WasmTvc {
         self.typer.push_str(text);
     }
 
+    /// Sets the pressed bits of joystick `port` (0 = keyboard row 8, 1 = row
+    /// 9) in TVC column positions: 0x02 up, 0x04 down, 0x08 fire,
+    /// 0x10 accelerator, 0x20 right, 0x40 left.
+    #[wasm_bindgen(js_name = setJoystick)]
+    pub fn set_joystick(&mut self, port: usize, mask: u8) {
+        self.tvc.set_joystick(port, mask);
+    }
+
     #[wasm_bindgen(js_name = focusChange)]
     pub fn focus_change(&mut self, has_focus: bool) {
         if !has_focus {

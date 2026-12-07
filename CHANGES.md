@@ -4,6 +4,9 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+- Web on phones: an on-screen joystick (D-pad, Fire, Acc) and gamepad support
+  for both TVC joystick ports.
+
 ## v0.9.0 - 2026-12-05
 
 - Experimental IDE in the Developer view: projects, Build and Run, and image

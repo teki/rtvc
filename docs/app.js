@@ -1,5 +1,6 @@
-import init, { WebHandle } from "./rtvc.js?v=6b13a3b4";
-import { installSoftKeyboard, isSoftKeyEvent } from "./soft-keyboard.js?v=6b13a3b4";
+import init, { WebHandle } from "./rtvc.js?v=6b15414d";
+import { installSoftKeyboard, isSoftKeyEvent } from "./soft-keyboard.js?v=6b15414d";
+import { installJoystick } from "./soft-joystick.js?v=6b15414d";
 
 const DB_NAME = "rtvc";
 const DB_VERSION = 2;
@@ -186,7 +187,7 @@ async function createAudioSink(sampleRate) {
     context = new AudioContext();
   }
   try {
-    await context.audioWorklet.addModule("./audio-worklet.js?v=6b13a3b4");
+    await context.audioWorklet.addModule("./audio-worklet.js?v=6b15414d");
   } catch (error) {
     void context.close();
     throw error;
@@ -300,6 +301,18 @@ function installKeyboard(canvas) {
       globalThis.rtvcAudioResume();
     },
   });
+  // Rust reports each frame whether a TVC in the Play view takes joystick
+  // input; joystick changes reach it through the keyboard event queue.
+  const joystick = installJoystick({
+    bottom: "28px",
+    setJoystick(port, mask) {
+      keyboardEvents.push({ type: "joy", port, mask });
+    },
+    onInput() {
+      globalThis.rtvcAudioResume();
+    },
+  });
+  globalThis.rtvcSetJoystickAvailable = (available) => joystick.setAvailable(available);
   canvas.addEventListener("pointerdown", () => {
     if (document.activeElement !== softInput) {
       canvas.focus();
@@ -516,7 +529,7 @@ async function run() {
     return [];
   });
   const startupLaunch = loadStartupLaunch(bundledMedia);
-  await init({ module_or_path: "./rtvc_bg.wasm?v=6b13a3b4" });
+  await init({ module_or_path: "./rtvc_bg.wasm?v=6b15414d" });
   const canvas = document.getElementById("tvc_canvas");
   globalThis.rtvcStartupAudioError = await globalThis.rtvcAudioInit(44100);
   try {

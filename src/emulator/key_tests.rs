@@ -136,3 +136,78 @@ fn key_typer_holds_releases_and_separates_repeated_characters() {
     assert_eq!(typer.clear(), Some(7));
     assert_eq!(typer.step(), TypedKeyStep::Idle);
 }
+
+fn read(key: &mut Key, row: u8) -> u8 {
+    key.select_row(row);
+    key.read_row()
+}
+
+#[test]
+fn joystick_ports_clear_bits_on_rows_8_and_9() {
+    let mut key = Key::new();
+    key.set_joystick(0, JOY_UP | JOY_FIRE);
+    key.set_joystick(1, JOY_LEFT | JOY_ACCEL);
+    assert_eq!(read(&mut key, 8), !(JOY_UP | JOY_FIRE));
+    assert_eq!(read(&mut key, 9), !(JOY_LEFT | JOY_ACCEL));
+    assert_eq!(read(&mut key, 7), 0xFF);
+    assert_eq!(key.state, [0xFF; 11], "the key matrix itself is untouched");
+}
+
+#[test]
+fn joystick_mask_ignores_non_joystick_bits_and_ports() {
+    let mut key = Key::new();
+    key.set_joystick(0, 0xFF);
+    key.set_joystick(2, JOY_UP);
+    assert_eq!(read(&mut key, 8), !JOY_MASK, "Ins (column 0) stays a key");
+    assert_eq!(read(&mut key, 10), 0xFF);
+}
+
+#[test]
+fn joystick_and_arrow_key_combine_and_release_independently() {
+    let mut key = Key::new();
+    key.key_down(38); // Up arrow: row 8, column 1
+    key.set_joystick(0, JOY_UP | JOY_RIGHT);
+    for _ in 0..JOY_HOLD_FRAMES {
+        key.joystick_frame();
+    }
+    key.set_joystick(0, JOY_RIGHT);
+    assert_eq!(
+        read(&mut key, 8),
+        !(JOY_UP | JOY_RIGHT),
+        "arrow still holds Up"
+    );
+    key.key_up(38);
+    assert_eq!(read(&mut key, 8), !JOY_RIGHT);
+    key.reset();
+    assert_eq!(key.joystick(0), JOY_RIGHT, "machine reset keeps the stick");
+    key.release_joysticks();
+    assert_eq!(read(&mut key, 8), 0xFF);
+}
+
+#[test]
+fn joystick_tap_lasts_the_minimum_hold() {
+    let mut key = Key::new();
+    key.set_joystick(1, JOY_FIRE);
+    key.set_joystick(1, 0);
+    for _ in 0..JOY_HOLD_FRAMES {
+        assert_eq!(read(&mut key, 9), !JOY_FIRE, "a tap is still down");
+        key.joystick_frame();
+    }
+    assert_eq!(read(&mut key, 9), 0xFF);
+
+    key.set_joystick(1, JOY_FIRE);
+    for _ in 0..JOY_HOLD_FRAMES + 2 {
+        key.joystick_frame();
+    }
+    assert_eq!(
+        read(&mut key, 9),
+        !JOY_FIRE,
+        "a long press lasts while held"
+    );
+    key.set_joystick(1, 0);
+    assert_eq!(
+        read(&mut key, 9),
+        0xFF,
+        "and releases at once after the hold"
+    );
+}

@@ -390,7 +390,9 @@ The TVC has no Tab key. Ins is on F9 because Mac laptops have no Insert key
 and the key must not produce text (the mapping is text-based, so a character
 key would remove that character from the host layout). F9 is not reserved by
 the browser or the common desktop shells; Insert is an alias. The joystick
-accelerator (row 8/9, C4) and the row 9 joystick port have no host key.
+accelerator (row 8/9, C4) and the row 9 joystick port have no host key; on
+the web they are reachable through the on-screen joystick and gamepads (see
+[Web joystick](#web-joystick)).
 
 In the Developer view, the user must click the Screen pane to capture TVC input.
 Escape, focus loss, hiding the pane, or clicking another pane releases capture.
@@ -431,7 +433,44 @@ screen is centered above the keyboard. The keyboard button follows the same
 height. The hidden textarea sits at the top of the page so iOS never pans to
 reveal it.
 
-Bundled pages load `app.js`, `rtvc.js`, `soft-keyboard.js`, `rtvc_bg.wasm`, and
+### Web joystick
+
+Joystick input does not go through the host keymap. `Key` keeps a pressed
+column mask per joystick port (`set_joystick(port, mask)`, port 0 = row 8,
+port 1 = row 9, bits `JOY_*` in TVC column positions: 0x02 up, 0x04 down,
+0x08 fire, 0x10 accelerator, 0x20 right, 0x40 left) and clears those bits
+from the row when it is read, so a joystick and the arrow keys on row 8 never
+release each other. A newly pressed bit stays down for at least
+`JOY_HOLD_FRAMES` (three) emulated frames, counted at the end of
+`Tvc::run_for_a_frame`, so a tap released before the next frame still
+reaches the program. Focus loss releases the joysticks; a machine reset does
+not. Zx82 and Cpc ignore joystick input.
+
+Both web bundles load `soft-joystick.js`, which sends whole masks only when
+they change: the full web as `{type: "joy", port, mask}` in the
+`rtvcTakeKeyboardEvents` queue, the lightweight player through
+`WasmTvc.setJoystick`.
+
+- On touch screens (`pointer: coarse`) it draws a D-pad (eight directions from
+  the touch angle, with a neutral centre) at the bottom left and Fire and Acc
+  buttons at the bottom right. They use pointer capture, never take focus, and
+  hide while the phone keyboard is open. A button beside the keyboard button
+  shows or hides them; the choice is kept in `localStorage`
+  (`rtvc-touch-joystick`).
+- Gamepads are polled with `navigator.getGamepads()` each animation frame once
+  `gamepadconnected` fires (browsers list a pad only after a button press).
+  The standard mapping's D-pad or left stick (dead zone 0.5) gives the
+  directions, A or X fire, B or Y the accelerator. The first pad drives row 8,
+  the second row 9; the touch controls drive row 8 together with the first
+  pad.
+- `?joy=9` in the page URL moves the touch controls and the first pad to row
+  9.
+- In full web, Rust calls `rtvcSetJoystickAvailable` every frame: joystick
+  input is taken only for a TVC in the Play view with no File Manager or
+  Gamebase window open. Otherwise the controls hide and the sticks are
+  released.
+
+Bundled pages load `app.js`, `rtvc.js`, `soft-keyboard.js`, `soft-joystick.js`, `rtvc_bg.wasm`, and
 `audio-worklet.js` with a `?v=<build id>` query (a hex timestamp set when the
 bundle is written), because iOS Safari otherwise keeps running cached scripts
 after a new build is deployed.

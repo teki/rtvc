@@ -231,6 +231,12 @@ extern "C" {
     #[wasm_bindgen::prelude::wasm_bindgen(js_namespace = globalThis, js_name = rtvcFocusScreen)]
     fn web_focus_screen();
 
+    #[wasm_bindgen::prelude::wasm_bindgen(
+        js_namespace = globalThis,
+        js_name = rtvcSetJoystickAvailable
+    )]
+    fn web_set_joystick_available(available: bool);
+
     #[wasm_bindgen::prelude::wasm_bindgen(js_namespace = globalThis, js_name = rtvcSetUnsaved)]
     fn web_set_unsaved(unsaved: bool);
 
@@ -2447,8 +2453,22 @@ PI                           — π (3.141592654)
         });
     }
 
+    /// The on-screen joystick and gamepads drive a TVC in the Play view, with
+    /// no window over the screen.
+    #[cfg(target_arch = "wasm32")]
+    fn joystick_available(&self) -> bool {
+        self.emu.tvc().is_some()
+            && !self.workspace.is_developer()
+            && !self.file_manager.open
+            && !self.game_library.open
+    }
+
     #[cfg(target_arch = "wasm32")]
     fn handle_wasm_keyboard_events(&mut self) {
+        let joystick_available = self.joystick_available();
+        // app.js hides the overlay and sends released sticks when this
+        // turns false.
+        web_set_joystick_available(joystick_available);
         for event in web_take_keyboard_events().iter() {
             let event_type = js_sys::Reflect::get(&event, &wasm_bindgen::JsValue::from_str("type"))
                 .ok()
@@ -2509,6 +2529,20 @@ PI                           — π (3.141592654)
                     if self.machine_keys_enabled() {
                         self.emu.append_typed_text(&wasm_event_text(&event));
                     }
+                }
+                "joy" => {
+                    let number = |key: &str| {
+                        js_sys::Reflect::get(&event, &wasm_bindgen::JsValue::from_str(key))
+                            .ok()
+                            .and_then(|value| value.as_f64())
+                            .unwrap_or(0.0)
+                    };
+                    let mask = if joystick_available {
+                        number("mask") as u8
+                    } else {
+                        0
+                    };
+                    self.emu.set_joystick(number("port") as usize, mask);
                 }
                 "blur" => {
                     self.web_ctrl = false;

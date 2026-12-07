@@ -327,7 +327,11 @@ a képernyőképek és a kiválasztott játékarchívum igény szerint töltődi
 névszűrő nem érzékeny a kis- és nagybetűkre, a magyar ékezetes magánhangzókat
 pedig az ékezet nélküli megfelelőikkel azonosként kezeli; az ablak az Escape
 billentyűvel zárható be. A webes emulátor helyi CAS, DSK, ZIP és snapshot
-fájlokat is meg tud nyitni. A kisebb beállítások `localStorage`-ba kerülnek; a
+fájlokat is meg tud nyitni. Telefonon és táblagépen képernyős botkormány
+(iránykereszt, Fire, Acc) jelenik meg, amely a botkormány gombbal elrejthető,
+és mindkét webes változat kezeli a Bluetooth- vagy USB-játékvezérlőket is
+(egy gombnyomás után jelennek meg); a `?joy=9` URL-paraméter a második
+botkormány-csatlakozóra teszi őket. A kisebb beállítások `localStorage`-ba kerülnek; a
 legutóbbi kazetta- és lemezadatok IndexedDB-ben tárolódnak. A natív Gamebase
 média az aktív `rtvc.toml` melletti `rtvc-media/` könyvtárba kerül.
 

@@ -21,8 +21,28 @@ pub const TYPED_KEY_GAP_FRAMES: u32 = 1;
 
 type Mapping = (u8, u8, u8);
 
+/// Joystick column bits on keyboard rows 8 and 9 (a set bit is pressed).
+pub const JOY_UP: u8 = 1 << 1;
+pub const JOY_DOWN: u8 = 1 << 2;
+pub const JOY_FIRE: u8 = 1 << 3;
+pub const JOY_ACCEL: u8 = 1 << 4;
+pub const JOY_RIGHT: u8 = 1 << 5;
+pub const JOY_LEFT: u8 = 1 << 6;
+pub const JOY_MASK: u8 = JOY_UP | JOY_DOWN | JOY_FIRE | JOY_ACCEL | JOY_RIGHT | JOY_LEFT;
+/// Keyboard row of the first joystick port; the second is the next row.
+pub const JOY_FIRST_ROW: u8 = 8;
+/// Emulated frames a joystick press stays down at least, so a tap released
+/// before the next frame still reaches the program.
+pub const JOY_HOLD_FRAMES: u8 = TYPED_KEY_HOLD_FRAMES as u8;
+
 pub struct Key {
     state: [u8; 11],
+    /// Pressed joystick bits for rows 8 and 9, kept apart from the key
+    /// matrix so host keys and joysticks cannot release each other: the
+    /// bits the host holds, and per column the frames a press must still
+    /// last.
+    joy: [u8; 2],
+    joy_hold: [[u8; 8]; 2],
     row: u8,
     keymap: HashMap<u8, HashMap<u32, Mapping>>,
     is_mapped: HashSet<u32>,
@@ -36,6 +56,8 @@ impl Key {
     pub fn new() -> Self {
         let mut key = Key {
             state: [0xFF; 11],
+            joy: [0; 2],
+            joy_hold: [[0; 8]; 2],
             row: 0,
             keymap: HashMap::new(),
             is_mapped: HashSet::new(),
@@ -241,7 +263,57 @@ impl Key {
     }
 
     pub fn read_row(&self) -> u8 {
-        self.state.get(self.row as usize).copied().unwrap_or(0xFF)
+        let keys = self.state.get(self.row as usize).copied().unwrap_or(0xFF);
+        let joy = self
+            .row
+            .checked_sub(JOY_FIRST_ROW)
+            .map(|port| self.joystick(port as usize))
+            .unwrap_or(0);
+        keys & !joy
+    }
+
+    /// Sets the pressed bits (`JOY_*`) of joystick `port` (0 = row 8,
+    /// 1 = row 9). Bits outside [`JOY_MASK`] and unknown ports are ignored.
+    /// A newly pressed bit stays down for [`JOY_HOLD_FRAMES`] frames even if
+    /// released sooner.
+    pub fn set_joystick(&mut self, port: usize, mask: u8) {
+        let Some(joy) = self.joy.get_mut(port) else {
+            return;
+        };
+        let mask = mask & JOY_MASK;
+        let pressed = mask & !*joy;
+        *joy = mask;
+        for (col, hold) in self.joy_hold[port].iter_mut().enumerate() {
+            if pressed & (1 << col) != 0 {
+                *hold = JOY_HOLD_FRAMES;
+            }
+        }
+    }
+
+    /// The bits joystick `port` presents: those held, and recent presses
+    /// still within their minimum hold.
+    pub fn joystick(&self, port: usize) -> u8 {
+        let Some(&joy) = self.joy.get(port) else {
+            return 0;
+        };
+        let holding = self.joy_hold[port]
+            .iter()
+            .enumerate()
+            .filter(|(_, hold)| **hold > 0)
+            .fold(0, |bits, (col, _)| bits | (1 << col));
+        joy | holding
+    }
+
+    /// Counts down the minimum holds; call once per emulated frame.
+    pub fn joystick_frame(&mut self) {
+        for hold in self.joy_hold.iter_mut().flatten() {
+            *hold = hold.saturating_sub(1);
+        }
+    }
+
+    pub fn release_joysticks(&mut self) {
+        self.joy = [0; 2];
+        self.joy_hold = [[0; 8]; 2];
     }
 
     fn key_set(&mut self, row: u8, col: u8, down: bool) {

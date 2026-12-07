@@ -42,6 +42,12 @@ export class WasmTvc {
     saveSnapshot(): Uint8Array;
     screenHeight(): number;
     screenWidth(): number;
+    /**
+     * Sets the pressed bits of joystick `port` (0 = keyboard row 8, 1 = row
+     * 9) in TVC column positions: 0x02 up, 0x04 down, 0x08 fire,
+     * 0x10 accelerator, 0x20 right, 0x40 left.
+     */
+    setJoystick(port: number, mask: number): void;
     setVidModel(model: string): void;
     takeAudioSamples(): Float32Array;
     takeFrameComplete(): boolean;
@@ -90,6 +96,7 @@ export interface InitOutput {
     readonly wasmtvc_saveSnapshot: (a: number, b: number) => void;
     readonly wasmtvc_screenHeight: (a: number) => number;
     readonly wasmtvc_screenWidth: (a: number) => number;
+    readonly wasmtvc_setJoystick: (a: number, b: number, c: number) => void;
     readonly wasmtvc_setVidModel: (a: number, b: number, c: number, d: number) => void;
     readonly wasmtvc_takeAudioSamples: (a: number, b: number) => void;
     readonly wasmtvc_takeFrameComplete: (a: number) => number;
@@ -97,12 +104,12 @@ export interface InitOutput {
     readonly wasmtvc_vidModel: (a: number, b: number) => void;
     readonly webhandle_new: () => number;
     readonly webhandle_start: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_4649: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_4671: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_2416: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_2416_33: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_2418: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_2201: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_4653: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_4675: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_2420: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_2420_34: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_2422: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_2205: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;

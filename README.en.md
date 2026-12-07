@@ -346,7 +346,11 @@ with the web build and listed in its Tape and Disk menus; prefer ZIP so large
 disk images are committed compressed. Add `?run=<file>` to the page URL to
 start a game straight away, for example `index.html?run=lasersqd_tvc.zip`;
 `<file>` can be a bundled name, a path relative to the page, or a URL on a
-server that allows cross-origin requests. Small web preferences use
+server that allows cross-origin requests. On phones and tablets the web
+emulator shows an on-screen joystick (D-pad, Fire, Acc) that can be hidden
+with the joystick button, and Bluetooth or USB gamepads work in both web
+builds (press a button to wake one up); `?joy=9` moves them to the second
+joystick port. Small web preferences use
 `localStorage`; recent tape and disk bytes use IndexedDB. Gamebase media is
 saved under `gamebase/` in the rtvc root folder (`~/Documents/rtvc` on the
 desktop, browser storage on the web). Loading a Gamebase

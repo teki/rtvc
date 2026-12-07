@@ -526,6 +526,12 @@ impl Emu {
         self.typer.push_str(text);
     }
 
+    /// Sets a TVC joystick port's pressed bits (`key::JOY_*`; port 0 is
+    /// keyboard row 8, port 1 row 9).
+    pub fn set_joystick(&mut self, port: usize, mask: u8) {
+        self.machine.set_joystick(port, mask);
+    }
+
     pub fn focus_change(&mut self, has_focus: bool) {
         if !has_focus {
             self.release_timed_keys();

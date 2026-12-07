@@ -167,9 +167,10 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Web On Phones
 
-- [ ] On-screen joystick (D-pad and fire on matrix row 8) and a configurable
-  row of TVC keys, settable per game from the URL beside `?run=`.
-- [ ] Gamepad API input for the joystick rows 8 and 9.
+- [x] On-screen joystick (D-pad, Fire, Acc) and Gamepad API input for the
+  joystick rows 8 and 9 ([plan](.agents/plans/web-joystick.md)).
+- [ ] A configurable row of TVC key buttons for games that use keys instead of
+  the joystick, settable per game from the URL beside `?run=`.
 - [ ] Full web on narrow screens: Simple mode, larger UI scale, a collapsible
   menu bar, and a fullscreen button with landscape lock where supported.
 - [ ] Installable web app (manifest, offline service worker).
