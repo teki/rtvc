@@ -1132,6 +1132,82 @@ Any I/O access, read or write, to `0x50-0x57` toggles the cassette output
 flip-flop. Software controls the interval between toggles to generate the
 recording waveform.
 
+### Analog paths
+
+Both paths are on main board sheet 5 (HBA part names first, HBA-2 in
+brackets). The values match on both boards, except the input op-amp's
+supply.
+
+**Output.** `NMFCK` clocks a 74LS109 J-K flip-flop, `E7` (`J20`), with J high and
+K̄ low, so it toggles on the rising edge that ends the I/O access. Its `Q`
+drives a divider and filter into pin 1 of both tape connectors:
+
+```text
+Q --R9 (R34) 12k--+-- tape out (pin 1)
+                  |
+        R8 (R35) 1k to ground, C110 (C4) 47 nF to ground
+```
+
+An LS-TTL high level of about 3.4 V gives about 0.26 V at the connector; the
+manual quotes 200 mVpp. The source impedance is 12k‖1k = 923 Ohm, so the
+47 nF makes a first-order low-pass with τ = 43 µs (136 CPU cycles), a corner
+near 3.7 kHz. The output is unipolar (about 0 to 0.26 V), so the recorder's
+input coupling removes the DC.
+
+**Input.** Pin 3 of both connectors goes to a µA741 comparator with hysteresis,
+`A3` (`A7`):
+
+```text
+tape in (pin 3) --C9 (C10) 100n--R13 (R76) 12k--+-- inverting input
+                                                |
+                     R11 (R75) 12k to ground, C21 (C23) 4.7 nF to ground
+
+non-inverting input: R12 (R74) 12k to ground, R54 (R73) 1M from the output
+output --R10 (R72) 12k-- ECIN (status bit 5, through the sheet 10 buffer)
+```
+
+- **Band-pass.** The input divider halves the signal. With the 100 nF into
+  24 kOhm, it high-passes at about 66 Hz, before the recorder's own output
+  impedance is added. The 6 kOhm Thevenin source into 4.7 nF low-passes with
+  τ = 28 µs (88 cycles), a corner near 5.6 kHz.
+- **Inverted output.** The signal enters the inverting input, so `ECIN` is
+  the inverse of the tape signal's polarity. Recorders invert freely anyway,
+  and the ROM reader uses only transition intervals.
+- **Hysteresis.** Positive feedback through 1M against 12k sets the
+  thresholds at ±1.2 % of the op-amp's output swing, measured at the
+  inverting input; at the connector they are twice that, because of the
+  divider. HBA runs the op-amp from ±5 V: a swing of about ±3.5 V gives
+  about ±85 mV at the connector, a band of about 0.17 Vpp. HBA-2 runs it from
+  ±12 V: about ±10.5 V gives about ±250 mV, a band of about 0.5 Vpp. A signal
+  must exceed this band after filtering. The manual specifies 0.8-5 Vpp.
+- **Edge delay.** The µA741 slews at about 0.5 V/µs, so `ECIN` crosses the
+  TTL threshold some time after the comparator switches. On HBA that is about
+  10 µs rising and 4 µs falling; on HBA-2 about 24 µs and 18 µs. The rising
+  and falling delays differ, so each half period is lengthened or shortened
+  by a few µs, while a full period, rising edge to rising edge, keeps its
+  length. The delay is in addition to the filter's.
+
+**Speed limits.** These follow from the time constants, not from a
+measurement. One first-order stage delays an edge that follows a settled
+level by 0.69 τ. An edge that follows a short half period h comes earlier,
+by up to τ·e^(-h/τ)/2 roughly, so mixed half-period lengths become
+pattern-dependent jitter.
+
+- **Clean region.** With the output's τ = 136 cycles and the input's 88 cycles, half periods
+  above about 400 cycles (128 µs, tones below about 3.9 kHz) keep this jitter
+  to a few cycles. The ROM's shortest half period, 603 cycles for a 1 bit,
+  is about 4.4 output τ.
+- **Degradation.** Below about 200 cycles (64 µs, tones above about 7.8 kHz),
+  the recorded amplitude falls, and the edge shift grows to tens of cycles.
+  The input's hysteresis then needs a strong signal, and the slew delay of
+  the input comparator becomes a sizable part of each half period.
+- **The recorder.** Ordinary cassette decks pass up to about 8-12 kHz and add
+  wow, flutter and azimuth errors, so the recorder is often the tighter limit
+  for a turbo format. A practical ceiling is therefore half periods of
+  roughly 200-300 cycles, two to three times the ROM's speed, with the
+  shortest and longest half period kept far enough apart to survive the
+  jitter.
+
 ### Motor
 
 Port `0x05` bits 6 and 7 drive the cassette motor-control outputs. The tape

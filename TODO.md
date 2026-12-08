@@ -156,6 +156,15 @@ Open issues and planned improvements for the TVC emulator.
   position when a snapshot is loaded and the same tape inserted again. See
   the [TVC TZX Tape plan](.agents/plans/tvc-tzx-tape.md) (steps 1-7 done).
 
+- [ ] TVC tape audio input: feed live audio (line-in or microphone) and WAV
+  imports into `ECIN` through a model of the real input stage, instead of a
+  plain zero-crossing slicer. The model is the 66 Hz-5.6 kHz band-pass, the
+  comparator with hysteresis scaled to the input level, the inverted
+  polarity and the op-amp's slew delay, from the HBA (±5 V) or HBA-2 (±12 V)
+  values in [Cassette Interface](info/tvc.md#analog-paths). Optionally,
+  WAV export can pass the output through the 3.7 kHz output low-pass. Use it
+  to check how far turbo loaders can be pushed.
+
 - [ ] Stay on egui 0.33 until a later release is worth its size. egui 0.34+
   renders text with `skrifa`, `vello_cpu` and `harfrust`, adding about
   0.6 MB to the compressed full web download
