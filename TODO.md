@@ -45,6 +45,12 @@ Open issues and planned improvements for the TVC emulator.
   [progress record](.agents/plans/editors-progress.md).
   - Add a source-level debugger pane.
 
+- [ ] Music editor: one song format over several player engines (a 50 Hz
+  hardware-oscillator player for in-game music, Szalontai's 3-channel ADSR
+  player for title music), export to assembly (`INCMUS`) and BASIC, then
+  sound effects through the player and MIDI/MML import. See the
+  [Music Editor plan](.agents/plans/music-editor.md).
+
 - [ ] Finish remaining `rtvc-asm` timing and port build items.
   - Add cycle counting (`CYCLES`, instruction T-states, listing column) and
     `DELAY` per the

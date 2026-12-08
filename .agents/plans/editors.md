@@ -504,7 +504,8 @@ emits `NAME_LEN` and 4-byte entries for `TONE_SET` (duration, volume, pitch
 word, `DB 0` at the end); the player is a documented 17-line routine, not
 emitted code. Play renders through a fresh `SoundTimer` and mixes into the
 app's audio. Tunes (sequences of effects) and envelopes through the 4-bit
-DAC are left for later.
+DAC are left for later; music is planned in
+[Music Editor and Players](music-editor.md).
 
 ### Debugger
 
