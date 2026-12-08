@@ -1174,6 +1174,23 @@ buffered strobes, reset, and clocks, plus these per-slot signals (pinout in
 Port assignment is positional: the same card answers on `0x11` in slot 0 and on
 `0x21` in slot 1. Card firmware must therefore discover its own slot.
 
+### Bus request from a card
+
+A card can take the bus with `NBUSRQ`. On bus acknowledge the address, control
+and data buffers between the CPU and the rest of the board all float, so the
+card drives the buffered address bus and `NBMREQ`, `NBRD` and `NBWR`. That is
+not enough for a general DMA master (HBA and HBA-2 schematics, sheets 1, 3
+and 4):
+
+- The paging bits come from the buffered A14/A15, and RAS/CAS from `NBMREQ`
+  and the free-running clock, so user RAM is addressed and strobed correctly.
+- But the user RAM data inputs sit on the CPU's direct data bus, behind the
+  disabled transceiver, and the RAM write enable comes from the CPU's own
+  `/WR`. A card cannot write user RAM.
+- The system ROM, cartridge and EXT selects are qualified by the CPU's own
+  `/MREQ`, so a card cannot read them either.
+- DRAM refresh stops while the CPU holds the bus released.
+
 ### Interrupts and identification
 
 Each slot has one active-low status/interrupt bit in port `0x59`/`0x5D`.
@@ -1467,7 +1484,18 @@ with `n` carry the slot's own signal (slot 0-3); the others are bused.
 | A43 | NBRFSH | B43 | NBRD |
 
 The data bus on the slots is the buffered BD0-BD7, and the strobes are the
-buffered `NBIORQ`, `NBMREQ`, `NBRD`, `NBWR`, and `NBRFSH`. See
+buffered `NBIORQ`, `NBMREQ`, `NBRD`, `NBWR`, and `NBRFSH`.
+
+The table follows the user manual. The main board schematics differ on a few
+pins:
+
+- On the HBA board (32K, 64K), B16 and A17-A23 carry the CPU's direct data bus
+  D0 and D1-D7. A card should not rely on them: HBA-2 leaves them unconnected.
+- On the HBA-2 board (64K+), B8 is `DMA`, the inverted `NBUSAK` (high while
+  the CPU has released the bus). B5 (-5 V) and A34 (`NSLOWEXP`) are not
+  connected there.
+- The per-slot `INTn`, `IDNA`, `IDNB`, `NCLRINTn`, `NEXPn` and `NSLOTn` are
+  confirmed at B37, B36, B38, B35, B39 and A39. See
 [Connector signals](#connector-signals) for what the per-slot signals do. The
 video timing signals (HSYNC, VSYNC, BORDER, DEB, MUX, EC0-EC3, NVIDLSB) and
 `SOUND` let a card such as the video game module mix into the picture and
@@ -1478,6 +1506,34 @@ sound; the user manual does not describe them further.
 The user manual gives no pinout for the cartridge connector. A cartridge is a
 16 KiB ROM selected by `NCART`. It can request an opcode-fetch wait state
 through `FAST` on 32K and 64K boards.
+
+The main board schematics (sheet 11) show a 2 x 25 pin connector. Side B is
+the bottom row and side A the top row, and pin 25 is towards the front of the
+machine.
+
+| Pin | Signal | Pin | Signal |
+| --- | --- | --- | --- |
+| B1-B8 | ground | A1 | A3 |
+| B9 | - | A2 | A1 |
+| B10-B17 | +5 V | A3 | D7 |
+| B18-B22 | - | A4-A10 | D0-D6 |
+| B23 | `NCART` | A11-A13 | - |
+| B24 | `NRD` (HBA: CPU direct; HBA-2: buffered) | A14 | A5 |
+| B25 | `FAST` (HBA only) | A15 | A8 |
+| | | A16 | A12 |
+| | | A17 | A7 |
+| | | A18 | A6 |
+| | | A19 | A9 |
+| | | A20 | A11 |
+| | | A21 | A4 |
+| | | A22 | A10 |
+| | | A23 | A13 |
+| | | A24 | A2 |
+| | | A25 | A0 |
+
+The address lines are the buffered A0-A13. The data lines are the CPU's direct
+data bus on HBA and the buffered BD0-BD7 on HBA-2. There is no write strobe, no
+I/O select and no `NMREQ`: `NCART` already includes `NMREQ`.
 
 ## CAS Cassette Representation
 
