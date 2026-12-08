@@ -4,6 +4,12 @@ const MAX_BUFFERED_SAMPLES: usize = AUDIO_SAMPLE_RATE as usize;
 const AUDIO_OUTPUT_LEVEL: f32 = 0.25;
 const AUDIO_HIGHPASS_CUTOFF_HZ: f32 = 20.0;
 const SOUND_COUNTER_OUTPUT: u8 = 0x08;
+/// Conductance of each amplitude bit's ladder resistor in 1/MOhm, LSB first:
+/// 82k, 39k, 20k and 10k from the CD4001 outputs into the 12k load. Every
+/// resistor always sees either 0 V or +5 V, so the node voltage is the sum of
+/// the high bits' conductances over a fixed total: linear in these weights,
+/// which are only nearly binary.
+const DAC_CONDUCTANCE: [f32; 4] = [1000.0 / 82.0, 1000.0 / 39.0, 1000.0 / 20.0, 1000.0 / 10.0];
 
 /// Renders tones through the sound circuit as the ROM's `TONE_SET` sets
 /// them: each entry is a BASIC `PITCH` (`None` stops the oscillator), a
@@ -39,6 +45,9 @@ pub(crate) struct SoundTimer {
     running: bool,
     sound_counter: u8,
     sample_accum: u64,
+    /// The output level integrated over the sample in progress, in
+    /// level x (CPU cycles x sample rate).
+    sample_area: f64,
     filter_prev_input: f32,
     filter_prev_output: f32,
     samples: Vec<f32>,
@@ -55,6 +64,7 @@ impl SoundTimer {
             running: false,
             sound_counter: 0,
             sample_accum: 0,
+            sample_area: 0.0,
             filter_prev_input: 0.0,
             filter_prev_output: 0.0,
             samples: Vec::new(),
@@ -70,6 +80,7 @@ impl SoundTimer {
         self.running = false;
         self.sound_counter = 0;
         self.sample_accum = 0;
+        self.sample_area = 0.0;
         self.filter_prev_input = 0.0;
         self.filter_prev_output = 0.0;
         self.samples.clear();
@@ -212,28 +223,50 @@ impl SoundTimer {
     }
 
     /// Emits the samples due in the next `cycles`. The output level cannot
-    /// change within a call, so the samples are counted rather than stepped
-    /// to one at a time; this runs after every instruction.
+    /// change within a call; each sample is the mean level over its own
+    /// period, so edges between sample points (fast 1-bit and DAC players)
+    /// shape the output instead of aliasing. This runs after every
+    /// instruction.
     fn render_audio(&mut self, cycles: u64) {
-        self.sample_accum += cycles * AUDIO_SAMPLE_RATE as u64;
-        while self.sample_accum >= CPU_CLOCK_HZ {
-            self.sample_accum -= CPU_CLOCK_HZ;
-            self.push_sample();
+        let level = self.raw_sample() as f64;
+        let mut units = cycles * AUDIO_SAMPLE_RATE as u64;
+        while units > 0 {
+            let room = CPU_CLOCK_HZ - self.sample_accum;
+            if units < room {
+                self.sample_area += level * units as f64;
+                self.sample_accum += units;
+                return;
+            }
+            self.sample_area += level * room as f64;
+            units -= room;
+            let mean = (self.sample_area / CPU_CLOCK_HZ as f64) as f32;
+            self.sample_area = 0.0;
+            self.sample_accum = 0;
+            self.push_sample(mean);
         }
     }
 
-    fn push_sample(&mut self) {
+    fn push_sample(&mut self, raw: f32) {
         if self.samples.len() >= MAX_BUFFERED_SAMPLES {
             let overflow = self.samples.len() + 1 - MAX_BUFFERED_SAMPLES;
             self.samples.drain(..overflow);
         }
-        let raw = self.raw_sample();
         let sample = self.filter_sample(raw);
         self.samples.push(sample);
     }
 
+    /// The `SOUND` level for an amplitude value, 0.0 to 1.0.
+    fn dac_level(amplitude: u8) -> f32 {
+        let total: f32 = DAC_CONDUCTANCE.iter().sum();
+        let on: f32 = (0..4)
+            .filter(|bit| amplitude & (1 << bit) != 0)
+            .map(|bit| DAC_CONDUCTANCE[bit])
+            .sum();
+        on / total
+    }
+
     fn raw_sample(&self) -> f32 {
-        let level = self.amplitude as f32 / 15.0 * AUDIO_OUTPUT_LEVEL;
+        let level = Self::dac_level(self.amplitude) * AUDIO_OUTPUT_LEVEL;
         if self.oscillator_enabled() {
             if !self.running {
                 return 0.0;
@@ -272,6 +305,7 @@ impl SoundTimer {
         w.u64(self.sample_accum);
         w.u32(self.filter_prev_input.to_bits());
         w.u32(self.filter_prev_output.to_bits());
+        w.u64(self.sample_area.to_bits());
     }
 
     pub(crate) fn read_snapshot(
@@ -304,7 +338,71 @@ impl SoundTimer {
         } else {
             0.0
         };
+        self.sample_area = if r.remaining() > 0 {
+            f64::from_bits(r.u64()?)
+        } else {
+            0.0
+        };
         self.samples.clear();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dac_levels_follow_the_resistor_ladder() {
+        assert_eq!(SoundTimer::dac_level(0), 0.0);
+        assert_eq!(SoundTimer::dac_level(15), 1.0);
+        // 82k/39k/20k/10k are only nearly binary: 7 sits above 7/15 and
+        // 8 below 8/15.
+        assert!(SoundTimer::dac_level(7) > 7.0 / 15.0);
+        assert!(SoundTimer::dac_level(8) < 8.0 / 15.0);
+        for v in 1..16 {
+            assert!(SoundTimer::dac_level(v) > SoundTimer::dac_level(v - 1));
+        }
+    }
+
+    #[test]
+    fn a_pulse_shorter_than_a_sample_is_averaged_not_dropped() {
+        let mut timer = SoundTimer::new();
+        // Direct DAC mode: the amplitude register alone sets the level.
+        timer.write_control(0x0F);
+        timer.write_low(0xFF);
+        let per_sample = CPU_CLOCK_HZ / AUDIO_SAMPLE_RATE as u64; // 70 cycles
+        timer.advance(per_sample * 10);
+        timer.write_amplitude(15 << 2);
+        timer.advance(per_sample / 2);
+        timer.write_amplitude(0);
+        timer.advance(per_sample * 10);
+        let raw: Vec<f32> = timer.take_samples();
+        // The pulse covers half a sample period, perhaps split over two
+        // samples; their sum keeps its area (the high-pass barely acts).
+        let area: f32 = raw.iter().filter(|s| **s > 0.001).sum();
+        let expected = AUDIO_OUTPUT_LEVEL * (per_sample / 2) as f32 * AUDIO_SAMPLE_RATE as f32
+            / CPU_CLOCK_HZ as f32;
+        assert!(
+            (area - expected).abs() < 0.005,
+            "area {area}, expected {expected}"
+        );
+    }
+
+    #[test]
+    fn snapshot_keeps_the_partial_sample() {
+        let mut timer = SoundTimer::new();
+        timer.write_control(0x0F);
+        timer.write_low(0xFF);
+        timer.write_amplitude(15 << 2);
+        timer.advance(1234);
+        let mut w = crate::snapshot::Writer::new();
+        timer.write_snapshot(&mut w);
+        let bytes = w.into_inner();
+        let mut restored = SoundTimer::new();
+        let mut r = crate::snapshot::Reader::new(&bytes);
+        restored.read_snapshot(&mut r).unwrap();
+        assert_eq!(restored.sample_area.to_bits(), timer.sample_area.to_bits());
+        assert_eq!(restored.sample_accum, timer.sample_accum);
     }
 }

@@ -456,13 +456,14 @@ fn debug_run_to_interrupt_advances_fast_frame_crtc() {
 #[test]
 fn sound_oscillator_outputs_square_wave_when_enabled() {
     let mut tvc = Tvc::new(true);
-    tvc.bus.write_port(0x04, 0xFE);
+    // Divisor 0xF00: a 763 Hz tone, well below the Nyquist limit.
+    tvc.bus.write_port(0x04, 0x00);
     tvc.bus.write_port(0x05, 0x1F);
     tvc.bus.write_port(0x06, 0x3C);
     tvc.bus.read_port(0x5B);
 
     let sample_cycles = CPU_CLOCK_HZ / tvc.sound_sample_rate() as u64 + 1;
-    tvc.bus.advance_sound_timer(10 * sample_cycles);
+    tvc.bus.advance_sound_timer(200 * sample_cycles);
     let samples = tvc.take_audio_samples();
 
     assert!(samples.iter().any(|sample| *sample > 0.0));
@@ -472,12 +473,13 @@ fn sound_oscillator_outputs_square_wave_when_enabled() {
 #[test]
 fn sound_oscillator_starts_after_programming_without_instart() {
     let mut tvc = Tvc::new(true);
-    tvc.bus.write_port(0x04, 0xFE);
+    // Divisor 0xF00: a 763 Hz tone, well below the Nyquist limit.
+    tvc.bus.write_port(0x04, 0x00);
     tvc.bus.write_port(0x05, 0x1F);
     tvc.bus.write_port(0x06, 0x3C);
 
     let sample_cycles = CPU_CLOCK_HZ / tvc.sound_sample_rate() as u64 + 1;
-    tvc.bus.advance_sound_timer(10 * sample_cycles);
+    tvc.bus.advance_sound_timer(200 * sample_cycles);
     let samples = tvc.take_audio_samples();
 
     assert!(samples.iter().any(|sample| *sample > 0.0));

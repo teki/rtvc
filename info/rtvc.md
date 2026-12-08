@@ -352,9 +352,17 @@ limited or deferred.
 - the shared sound interrupt;
 - phase restart on reads from `0x5B`/`0x5F`.
 
-The core generates mono 44.1 kHz `f32` PCM and applies a small DC-blocking
-high-pass filter to approximate the AC-coupled output path. Pending PCM is
-bounded to one second.
+The core generates mono 44.1 kHz `f32` PCM. Each sample is the mean of the
+`SOUND` level over its own period: the level is integrated cycle-exactly
+between sample points rather than point-sampled, so edges between samples
+(PWM and fast DAC players) keep their area instead of aliasing, and
+ultrasonic tones average out as on real hardware. The levels use the
+resistor ladder's conductance weights (`info/tvc.md`, Analog output stage)
+rather than an exact binary ramp. A 20 Hz DC-blocking high-pass then
+approximates the AC-coupled output. The board's 43 kHz pole is not modelled,
+and neither is the TV's FM de-emphasis, because it depends on the receiver.
+The partial-sample integral is saved in snapshots. Pending PCM is bounded to
+one second.
 
 Native output uses `cpal`, duplicates mono to all host channels, converts to the
 selected sample format, and performs lightweight resampling when 44.1 kHz is

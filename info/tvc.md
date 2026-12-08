@@ -1053,6 +1053,40 @@ The amplitude stage is unipolar; the output is AC coupled, so a static DAC
 level produces no lasting signal. The sound also reaches the RF modulator and
 pin 5 of the composite video connector.
 
+### Analog output stage
+
+The amplitude stage is a resistor DAC driven by four CD4001 NOR gates
+(HBA `B3`, HBA-2 `A3`). Each gate has one input on the latched amplitude
+bit and the other on the gated square wave, which is held low in direct DAC
+mode. Each gate output feeds one resistor into a common node with 12 kOhm to
+ground; that node is the `SOUND` signal. The Benedek–Monok text gives
+1.2 kOhm, but the schematic sheet reads 12 kOhm.
+
+```text
+port 0x06 bit 2   82 kOhm   (LSB)
+port 0x06 bit 3   39 kOhm
+port 0x06 bit 4   20 kOhm
+port 0x06 bit 5   10 kOhm   (MSB)
+load              12 kOhm to ground
+```
+
+Every resistor always sees either 0 V or +5 V, so the loading is the same for
+every code, and the level is proportional to the summed conductance of the high
+bits. The weights are 12.2 : 25.6 : 50 : 100 instead of an exact 12.5 : 25 : 50 : 100,
+so the 16 steps are nearly but not exactly even. Code 15 is about 3.5 V, ignoring the
+CMOS output resistance. The node's source impedance is about 3.7 kOhm.
+
+The only capacitor on the main board at `SOUND` is a small filter to ground
+next to the AV connector: HBA-2 `C11`, 1 nF; the matching HBA `C107` has no
+value printed. With the 3.7 kOhm source, this is a pole near 43 kHz, so the
+signal leaving the computer is still essentially square. The visible rounding
+and droop come from outside: the RF path enters the modulator (HBC board,
+TDA5660 FM sound input) through the series `C2`–`R8` coupling, and the TV's
+FM sound receiver applies its standard de-emphasis (50 µs in PAL regions)
+and its own AC coupling. The AV connector feeds the monitor's audio input
+directly, so only that input's coupling applies. The HBC drawings carry no
+component values.
+
 ### Timer restart and interrupt
 
 Reading port `0x5B` or `0x5F`:
