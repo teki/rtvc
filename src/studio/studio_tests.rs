@@ -105,6 +105,50 @@ fn asm_builds_read_incgfx_images_from_the_store() {
 }
 
 #[test]
+fn asm_builds_play_incmus_songs_with_the_built_in_players() {
+    let files = MemoryRoot::new();
+    let root = env!("CARGO_MANIFEST_DIR");
+    for (song, player, start) in [
+        (
+            "tier0-demo.mus",
+            "tvcmus0.inc",
+            "LD HL,TIER0DEMO\n  CALL MUS0_START\n",
+        ),
+        (
+            "adsr-demo.mus",
+            "tvc3ch_adsr.inc",
+            "LD HL,ADSRDEMO\n  LD BC,ADSRDEMO_BPM*MUS3_STEP_KBPM/1000\n  CALL MUS3_START\n",
+        ),
+    ] {
+        let text = std::fs::read(format!("{root}/coding/music/{song}")).unwrap();
+        files.insert(&format!("A/music/{song}"), text).unwrap();
+        let mut source = String::from("  BASIC_START\n");
+        if player == "tvc3ch_adsr.inc" {
+            for name in ["IRQ_ENTER", "IRQ_LEAVE", "TICK_ENTER", "TICK_LEAVE"] {
+                source.push_str(&format!("  MACRO MUS3_{name}\n  ENDM\n"));
+            }
+        }
+        source.push_str(&format!(
+            "  {start}  RET\n  INCLUDE \"{player}\"\n  INCMUS \"../music/{song}\"\n"
+        ));
+        let out = build(&files, "A/src/game.asm", &source)
+            .unwrap_or_else(|err| panic!("{song}: {err:?}"));
+        let symbols = out.symbols.unwrap();
+        assert!(symbols.contains("_ENGINE = "), "{symbols}");
+        assert!(symbols.contains("_SIZE = "), "{symbols}");
+    }
+    // A song error points into the .mus file.
+    files
+        .insert(
+            "A/music/bad.mus",
+            b"song S\nsection a\nH4\nplay a\n".to_vec(),
+        )
+        .unwrap();
+    let err = build(&files, "A/src/game.asm", "  INCMUS \"../music/bad.mus\"\n").unwrap_err();
+    assert_eq!((err.file.as_str(), err.line), ("A/music/bad.mus", Some(3)));
+}
+
+#[test]
 fn asm_build_labels_skip_constants() {
     let files = crate::files::MemoryRoot::new();
     let source = "VALUE EQU 5\n  ORG 4000H\nSTART: LD A,VALUE\nLOOP: JR LOOP\n";

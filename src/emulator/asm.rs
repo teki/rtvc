@@ -24,6 +24,8 @@ pub enum AsmFileKind {
     Graphics,
     /// `INCSFX`: `.sfx` sound effect source.
     Sound,
+    /// `INCMUS`: `.mus` song source.
+    Music,
 }
 
 /// File access for `INCLUDE`, `INCBIN`, `IMPORT`, `INCGFX` and `INCSFX`.
@@ -221,6 +223,8 @@ enum Statement {
     IncgfxFile(String),
     /// `INCSFX`, replaced by the effects' tables when the source is loaded.
     IncsfxFile(String),
+    /// `INCMUS`, replaced by the song's data when the source is loaded.
+    IncmusFile(String),
     /// `IMPORT` before its file is read.
     ImportFile {
         path: String,
@@ -550,6 +554,7 @@ pub fn assemble_program_with(
             | Statement::IncbinFile { .. }
             | Statement::IncgfxFile(_)
             | Statement::IncsfxFile(_)
+            | Statement::IncmusFile(_)
             | Statement::ImportFile { .. } => {
                 unreachable!("files are read when the source is loaded")
             }
@@ -625,6 +630,7 @@ pub fn assemble_program_with(
             | Statement::IncbinFile { .. }
             | Statement::IncgfxFile(_)
             | Statement::IncsfxFile(_)
+            | Statement::IncmusFile(_)
             | Statement::ImportFile { .. } => {
                 unreachable!("files are read when the source is loaded")
             }
@@ -920,10 +926,13 @@ impl SourceLoader<'_> {
                 };
                 out.push(line);
             }
-            statement @ (Statement::IncgfxFile(_) | Statement::IncsfxFile(_)) => {
+            statement @ (Statement::IncgfxFile(_)
+            | Statement::IncsfxFile(_)
+            | Statement::IncmusFile(_)) => {
                 let (kind, path) = match statement {
                     Statement::IncgfxFile(path) => (AsmFileKind::Graphics, path),
                     Statement::IncsfxFile(path) => (AsmFileKind::Sound, path),
+                    Statement::IncmusFile(path) => (AsmFileKind::Music, path),
                     _ => unreachable!(),
                 };
                 let (name, bytes) = self.read(&line, &path, kind)?;
@@ -945,6 +954,16 @@ impl SourceLoader<'_> {
                         file: Some(name.clone()),
                     })?;
                     crate::gfx::asm_lines(&image)
+                } else if kind == AsmFileKind::Music {
+                    let file_error = |err: crate::music::MusicError| AsmError {
+                        message: err.message,
+                        line: Some(err.line),
+                        file: Some(name.clone()),
+                    };
+                    let song = crate::music::parse(&text).map_err(file_error)?;
+                    let stem = name.rsplit(['/', '\\']).next().unwrap_or(&name);
+                    let stem = stem.split('.').next().unwrap_or(stem);
+                    crate::music_play::incmus_lines(&song, stem).map_err(file_error)?
                 } else {
                     let sounds = crate::sfx::parse(&text).map_err(|err| AsmError {
                         message: err.message,
@@ -1117,6 +1136,7 @@ impl SourceLoader<'_> {
             AsmFileKind::Symbols => "IMPORT",
             AsmFileKind::Graphics => "INCGFX",
             AsmFileKind::Sound => "INCSFX",
+            AsmFileKind::Music => "INCMUS",
         };
         let Some(files) = self.files else {
             return Err(line.error(AsmError::new(format!(
@@ -1262,6 +1282,7 @@ const RESERVED_WORDS: &[&str] = &[
     "INCBIN",
     "INCGFX",
     "INCSFX",
+    "INCMUS",
     "IMPORT",
     "BREAK",
     "STRUCT",
@@ -1356,9 +1377,13 @@ fn keep_loaded_files(original: &Statement, copy: &mut Statement) {
             *copy = Statement::Import(entries.clone());
         }
         // The included lines follow the INCLUDE, INCGFX or INCSFX line already.
-        (_, Statement::Include(_) | Statement::IncgfxFile(_) | Statement::IncsfxFile(_)) => {
-            *copy = Statement::Empty
-        }
+        (
+            _,
+            Statement::Include(_)
+            | Statement::IncgfxFile(_)
+            | Statement::IncsfxFile(_)
+            | Statement::IncmusFile(_),
+        ) => *copy = Statement::Empty,
         _ => {}
     }
 }
@@ -1537,6 +1562,10 @@ fn parse_statement(source: &str, labels: &[String]) -> Result<Statement, AsmErro
         "INCSFX" => match split_operands(rest)?.as_slice() {
             [path] => Ok(Statement::IncsfxFile(parse_path(path)?)),
             _ => Err(AsmError::new("INCSFX requires one quoted path")),
+        },
+        "INCMUS" => match split_operands(rest)?.as_slice() {
+            [path] => Ok(Statement::IncmusFile(parse_path(path)?)),
+            _ => Err(AsmError::new("INCMUS requires one quoted path")),
         },
         "IMPORT" => match split_operands(rest)?.as_slice() {
             [path] => Ok(Statement::ImportFile {

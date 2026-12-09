@@ -16,6 +16,8 @@ Release notes start here. Older release history is intentionally not backfilled.
   will not play. The IDE edits `.mus` files in a music editor (piano roll,
   sections, instruments with presets, scale lock) and plays them in the
   emulator (from a row, with channels muted).
+- New `INCMUS "song.mus"` assembler directive; the music players are built
+  in for `INCLUDE`.
 - New `rtvc-mus3` packs songs for Szalontai's three-channel player (ported
   in `coding/lib/`), 3-15 times smaller.
 

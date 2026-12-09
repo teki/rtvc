@@ -4,7 +4,7 @@ Plan: [music-editor.md](music-editor.md).
 
 ## Status
 
-Steps 1-5 of the implementation order are done:
+Steps 1-6 of the implementation order are done:
 
 - `3ch_adsr` ported ([coding/lib/tvc3ch_adsr.inc](../../coding/lib/tvc3ch_adsr.inc),
   `9e23d1c`): port `06H` fix, 303 Hz tick with a 16-bit tempo fraction,
@@ -27,6 +27,10 @@ Steps 1-5 of the implementation order are done:
   sections, play order and loop, instrument presets and per-engine fields,
   scale lock, undo; Space plays from the selected row. Checked in the web
   build: new song, place and hold notes, the written text, play from row.
+- `INCMUS` (2026-12-10): emits a song's data for its engine with
+  `NAME_ENGINE`, `NAME_DATA`, `NAME_SIZE` (and `NAME_BPM` for `3ch_adsr`);
+  the players are built in for `INCLUDE` in the IDE and `rtvc-asm`. Tested
+  by building both demo songs as IDE projects.
 - Both players run in tests on a bare Z80 against the score
   (`player_plays_the_demo_score`, `player_plays_the_compiled_rows`).
 
@@ -56,4 +60,6 @@ Steps 1-5 of the implementation order are done:
 - Step 5 leftovers: a chord helper that fills channels 2-3 under a melody
   note; show the playing row (the program could publish its row); copy and
   paste of row ranges.
-- Steps 6-9: `INCMUS`, BASIC export, effects through the player, importers.
+- Steps 7-9: BASIC export, effects through the player, importers.
+- `INCMUS` does not print `rtvc-mus`'s engine warnings (the assembler has
+  no warnings); the IDE editor shows them.

@@ -52,7 +52,7 @@ Options:
 | `-d <NAME=VALUE>`, `--define <NAME=VALUE>` | Replace `%NAME%` placeholders in assembly code before assembly. Repeat for multiple values; a missing placeholder value is an error. |
 | `--no-breakpoints` | Leave [`BREAK`](#breakpoints) marks out of the output. |
 | `--entry <symbol>` | With `--format cas`, the label the copy stub jumps to; defaults to `START`, or the first byte. |
-| `-I <dir>`, `--include-dir <dir>` | Also look for `INCLUDE`, `INCBIN`, `INCGFX`, `INCSFX`, and `IMPORT` files in `dir`, after the directory of the file that names them. Repeat for several directories. |
+| `-I <dir>`, `--include-dir <dir>` | Also look for `INCLUDE`, `INCBIN`, `INCGFX`, `INCSFX`, `INCMUS`, and `IMPORT` files in `dir`, after the directory of the file that names them. Repeat for several directories. The music players `tvcmus0.inc` and `tvc3ch_adsr.inc` are built in: `INCLUDE` finds them when no directory has them. |
 | `-o <path>`, `--output <path>` | Write output to a file; omitted means stdout. |
 | `-`, as input path | Read source from stdin. |
 
@@ -192,6 +192,7 @@ Supported directives:
 | `INCBIN` | `INCBIN "path"[, offset[, length]]` | Emits the bytes of a file. |
 | `INCGFX` | `INCGFX "image.gfx"` | Emits the sprites of a `.gfx` image as TVC video bytes, with size constants. |
 | `INCSFX` | `INCSFX "sounds.sfx"` | Emits the effects of a `.sfx` file as tone tables for the ROM's `TONE_SET`. |
+| `INCMUS` | `INCMUS "song.mus"` | Emits a `.mus` song (or effects) as data for its engine's player, with constants. |
 | `IMPORT` | `IMPORT "module.toml"[, PREFIX]` | Defines the symbols of another module's TOML output. |
 | `BREAK` | `BREAK` | Marks the next instruction as a debugger breakpoint. See [Breakpoints](#breakpoints). |
 | `STRUCT`, `ENDS` | `STRUCT name[, base]` … `ENDS` | Defines a size and field offsets; emits no bytes. See [Structures](#structures). |
@@ -488,6 +489,35 @@ GLYPH:  INCBIN "font.bin", 64*3, 64      ; offset 192, 64 bytes
 
   The first tone starts between two interrupts, so it is heard for up to a
   tick less, as with BASIC's `SOUND`.
+- `INCMUS "song.mus"` emits a `.mus` song, the format the IDE's music
+  editor writes ([rtvc.md](rtvc.md#music-songs)), as data for the player
+  its `engine=` names. The labels start with the song's name (`song TUNE`
+  gives `TUNE`), or with the file's name for a file of effects only:
+  `NAME_ENGINE` (0 Tier 0, 1 `3ch_adsr`), `NAME_DATA` and `NAME_SIZE` (the
+  data's first byte and length) and `NAME`, the song header the player
+  starts. Tier 0 also gives each instrument as `NAME_I_INST` (for
+  `MUS0_SFX`); `3ch_adsr` gives `NAME_BPM`. Notes outside the engine's
+  range move by octaves, and what an engine does not play is left out, as
+  `rtvc-mus` warns. Errors point at the `.mus` line. The players are built
+  in, so a program needs only the two directives:
+
+  ```asm
+          INCLUDE "tvcmus0.inc"   ; Tier 0: beside BASIC and the firmware
+  START:  LD HL,TUNE
+          CALL MUS0_START         ; hooks the 50 Hz interrupt and plays
+          ...
+          LD HL,TUNE_I_BANG
+          CALL MUS0_SFX           ; an effect over the music
+          ...
+          CALL MUS0_STOP
+          INCMUS "tune.mus"
+  ```
+
+  For `3ch_adsr` define its four `MUS3_*` hook macros (empty) before the
+  `INCLUDE`, and start it with `DI`, `LD HL,TUNE`,
+  `LD BC,TUNE_BPM*MUS3_STEP_KBPM/1000` and `CALL MUS3_START`. It owns the
+  interrupt and the alternate registers, IX and IY while it plays; the
+  include file lists its rules.
 - A relative path is looked up next to the file that names it, then in
   each `-I` directory in order. An absolute path is used as it is.
 - Lines from included files are listed in the TOML `files` array and

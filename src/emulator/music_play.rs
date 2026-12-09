@@ -13,7 +13,7 @@
 
 use crate::asm::{AsmFileKind, AsmFiles, assemble_program_with, tvc_cas_payload};
 use crate::cas::{TVC_CAS_LOAD_ADDR, TVC_CAS_TYPE_BASIC, encode_tvc_cas};
-use crate::music::{CHANNELS, Cell, Engine, Section, Song};
+use crate::music::{CHANNELS, Cell, Engine, MusicError, Section, Song};
 use crate::{mus0, mus3};
 
 const TIER0_PLAYER: &str = include_str!("../../coding/lib/tvcmus0.inc");
@@ -150,6 +150,74 @@ fn start_row(song: &Song, options: PlayOptions) -> Option<(usize, usize)> {
         .position(|r| r.line >= line)
         .unwrap_or(0);
     Some((index, row))
+}
+
+/// The player include files built into rtvc, by name: `INCLUDE` finds
+/// them when the project or the include path has no file of that name.
+pub fn library_file(name: &str) -> Option<&'static str> {
+    match name.rsplit(['/', '\\']).next()? {
+        "tvcmus0.inc" => Some(TIER0_PLAYER),
+        "tvc3ch_adsr.inc" => Some(ADSR3_PLAYER),
+        _ => None,
+    }
+}
+
+/// The value of `NAME_ENGINE` for each engine.
+pub fn engine_number(engine: Engine) -> u8 {
+    match engine {
+        Engine::Tier0 => 0,
+        Engine::Adsr3 => 1,
+    }
+}
+
+/// The assembler lines `INCMUS` emits for `.mus` text, each with its
+/// `.mus` line. The labels start with the song's name, or `fallback`
+/// (the file's name) for a file without one: `NAME` is the song header,
+/// `NAME_ENGINE` the engine (0 Tier 0, 1 `3ch_adsr`), `NAME_SIZE` the
+/// data's bytes; `3ch_adsr` songs also get `NAME_BPM`.
+pub fn incmus_lines(song: &Song, fallback: &str) -> Result<Vec<(usize, String)>, MusicError> {
+    let label = if song.name.is_empty() {
+        fallback
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_uppercase()
+                } else {
+                    '_'
+                }
+            })
+            .collect::<String>()
+    } else {
+        song.name.to_ascii_uppercase()
+    };
+    if label.is_empty() || label.starts_with(|c: char| c.is_ascii_digit()) {
+        return crate::music::err(1, format!("`{label}` cannot start labels; name the song"));
+    }
+    let data = match song.engine {
+        Engine::Tier0 => mus0::emit_asm(song, &label)?,
+        Engine::Adsr3 => {
+            if song.play.is_empty() {
+                return crate::music::err(
+                    song.line.max(1),
+                    "3ch_adsr needs a song (a `play` line); effects are Tier 0 only",
+                );
+            }
+            let packed = mus3::pack(&mus3::rows_from_song(song));
+            mus3::emit_asm(&packed, &label, mus3::song_bpm(song))
+        }
+    };
+    let at = song.line.max(1);
+    let mut lines = vec![
+        (
+            at,
+            format!("{label}_ENGINE EQU {}", engine_number(song.engine)),
+        ),
+        (at, format!("{label}_DATA:")),
+    ];
+    lines.extend(data.lines().map(|text| (at, text.to_string())));
+    lines.push((at, format!("{label}_END:")));
+    lines.push((at, format!("{label}_SIZE EQU {label}_END-{label}_DATA")));
+    Ok(lines)
 }
 
 struct Files<'a> {

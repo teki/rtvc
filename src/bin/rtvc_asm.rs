@@ -214,7 +214,8 @@ fn usage(program: &str) -> String {
 }
 
 /// Reads `INCLUDE`, `INCBIN` and `IMPORT` files. A relative path is looked
-/// up next to the file that names it, then in each `-I` directory.
+/// up next to the file that names it, then in each `-I` directory, then
+/// among the built-in music players (`tvcmus0.inc`, `tvc3ch_adsr.inc`).
 struct CliFiles<'a> {
     include_dirs: &'a [PathBuf],
     defines: &'a BTreeMap<String, String>,
@@ -236,6 +237,12 @@ impl AsmFiles for CliFiles<'_> {
                 .collect()
         };
         let Some(found) = candidates.iter().find(|candidate| candidate.is_file()) else {
+            // The music players are built in.
+            if kind == AsmFileKind::Source
+                && let Some(text) = rtvc_core::music_play::library_file(path)
+            {
+                return Ok((path.to_string(), text.as_bytes().to_vec()));
+            }
             let searched: Vec<_> = candidates
                 .iter()
                 .map(|candidate| candidate.display().to_string())

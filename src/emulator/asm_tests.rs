@@ -1516,6 +1516,45 @@ fn incsfx_emits_tone_tables() {
 }
 
 #[test]
+fn incmus_emits_song_data_and_constants() {
+    let files = MemFiles::new(&[
+        (
+            "song.mus",
+            b"song tune\ninstrument lead\nvol 15 | 9\nsection a\nC4 lead x2\nplay a\n",
+        ),
+        (
+            "fx.mus",
+            b"instrument bang priority=3 note=C2\nvol 15 8 0\n",
+        ),
+        ("fx3.mus", b"song S engine=3ch_adsr\ninstrument bang\n"),
+    ]);
+    let program = assemble_with("MUSIC: INCMUS \"song.mus\"\n", &files).unwrap();
+    assert_eq!(program.symbols["MUSIC"], 0x8000);
+    assert_eq!(program.symbols["TUNE_DATA"], 0x8000);
+    assert_eq!(program.symbols["TUNE"], 0x8000);
+    assert_eq!(program.symbols["TUNE_ENGINE"], 0);
+    assert_eq!(
+        usize::from(program.symbols["TUNE_SIZE"]),
+        program.bytes.len()
+    );
+    assert_eq!(program.bytes[..2], [6, 6]);
+    // Data lines map to the song line.
+    assert!(
+        program
+            .lines
+            .iter()
+            .filter(|l| l.file == 1)
+            .all(|l| l.line == 1)
+    );
+    // Effects only: labels from the file name.
+    let program = assemble_with(" INCMUS \"fx.mus\"\n", &files).unwrap();
+    assert_eq!(program.symbols["FX_I_BANG"], 0x8000);
+    let err = assemble_with(" INCMUS \"fx3.mus\"\n", &files).unwrap_err();
+    assert!(err.to_string().starts_with("fx3.mus:1:"), "{err}");
+    assert!(assemble_with(" INCMUS\n", &files).is_err());
+}
+
+#[test]
 fn incgfx_errors_point_into_the_gfx_file() {
     let files = MemFiles::new(&[
         ("bad.gfx", b"mode 2\nsprite A 8x1\n..2.....\n"),

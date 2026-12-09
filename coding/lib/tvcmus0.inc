@@ -3,8 +3,8 @@
 ; One hardware tone channel, updated from the firmware's 50 Hz interrupt, so
 ; BASIC, the keyboard, TIME and ROM calls keep working while it plays. It
 ; costs about 1230 T per tick (2% of the CPU) with music and drums. Songs
-; and effects come from rtvc-mus0
-; (cargo run --bin rtvc-mus0 -- song.mus -o song.inc).
+; and effects are .mus files: INCMUS "song.mus" emits their data, or
+; rtvc-mus writes it (cargo run --bin rtvc-mus -- song.mus -o song.inc).
 ;
 ; Two voices share the channel: the music voice, and an overlay voice for
 ; drums (from the song) and game effects. While the overlay plays it is what
@@ -12,12 +12,12 @@
 ; overlay ends. An overlay replaces the one playing only if its priority is
 ; the same or higher.
 ;
-; Usage (INCLUDE "tvcmus0.inc" with `rtvc-asm -I coding/lib`):
+; Usage (INCLUDE "tvcmus0.inc": built into rtvc-asm and the IDE):
 ;
-;       LD HL,SONG              ; rtvc-mus0 song header
+;       LD HL,SONG              ; song header (the song's name)
 ;       CALL MUS0_START         ; hooks the interrupt, starts the music
 ;       ...
-;       LD HL,SONG_I_BANG       ; any rtvc-mus0 instrument
+;       LD HL,SONG_I_BANG       ; any instrument of the file
 ;       CALL MUS0_SFX           ; play it once on the overlay voice
 ;       ...
 ;       CALL MUS0_MUSIC_OFF     ; music off; effects still play
@@ -37,7 +37,7 @@
 ;   printer bits of port 06H and the motor bits of port 05H from the
 ;   firmware's mirrors, and leaves the timer interrupt (port 05H bit 5) off.
 ;
-; Data formats (what rtvc-mus0 writes):
+; Data formats (what INCMUS and rtvc-mus write):
 ;
 ; Song header:  DB speed, speed2          ; ticks per row, alternating (groove)
 ;               DW instruments, order, loop, blocks

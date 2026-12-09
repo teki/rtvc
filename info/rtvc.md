@@ -1115,6 +1115,14 @@ and the volume and pitch lists as text for Tier 0). A key and scale
 (major, minor, pentatonic) snap new notes and shade notes outside it.
 Engine warnings show under the controls.
 
+Programs include songs with `INCMUS "song.mus"`
+([assembler.md](assembler.md)): the assembler parses the file and emits the
+same data the IDE plays (`music_play::incmus_lines`), with `NAME_ENGINE`
+and `NAME_SIZE`. The players `tvcmus0.inc` and `tvc3ch_adsr.inc` are built
+into the binary (`music_play::library_file`): the IDE's and `rtvc-asm`'s
+file readers return them for `INCLUDE` when the project or include path
+has no file of that name, so a project can override them with its own copy.
+
 The IDE does not show the player's CPU cost: choosing the engine is the
 cost choice, and each engine's cost is stated with it (`rtvc-mus` prints
 it). For measuring, the idle loop (67 T) counts in a 16-bit word at

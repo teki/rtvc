@@ -36,11 +36,11 @@
 ; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 ; SOFTWARE.
 ;
-; Usage (INCLUDE "tvc3ch_adsr.inc" with `rtvc-asm -I coding/lib`):
+; Usage (INCLUDE "tvc3ch_adsr.inc": built into rtvc-asm and the IDE):
 ;
 ;       DI
-;       LD HL,SONG                      ; packed song (rtvc-mus3 output)
-;       LD BC,500*MUS3_STEP_KBPM/1000   ; tempo: BPM 1-3000
+;       LD HL,SONG                      ; packed song (INCMUS or rtvc-mus3)
+;       LD BC,SONG_BPM*MUS3_STEP_KBPM/1000 ; tempo: BPM 1-3000
 ;       CALL MUS3_START                 ; hooks 0038H, enables interrupts
 ;       ...
 ;       CALL MUS3_STOP                  ; silence, restore the interrupt
@@ -49,7 +49,8 @@
 ; DISZ, FISZ, GISZ, AISZ sharps), SKIP (keep playing), MUTE, FRQINCxx or
 ; FRQDECxx (bend the playing note). ADSRxx before a note sets that channel's
 ; decay length. DB LOOP ends the song. BPM 500 is one row per 20 ms, the rate
-; of the SID conversions. rtvc-mus3 packs such a file for this player:
+; of the SID conversions. INCMUS "song.mus" packs a .mus song (engine=3ch_adsr)
+; and defines SONG_BPM from its speed. rtvc-mus3 packs a row file:
 ;
 ;       cargo run --bin rtvc-mus3 -- song.txt -o song.inc --label SONG
 ;

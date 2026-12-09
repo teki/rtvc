@@ -228,6 +228,7 @@ The user gives a start line number. The export writes a block there:
    helper for three channels and showing the playing row.
 6. `INCMUS` and the include files; document in
    [info/assembler.md](../../info/assembler.md).
+   Done 2026-12-10 ([progress](music-editor-progress.md)).
 7. BASIC export.
 8. Sound effects through the player.
 9. Importers (MML/ABC, MIDI).

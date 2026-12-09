@@ -174,19 +174,19 @@ struct StoreFiles<'a> {
 }
 
 impl AsmFiles for StoreFiles<'_> {
-    fn read(
-        &self,
-        path: &str,
-        from: &str,
-        _kind: AsmFileKind,
-    ) -> Result<(String, Vec<u8>), String> {
+    fn read(&self, path: &str, from: &str, kind: AsmFileKind) -> Result<(String, Vec<u8>), String> {
         let wanted = resolve(files::parent(from), path)
             .ok_or_else(|| format!("'{path}' is outside the root folder"))?;
-        let bytes = self
-            .files
-            .read(&wanted)
-            .map_err(|err| format!("cannot read '{path}' ({wanted}): {err}"))?;
-        Ok((wanted, bytes))
+        match self.files.read(&wanted) {
+            Ok(bytes) => Ok((wanted, bytes)),
+            Err(err) => match crate::music_play::library_file(path) {
+                // The music players are built in.
+                Some(text) if kind == AsmFileKind::Source => {
+                    Ok((path.to_string(), text.as_bytes().to_vec()))
+                }
+                _ => Err(format!("cannot read '{path}' ({wanted}): {err}")),
+            },
+        }
     }
 }
 

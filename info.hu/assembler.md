@@ -47,7 +47,7 @@ kimenet a szabványos kimenetre kerül.
 | `-d <NÉV=ÉRTÉK>`, `--define <NÉV=ÉRTÉK>` | Fordítás előtt lecseréli az assembly kódban lévő `%NÉV%` helyőrzőket. Többször is megadható; a hiányzó érték hiba. |
 | `--no-breakpoints` | Kihagyja a kimenetből a [`BREAK`](#töréspontok) jelöléseket. |
 | `--entry <szimbólum>` | `--format cas` esetén a címke, amelyre a másolórutin ugrik; alapértéke `START`, vagy az első bájt. |
-| `-I <könyvtár>`, `--include-dir <könyvtár>` | Az `INCLUDE`, `INCBIN`, `INCGFX`, `INCSFX` és `IMPORT` fájlokat a megnevező fájl könyvtára után ebben a könyvtárban is keresi. Többször is megadható. |
+| `-I <könyvtár>`, `--include-dir <könyvtár>` | Az `INCLUDE`, `INCBIN`, `INCGFX`, `INCSFX`, `INCMUS` és `IMPORT` fájlokat a megnevező fájl könyvtára után ebben a könyvtárban is keresi. Többször is megadható. A `tvcmus0.inc` és a `tvc3ch_adsr.inc` zenelejátszó beépített: az `INCLUDE` akkor is megtalálja, ha egyik könyvtárban sincs. |
 | `-o <útvonal>`, `--output <útvonal>` | Kimeneti fájl. |
 | `-` bemenetként | Olvasás a szabványos bemenetről. |
 
@@ -175,6 +175,7 @@ FILL:   LD B,C
 | `INCBIN` | `INCBIN "útvonal"[, eltolás[, hossz]]` | Egy fájl bájtjait írja ki. |
 | `INCGFX` | `INCGFX "kép.gfx"` | Egy `.gfx` kép sprite-jait TVC videóbájtokként írja ki, méretkonstansokkal. |
 | `INCSFX` | `INCSFX "hangok.sfx"` | Egy `.sfx` fájl hangeffektusait hangtáblákként írja ki a ROM `TONE_SET` rutinjához. |
+| `INCMUS` | `INCMUS "dal.mus"` | Egy `.mus` dalt (vagy effektusokat) ír ki a motorja lejátszójának adataként, konstansokkal. |
 | `IMPORT` | `IMPORT "modul.toml"[, ELŐTAG]` | Egy másik modul TOML kimenetének szimbólumait definiálja. |
 | `BREAK` | `BREAK` | A következő utasítást hibakereső-töréspontnak jelöli. Lásd: [Töréspontok](#töréspontok). |
 | `STRUCT`, `ENDS` | `STRUCT név[, bázis]` … `ENDS` | Méretet és mezőeltolásokat definiál; bájtot nem ír. Lásd: [Struktúrák](#struktúrák). |
@@ -481,6 +482,36 @@ GLYPH:  INCBIN "font.bin", 64*3, 64      ; 192-es eltolás, 64 bájt
 
   Az első hang két megszakítás között indul, ezért legfeljebb egy ütemmel
   rövidebben szól, ahogy a BASIC `SOUND` utasításánál is.
+- Az `INCMUS "dal.mus"` egy `.mus` dalt ír ki (ezt a formátumot írja az IDE
+  zeneszerkesztője) az `engine=` által megnevezett lejátszó adataként. A
+  címkék a dal nevével kezdődnek (`song DAL` esetén `DAL`), csak
+  effektusokat tartalmazó fájlnál a fájl nevével: `NÉV_ENGINE` (0 Tier 0,
+  1 `3ch_adsr`), `NÉV_DATA` és `NÉV_SIZE` (az adatok első bájtja és
+  hossza), valamint `NÉV`, a dal fejléce, amelyet a lejátszó indít. A
+  Tier 0 minden hangszert `NÉV_I_HANGSZER` címkével ad meg (a `MUS0_SFX`
+  rutinhoz), a `3ch_adsr` a `NÉV_BPM` konstanst is definiálja. A motor
+  tartományán kívüli hangok oktávokkal tolódnak, és ami a motor nem
+  játszik, kimarad, ahogy az `rtvc-mus` figyelmeztet. A hibák a `.mus`
+  sorára mutatnak. A lejátszók beépítettek, így egy programnak elég a két
+  direktíva:
+
+  ```asm
+          INCLUDE "tvcmus0.inc"   ; Tier 0: a BASIC és a firmware mellett
+  START:  LD HL,DAL
+          CALL MUS0_START         ; ráköt az 50 Hz-es megszakításra és lejátssza
+          ...
+          LD HL,DAL_I_BUMM
+          CALL MUS0_SFX           ; effektus a zene fölött
+          ...
+          CALL MUS0_STOP
+          INCMUS "dal.mus"
+  ```
+
+  A `3ch_adsr` esetén az `INCLUDE` előtt definiáld a négy `MUS3_*`
+  makrót (üresen), és indítsd `DI`, `LD HL,DAL`,
+  `LD BC,DAL_BPM*MUS3_STEP_KBPM/1000` és `CALL MUS3_START` utasításokkal.
+  Lejátszás közben övé a megszakítás, a másodlagos regiszterek, az IX és
+  az IY; a szabályait az include fájl sorolja fel.
 - A relatív útvonalat a fordító az őt megnevező fájl mellett, majd sorban
   minden `-I` könyvtárban keresi. Az abszolút útvonal változatlanul
   használatos.
