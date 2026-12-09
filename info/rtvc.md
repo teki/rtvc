@@ -1047,6 +1047,31 @@ the original tape order, SHA-256 provenance, and TVC bridge mapping hints.
 Use `-` as the input path to read from standard input. If `-o` is omitted, the
 TOML is written to standard output.
 
+## Tier 0 Music Player
+
+`cargo run --bin rtvc-mus0 -- song.mus -o song.inc [--label SONG]` compiles a
+Tier 0 song or effects file for
+[coding/lib/tvcmus0.inc](../coding/lib/tvcmus0.inc). The format and compiler
+are in [src/emulator/mus0.rs](../src/emulator/mus0.rs); its module comment is
+the format reference, and
+[coding/music/tier0-demo.mus](../coding/music/tier0-demo.mus) is an example.
+Instruments have a volume list (one entry per 20 ms tick, `VxN` for N ticks,
+`|` for the loop start) and a pitch list (semitones and fine steps per tick,
+`n` for noise); chords are arpeggio pitch lists. Rows of a section are a note,
+`.` (hold) or `-` (rest), with an instrument name, `*drum` instruments and
+`xN`. `play` lists the sections, with `loop=`. A file without `play` holds
+only instruments, for effects.
+
+The player hooks the firmware's 50 Hz interrupt by changing the `JP` target
+at `003EH` in the `0038H` stub, so it runs after the stub maps U0 U1 U2 SYS
+and continues into the ROM handler: BASIC, the keyboard and ROM calls keep
+working. It ticks only when port `59H` bit 4 shows the cursor interrupt. Two
+voices share the channel: music, and an overlay for drums and `MUS0_SFX`
+effects with priorities. Each tick writes ports `04H`-`06H`, keeping the
+mode and printer bits of `06H` and the motor bits of `05H` from the
+firmware's mirrors. It takes about 1900 T per tick with music and drums
+(3% of the CPU); the player is about 1 KB, the demo song 369 bytes.
+
 ## Music Song Packing
 
 `cargo run --bin rtvc-mus3 -- song.txt -o song.inc [--label SONG]` packs a

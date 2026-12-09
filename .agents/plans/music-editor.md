@@ -67,6 +67,15 @@ the song with the real Z80 player for playback.
      shrink 3-15 times (Commando 40 KB to 6 KB), so all of them fit,
      and playback is unchanged. A song from the editor would be packed the
      same way.
+   - Tier 0 written as [coding/lib/tvcmus0.inc](../../coding/lib/tvcmus0.inc)
+     (2026-12-09) with `rtvc-mus0` and its text format
+     ([src/emulator/mus0.rs](../../src/emulator/mus0.rs)), a first version
+     of the song format below for one engine. First version: instruments
+     with volume and pitch lists (loops, arpeggio, vibrato as fine steps,
+     slide, noise), sections and play order with loop, groove, drums and
+     effects on an overlay voice with priorities. Not yet: echo,
+     slide-to-note, a release phase, `.sfx` files as effects. Measured:
+     about 1900 T per tick (3%) with music and drums.
 3. **Sound effects in the player** come after both engines play music.
    `.sfx` effects play through the music player: on Tier 0 an effect takes
    the channel and the music resumes after it; on a 3-channel engine an

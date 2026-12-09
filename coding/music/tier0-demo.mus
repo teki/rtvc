@@ -1,0 +1,58 @@
+; tier0-demo.mus: an original demo tune and three game effects for the
+; Tier 0 player (coding/lib/tvcmus0.inc). One row is 6 ticks (120 ms).
+
+song TIER0DEMO speed=6
+
+; melody: a short attack, then vibrato after 7 ticks
+instrument lead
+vol 14 13 12 11 10 | 10
+pitch 0 0 0 0 0 0 0 | 0:1 0:2 0:1 0 0:-1 0:-2 0:-1 0
+
+; chords as fast arpeggios
+instrument minor
+vol 12 11 10 | 9
+pitch | 0 3 7 12
+instrument major
+vol 12 11 10 | 9
+pitch | 0 4 7 12
+
+; drums take the channel for a few ticks, then the melody is heard again
+instrument kick priority=1 note=C3
+vol 15 13 10 6 0
+pitch 0 -4 -8 -12 -16
+instrument snare priority=1 note=C5
+vol 14 11 8 5 2
+pitch n n n n n
+instrument hat priority=1 note=C7
+vol 8 4
+pitch n n
+
+; game effects (MUS0_SFX); a higher priority wins over drums
+instrument bang priority=5 note=C3
+vol 15 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1
+pitch n
+instrument coin priority=4 note=B5
+vol 13x3 12x10 9 6 3
+pitch 0 0 0 5
+instrument zap priority=4 note=C6 slide=-5
+vol 14x12 10 6 3
+
+section chords
+A3 minor *kick x4 . *snare x4
+F3 major *kick x4 . *snare x4
+C4 major *kick x4 . *snare x4
+E3 major *kick x4 . *snare x2 . *snare x2
+
+section verse
+A4 lead *kick x2  C5 x2  E5 *snare x2  D5 *hat x2
+C5 *kick x2  B4 x2  A4 *snare x4
+G4 *kick x2  B4 x2  D5 *snare x2  C5 *hat x2
+B4 *kick x2  A4 x2  G#4 *snare x2  - x2
+
+section answer
+E5 lead *kick x2  D5 x2  C5 *snare x2  B4 *hat x2
+A4 *kick x2  C5 x2  E5 *snare x4
+F5 *kick x2  E5 x2  D5 *snare x2  B4 *hat x2
+A4 *kick x6  - *snare x2
+
+play chords verse answer chords verse answer loop=chords

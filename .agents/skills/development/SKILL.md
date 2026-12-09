@@ -329,6 +329,13 @@ This skill provides step-by-step instructions and references for compiling, exec
   - Writes each `.cas` beside its source, replacing the extension.
   - Accepts multiple inputs and converts all of them. Files with any other extension are printed and skipped.
 
+- **Compile a Tier 0 song for coding/lib/tvcmus0.inc and build the demo:**
+  ```bash
+  cargo run --bin rtvc-mus0 -- coding/music/tier0-demo.mus -o target/coding/tier0/song.inc
+  cargo run --bin rtvc-asm -- --format cas -I coding/lib -I target/coding/tier0 coding/tvcmus0-demo.asm -o target/coding/tier0-demo.cas
+  ```
+  - Tests are `cargo test --lib mus0`.
+
 - **Pack a `3ch_adsr` song for coding/lib/tvc3ch_adsr.inc:**
   ```bash
   cargo run --bin rtvc-mus3 -- song.txt -o path/to/songdir/song.inc
