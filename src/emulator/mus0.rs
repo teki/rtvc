@@ -509,12 +509,15 @@ fn parse_rows(
     Ok(())
 }
 
-/// The player's volume table for an instrument.
+/// The player's volume table for an instrument. A loop over one volume
+/// becomes a 63-tick repeat that jumps to itself, so a held note does not
+/// jump every tick.
 pub fn vol_table(instrument: &Instrument) -> Result<Vec<u8>, Mus0Error> {
     let mut out = Vec::new();
     let mut loop_offset = None;
+    let single_loop = instrument.vol_loop == Some(instrument.vol.len() - 1);
     for (index, &(v, ticks)) in instrument.vol.iter().enumerate() {
-        if instrument.vol_loop == Some(index) {
+        if instrument.vol_loop == Some(index) && !single_loop {
             loop_offset = Some(out.len());
         }
         out.push(v);
@@ -525,12 +528,13 @@ pub fn vol_table(instrument: &Instrument) -> Result<Vec<u8>, Mus0Error> {
             rest -= n;
         }
     }
+    if single_loop {
+        loop_offset = Some(out.len());
+        out.push(VOL_REPEAT + 63);
+    }
     match loop_offset {
         Some(offset) if offset > 126 => {
-            return err(
-                instrument.line,
-                "the volume loop starts too far in (126 bytes)",
-            );
+            return err(instrument.line, "the volume loop starts too far in (126 bytes)");
         }
         Some(offset) => out.push(VOL_JUMP + offset as u8),
         None => out.push(END),
@@ -548,7 +552,11 @@ pub fn pitch_table(instrument: &Instrument) -> Result<Vec<u8>, Mus0Error> {
         });
         out.push(fine as u8);
     }
-    match instrument.pitch_loop {
+    // A loop over one entry is the same as holding it.
+    let pitch_loop = instrument
+        .pitch_loop
+        .filter(|&index| index + 1 < instrument.pitch.len());
+    match pitch_loop {
         Some(index) if index * 2 > 255 => {
             return err(instrument.line, "the pitch loop starts too far in");
         }

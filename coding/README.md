@@ -35,7 +35,7 @@ cargo run --bin rtvc-asm -- --format cas -I coding/lib -I path/to/songdir coding
 
 [lib/tvcmus0.inc](lib/tvcmus0.inc) is the Tier 0 music and effects player
 of the music editor plan: one tone channel driven from the firmware's 50 Hz
-interrupt, so it plays beside BASIC or a game for about 3% of the CPU.
+interrupt, so it plays beside BASIC or a game for about 2% of the CPU.
 [tvcmus0-demo.asm](tvcmus0-demo.asm) plays
 [music/tier0-demo.mus](music/tier0-demo.mus) (keys 1-3 effects, M music,
 ESC back to BASIC with the music playing, Q stop):

@@ -2,7 +2,7 @@
 ;
 ; One hardware tone channel, updated from the firmware's 50 Hz interrupt, so
 ; BASIC, the keyboard, TIME and ROM calls keep working while it plays. It
-; costs about 1900 T per tick (3% of the CPU) with music and drums. Songs
+; costs about 1230 T per tick (2% of the CPU) with music and drums. Songs
 ; and effects come from rtvc-mus0
 ; (cargo run --bin rtvc-mus0 -- song.mus -o song.inc).
 ;
@@ -78,45 +78,143 @@ MUS0_PORT06_MIRROR:     EQU     0B13H
 MUS0_NOTE_LOW:          EQU     24                      ; first note in the table (C1)
 MUS0_NOTE_COUNT:        EQU     85                      ; C1-C8
 
-; voice fields (IX offsets)
+; voice fields (offsets from M0_MUSIC / M0_FX), in the order
+; M0_VOICE_START fills them
 V_ON:                   EQU     0                       ; 0 = silent
 V_NOTE:                 EQU     1
 V_PRIO:                 EQU     2
 V_SLIDE:                EQU     3
-V_VTAB:                 EQU     4                       ; word
-V_VPOS:                 EQU     6
-V_VREP:                 EQU     7
-V_VOL:                  EQU     8
-V_PTAB:                 EQU     9                       ; word
-V_PPOS:                 EQU     11
-V_SEMI:                 EQU     12
-V_FINE:                 EQU     13
-V_ACC:                  EQU     14
-V_ONESHOT:              EQU     15                      ; ends at the volume table's end
-V_DIV:                  EQU     16                      ; word: divisor this tick
-V_SIZE:                 EQU     18
+V_VTAB:                 EQU     4                       ; word: volume table
+V_VCUR:                 EQU     6                       ; word: next volume entry
+V_VREP:                 EQU     8
+V_VOL:                  EQU     9
+V_PTAB:                 EQU     10                      ; word: pitch table
+V_PCUR:                 EQU     12                      ; word: next pitch entry
+V_SEMI:                 EQU     14
+V_FINE:                 EQU     15
+V_ACC:                  EQU     16
+V_DIRTY:                EQU     17                      ; divisor needs computing
+V_ONESHOT:              EQU     18                      ; ends at the volume table's end
+V_DIV:                  EQU     19                      ; word: divisor
+V_SIZE:                 EQU     21
+
+;------------------------------------------------------------------
+; Advance one voice by a tick and update its divisor when its pitch
+; changed. Expanded once per voice, so every field is a fixed address.
+; While the byte at HIDDEN is not 0 the voice is not heard, and the divisor
+; waits. Changes AF, BC, DE, HL.
+;------------------------------------------------------------------
+                        MACRO   M0_VOICE_TICK VOICE, HIDDEN
+                        ld      a,(VOICE+V_ON)
+                        or      a
+                        jp      z,.done
+                        ld      hl,VOICE+V_VREP         ; volume
+                        ld      a,(hl)
+                        or      a
+                        jr      z,.vread
+                        dec     (hl)
+                        jr      .pitch
+.vread:                 ld      hl,(VOICE+V_VCUR)
+.vnext:                 ld      a,(hl)
+                        inc     hl
+                        cp      40H
+                        jr      nc,.vcode
+                        ld      (VOICE+V_VOL),a
+.vsave:                 ld      (VOICE+V_VCUR),hl
+                        jr      .pitch
+.vcode:                 cp      80H
+                        jr      nc,.vjump
+                        and     3FH                     ; n ticks, this one included
+                        dec     a
+                        ld      (VOICE+V_VREP),a
+                        jr      .vsave
+.vjump:                 inc     a
+                        jr      z,.vend                 ; 0FFH
+                        sub     81H                     ; loop offset
+                        ld      e,a
+                        ld      d,0
+                        ld      hl,(VOICE+V_VTAB)
+                        add     hl,de
+                        jr      .vnext
+.vend:                  ld      a,(VOICE+V_ONESHOT)     ; VCUR stays on the end
+                        or      a
+                        jr      z,.pitch                ; music holds the last volume
+                        xor     a
+                        ld      (VOICE+V_ON),a          ; an overlay ends
+                        jp      .done
+
+.pitch:                 ld      hl,(VOICE+V_PCUR)
+.pnext:                 ld      a,(hl)
+                        cp      81H
+                        jr      z,.slide                ; end: hold the last entry
+                        cp      80H
+                        jr      nz,.pstep
+                        inc     hl
+                        ld      e,(hl)
+                        ld      d,0
+                        ld      hl,(VOICE+V_PTAB)
+                        add     hl,de
+                        jr      .pnext
+.pstep:                 inc     hl
+                        ld      e,(hl)                  ; fine
+                        inc     hl
+                        ld      (VOICE+V_PCUR),hl
+                        ld      hl,VOICE+V_SEMI
+                        cp      (hl)
+                        ld      (hl),a
+                        inc     hl
+                        jr      nz,.pnew
+                        ld      a,e
+                        cp      (hl)
+                        jr      z,.slide                ; the same entry again
+.pnew:                  ld      (hl),e
+                        ld      a,1
+                        ld      (VOICE+V_DIRTY),a
+.slide:                 ld      a,(VOICE+V_SLIDE)
+                        or      a
+                        jr      z,.check
+                        ld      hl,VOICE+V_ACC
+                        add     a,(hl)
+                        ld      (hl),a
+                        jr      .compute
+.check:                 ld      a,(VOICE+V_DIRTY)
+                        or      a
+                        jr      nz,.compute
+                        ld      a,(VOICE+V_SEMI)
+                        cp      7FH
+                        jr      nz,.done                ; unchanged: keep the divisor
+.compute:               ld      a,(HIDDEN)
+                        or      a
+                        jr      z,.heard
+                        inc     a                       ; not heard: compute it later
+                        ld      (VOICE+V_DIRTY),a
+                        jr      .done
+.heard:                 xor     a
+                        ld      (VOICE+V_DIRTY),a
+                        ld      a,(VOICE+V_ACC)
+                        ld      hl,VOICE+V_FINE
+                        add     a,(hl)
+                        ld      c,a
+                        ld      a,(VOICE+V_NOTE)
+                        ld      b,a
+                        ld      a,(VOICE+V_SEMI)
+                        call    M0_DIVISOR
+                        ld      (VOICE+V_DIV),de
+.done:
+                        ENDM
 
 ;------------------------------------------------------------------
 ; Interrupt entry. The firmware stub at 0038H has pushed AF and mapped
 ; U0 U1 U2 SYS; MUS0_CHAIN jumps on to the firmware handler.
 ;------------------------------------------------------------------
+; One 50 Hz tick: song row, both voices, output.
+;------------------------------------------------------------------
 MUS0_IRQ:               in      a,(MUS0_STATUS_PORT)
                         and     10H                     ; bit 4 low: the 50 Hz tick
-                        jr      nz,MUS0_CHAIN
+                        jp      nz,MUS0_CHAIN
                         push    bc
                         push    de
                         push    hl
-                        push    ix
-                        call    MUS0_TICK
-                        pop     ix
-                        pop     hl
-                        pop     de
-                        pop     bc
-MUS0_CHAIN:             jp      0                       ; firmware handler, set by MUS0_HOOK
-
-;------------------------------------------------------------------
-; One 50 Hz tick: song row, both voices, output.
-;------------------------------------------------------------------
 MUS0_TICK:              ld      a,(M0_PLAYING)
                         or      a
                         jr      z,M0_VOICES
@@ -131,29 +229,35 @@ MUS0_TICK:              ld      a,(M0_PLAYING)
                         ld      a,b
                         ld      (M0_SPEED2),a
                         call    M0_ROW
-M0_VOICES:              ld      ix,M0_MUSIC
-                        call    M0_VOICE_TICK
-                        ld      ix,M0_FX
-                        call    M0_VOICE_TICK
-                        ld      a,(M0_FX+V_ON)          ; the overlay wins while it plays
+M0_VOICES:              M0_VOICE_TICK M0_FX, M0_ZERO   ; the overlay first: it may end
+                        M0_VOICE_TICK M0_MUSIC, M0_FX   ; hidden while the overlay plays (V_ON)
+                        ld      hl,M0_FX                ; the overlay wins while it plays
+                        ld      a,(hl)
                         or      a
                         jr      nz,M0_OUTPUT
-                        ld      ix,M0_MUSIC
-                        ld      a,(ix+V_ON)
+                        ld      hl,M0_MUSIC
+                        ld      a,(hl)
                         or      a
-M0_OUTPUT:              ld      e,(ix+V_DIV)
-                        ld      d,(ix+V_DIV+1)
-                        jr      z,M0_SILENT
-                        ld      a,(ix+V_VOL)
+                        jr      z,M0_WRITE              ; A = 0: silent
+
+M0_OUTPUT:              ld      de,V_VOL
+                        add     hl,de
+                        ld      a,(hl)                  ; volume
+                        ld      de,V_DIV-V_VOL
+                        add     hl,de
+                        ld      e,(hl)
+                        inc     hl
+                        ld      d,(hl)
                         add     a,a
                         add     a,a
-                        jr      M0_WRITE
-M0_SILENT:              xor     a
 M0_WRITE:               ld      b,a                     ; amplitude in bits 2-5
                         ld      a,(MUS0_PORT06_MIRROR)
                         and     0C3H                    ; keep video mode and printer bits
                         or      b
                         out     (06H),a
+                        ld      a,b
+                        or      a
+                        jr      z,M0_TICK_END           ; silent: leave the oscillator
                         ld      a,e
                         out     (04H),a
                         ld      a,(MUS0_PORT05_MIRROR)
@@ -161,6 +265,74 @@ M0_WRITE:               ld      b,a                     ; amplitude in bits 2-5
                         or      d
                         or      10H                     ; oscillator gates the amplitude
                         out     (05H),a
+M0_TICK_END:            pop     hl
+                        pop     de
+                        pop     bc
+MUS0_CHAIN:             jp      0                       ; firmware handler, set by MUS0_HOOK
+
+;------------------------------------------------------------------
+; Divisor of a pitch. A = semitones (7FH: noise), B = note, C = signed
+; fine steps. Returns DE. Changes AF, BC, HL.
+;------------------------------------------------------------------
+M0_DIVISOR:             cp      7FH
+                        jr      nz,M0_DV_NOTE
+                        ld      a,r                     ; noise: a random 0-31
+                        and     1FH
+M0_DV_NOTE:             add     a,b
+                        sub     MUS0_NOTE_LOW
+                        jr      nc,M0_DV_HIGH
+                        xor     a                       ; below the table: its lowest
+M0_DV_HIGH:             cp      MUS0_NOTE_COUNT
+                        jr      c,M0_DV_LOOKUP
+                        ld      a,MUS0_NOTE_COUNT-1
+M0_DV_LOOKUP:           ld      l,a
+                        ld      h,0
+                        add     hl,hl
+                        ld      de,MUS0_NOTES
+                        add     hl,de
+                        ld      e,(hl)
+                        inc     hl
+                        ld      d,(hl)                  ; DE = divisor
+                        ld      a,c
+                        or      a
+                        ret     z
+                        ld      b,a                     ; sign
+                        jp      p,M0_DV_ABS
+                        neg
+M0_DV_ABS:              push    de
+                        ld      hl,4096                 ; period = 4096 - divisor
+                        or      a
+                        sbc     hl,de
+                        add     hl,hl                   ; H = period / 128
+                        ld      e,h
+                        ld      d,0
+                        ld      hl,0                    ; HL = |steps| * period / 128,
+M0_DV_MUL:              srl     a                       ; low bits first, stopping when
+                        jr      nc,M0_DV_MUL2           ; no bits are left
+                        add     hl,de
+M0_DV_MUL2:             jr      z,M0_DV_APPLY
+                        ex      de,hl
+                        add     hl,hl
+                        ex      de,hl
+                        jr      M0_DV_MUL
+M0_DV_APPLY:            ex      de,hl
+                        pop     hl                      ; HL = divisor
+                        bit     7,b
+                        jr      nz,M0_DV_DOWN
+                        add     hl,de                   ; up: a larger divisor
+                        ld      de,4094
+                        push    hl
+                        or      a
+                        sbc     hl,de
+                        pop     hl
+                        ret     nc                      ; at most 4094 (DE)
+                        ex      de,hl
+                        ret
+M0_DV_DOWN:             or      a
+                        sbc     hl,de
+                        jr      nc,M0_DV_DONE
+                        ld      hl,0                    ; at least 0
+M0_DV_DONE:             ex      de,hl
                         ret
 
 ;------------------------------------------------------------------
@@ -185,7 +357,7 @@ M0_ROW_NEXT:            ld      a,(hl)
                         cp      80H
                         jr      z,M0_ROW_REST
                         jr      nc,M0_ROW_WAIT
-                        ld      ix,M0_MUSIC             ; a note
+                        ld      de,M0_MUSIC             ; a note
                         ld      hl,(M0_INSTR)
                         jp      M0_VOICE_START
 M0_ROW_REST:            xor     a
@@ -238,183 +410,79 @@ M0_ROW_BLOCK2:          ld      (M0_ORD),hl
 
 ;------------------------------------------------------------------
 ; Start the overlay voice if its priority allows. HL = instrument,
-; A = note (0: the instrument's own).
+; A = note (0: the instrument's own). Changes AF, BC, DE, HL.
 ;------------------------------------------------------------------
-M0_FX_TRY:              ld      ix,M0_FX
+M0_FX_TRY:              ld      de,M0_FX
                         ld      b,a
-                        ld      a,(ix+V_ON)
+                        ld      a,(M0_FX+V_ON)
                         or      a
                         jr      z,M0_FX_GO
+                        ld      a,(M0_FX+V_PRIO)
+                        ld      c,a
                         ld      a,(hl)
-                        cp      (ix+V_PRIO)
+                        cp      c
                         ret     c                       ; lower priority than the one playing
 M0_FX_GO:               ld      a,b
                         ; fall through
 
 ;------------------------------------------------------------------
-; Start voice IX: HL = instrument, A = note (0: the instrument's own).
+; Start voice DE: HL = instrument, A = note (0: the instrument's own).
+; Fills the fields in order. Changes AF, BC, DE, HL.
 ;------------------------------------------------------------------
 M0_VOICE_START:         ld      b,a
-                        ld      a,(hl)
-                        ld      (ix+V_PRIO),a
-                        inc     hl
+                        ld      a,1
+                        ld      (de),a                  ; V_ON
+                        inc     de
                         ld      a,b
                         or      a
                         jr      nz,M0_VS_NOTE
+                        inc     hl
+                        ld      a,(hl)                  ; the instrument's note
+                        dec     hl
+M0_VS_NOTE:             ld      (de),a                  ; V_NOTE
+                        inc     de
                         ld      a,(hl)
-M0_VS_NOTE:             ld      (ix+V_NOTE),a
+                        ld      (de),a                  ; V_PRIO
+                        inc     de
+                        inc     hl
                         inc     hl
                         ld      a,(hl)
-                        ld      (ix+V_SLIDE),a
+                        ld      (de),a                  ; V_SLIDE
+                        inc     de
                         inc     hl
-                        ld      a,(hl)
-                        ld      (ix+V_VTAB),a
-                        inc     hl
-                        ld      a,(hl)
-                        ld      (ix+V_VTAB+1),a
-                        inc     hl
-                        ld      a,(hl)
-                        ld      (ix+V_PTAB),a
-                        inc     hl
-                        ld      a,(hl)
-                        ld      (ix+V_PTAB+1),a
+                        call    M0_VS_TABLE             ; V_VTAB, V_VCUR
                         xor     a
-                        ld      (ix+V_VPOS),a
-                        ld      (ix+V_VREP),a
-                        ld      (ix+V_VOL),a
-                        ld      (ix+V_PPOS),a
-                        ld      (ix+V_SEMI),a
-                        ld      (ix+V_FINE),a
-                        ld      (ix+V_ACC),a
+                        ld      (de),a                  ; V_VREP
+                        inc     de
+                        ld      (de),a                  ; V_VOL
+                        inc     de
+                        inc     hl
+                        call    M0_VS_TABLE             ; V_PTAB, V_PCUR
+                        xor     a
+                        ld      (de),a                  ; V_SEMI
+                        inc     de
+                        ld      (de),a                  ; V_FINE
+                        inc     de
+                        ld      (de),a                  ; V_ACC
+                        inc     de
                         inc     a
-                        ld      (ix+V_ON),a
+                        ld      (de),a                  ; V_DIRTY
                         ret
-
-;------------------------------------------------------------------
-; Advance voice IX by one tick and compute its divisor.
-;------------------------------------------------------------------
-M0_VOICE_TICK:          ld      a,(ix+V_ON)
-                        or      a
-                        ret     z
-                        ld      d,0
-                        ld      a,(ix+V_VREP)           ; volume
-                        or      a
-                        jr      z,M0_VT_VREAD
-                        dec     (ix+V_VREP)
-                        jr      M0_VT_PITCH
-M0_VT_VREAD:            ld      e,(ix+V_VPOS)
-M0_VT_VSEEK:            ld      l,(ix+V_VTAB)
-                        ld      h,(ix+V_VTAB+1)
-                        add     hl,de
-                        ld      a,(hl)
-                        inc     e
-                        cp      0FFH
-                        jr      z,M0_VT_VEND
-                        cp      80H
-                        jr      nc,M0_VT_VJUMP
-                        cp      40H
-                        jr      nc,M0_VT_VREPEAT
-                        ld      (ix+V_VOL),a
-                        jr      M0_VT_VDONE
-M0_VT_VREPEAT:          and     3FH                     ; n ticks, this one included
-                        dec     a
-                        ld      (ix+V_VREP),a
-M0_VT_VDONE:            ld      (ix+V_VPOS),e
-                        jr      M0_VT_PITCH
-M0_VT_VJUMP:            and     7FH
-                        ld      e,a
-                        jr      M0_VT_VSEEK
-M0_VT_VEND:             ld      a,(ix+V_ONESHOT)
-                        or      a
-                        jr      z,M0_VT_PITCH           ; music holds the last volume
-                        xor     a
-                        ld      (ix+V_ON),a             ; an overlay ends
-                        ret
-
-M0_VT_PITCH:            ld      e,(ix+V_PPOS)
-M0_VT_PSEEK:            ld      l,(ix+V_PTAB)
-                        ld      h,(ix+V_PTAB+1)
-                        add     hl,de
-                        ld      a,(hl)
-                        cp      81H
-                        jr      z,M0_VT_SLIDE           ; end: hold the last entry
-                        cp      80H
-                        jr      nz,M0_VT_PSTEP
+; (HL) = table address: store it twice at DE (table, current); HL on its
+; high byte.
+M0_VS_TABLE:            ld      c,(hl)
                         inc     hl
-                        ld      e,(hl)
-                        jr      M0_VT_PSEEK
-M0_VT_PSTEP:            ld      (ix+V_SEMI),a
-                        inc     hl
-                        ld      a,(hl)
-                        ld      (ix+V_FINE),a
-                        inc     e
-                        inc     e
-                        ld      (ix+V_PPOS),e
-M0_VT_SLIDE:            ld      a,(ix+V_ACC)
-                        add     a,(ix+V_SLIDE)
-                        ld      (ix+V_ACC),a
-
-                        ld      a,(ix+V_SEMI)           ; note + semitones
-                        cp      7FH
-                        jr      nz,M0_VT_NOTE
-                        ld      a,r                     ; noise: a random 0-31
-                        and     1FH
-M0_VT_NOTE:             add     a,(ix+V_NOTE)
-                        sub     MUS0_NOTE_LOW
-                        jr      nc,M0_VT_HIGH
-                        xor     a                       ; below the table: its lowest
-M0_VT_HIGH:             cp      MUS0_NOTE_COUNT
-                        jr      c,M0_VT_LOOKUP
-                        ld      a,MUS0_NOTE_COUNT-1
-M0_VT_LOOKUP:           ld      l,a
-                        ld      h,0
-                        add     hl,hl
-                        ld      de,MUS0_NOTES
-                        add     hl,de
-                        ld      e,(hl)
-                        inc     hl
-                        ld      d,(hl)                  ; DE = divisor
-
-                        ld      a,(ix+V_ACC)            ; fine steps: slide + table
-                        add     a,(ix+V_FINE)
-                        jr      z,M0_VT_STORE
-                        ld      b,a                     ; sign
-                        jp      p,M0_VT_ABS
-                        neg
-M0_VT_ABS:              push    de
-                        ld      hl,4096                 ; period = 4096 - divisor
-                        or      a
-                        sbc     hl,de
-                        add     hl,hl                   ; H = period / 128
-                        ld      e,h
-                        ld      d,0
-                        ld      hl,0
-                        ld      c,8                     ; HL = |steps| * period / 128
-M0_VT_MUL:              add     hl,hl
-                        rla
-                        jr      nc,M0_VT_MUL2
-                        add     hl,de
-M0_VT_MUL2:             dec     c
-                        jr      nz,M0_VT_MUL
+                        ld      b,(hl)
                         ex      de,hl
-                        pop     hl                      ; HL = divisor
-                        bit     7,b
-                        jr      nz,M0_VT_DOWN
-                        add     hl,de                   ; up: a larger divisor
-                        ld      de,4094
-                        push    hl
-                        or      a
-                        sbc     hl,de
-                        pop     hl
-                        jr      c,M0_VT_DONE
-                        jr      M0_VT_STORE             ; at most 4094 (DE)
-M0_VT_DOWN:             or      a
-                        sbc     hl,de
-                        jr      nc,M0_VT_DONE
-                        ld      hl,0                    ; at least 0
-M0_VT_DONE:             ex      de,hl
-M0_VT_STORE:            ld      (ix+V_DIV),e
-                        ld      (ix+V_DIV+1),d
+                        ld      (hl),c
+                        inc     hl
+                        ld      (hl),b
+                        inc     hl
+                        ld      (hl),c
+                        inc     hl
+                        ld      (hl),b
+                        inc     hl
+                        ex      de,hl
                         ret
 
 ;------------------------------------------------------------------
@@ -479,13 +547,11 @@ MUS0_SFX:               push    af
                         push    bc
                         push    de
                         push    hl
-                        push    ix
                         di
                         call    M0_HOOK
                         xor     a
                         call    M0_FX_TRY
                         ei
-                        pop     ix
                         pop     hl
                         pop     de
                         pop     bc
@@ -562,6 +628,7 @@ M0_BTAB:                dw      0
 M0_ITAB:                dw      0
 M0_INSTR:               dw      0
 M0_END_BYTE:            db      0FFH
+M0_ZERO:                db      0
 M0_MUSIC:               ds      V_SIZE
 M0_FX:                  ds      V_SIZE
 

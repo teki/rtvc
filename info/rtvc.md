@@ -1069,8 +1069,15 @@ working. It ticks only when port `59H` bit 4 shows the cursor interrupt. Two
 voices share the channel: music, and an overlay for drums and `MUS0_SFX`
 effects with priorities. Each tick writes ports `04H`-`06H`, keeping the
 mode and printer bits of `06H` and the motor bits of `05H` from the
-firmware's mirrors. It takes about 1900 T per tick with music and drums
-(3% of the CPU); the player is about 1 KB, the demo song 369 bytes.
+firmware's mirrors. It takes about 1230 T per tick with music and drums
+(2% of the CPU); the player is about 1.2 KB, the demo song 372 bytes.
+
+The voice update is a macro expanded once per voice, so its fields are fixed
+addresses rather than IX offsets. The divisor (note table lookup and the
+fine-step scaling) is computed only when the pitch entry, the slide or noise
+changes it, and not for the music voice while the overlay hides it. The
+compiler writes a one-value volume loop as a 63-tick repeat and a one-entry
+pitch loop as a hold, so held notes do not jump every tick.
 
 ## Music Song Packing
 

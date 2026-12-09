@@ -41,6 +41,15 @@ fn volume_and_pitch_tables() {
         vol_table(&song.instruments[0]).unwrap(),
         vec![15, 13, 10, 0x42, 9, 8, 0x80 + 4]
     );
+    let held = parse("instrument pad\nvol 15 12 | 10\npitch 0 | 7\n").unwrap();
+    assert_eq!(
+        vol_table(&held.instruments[0]).unwrap(),
+        vec![15, 12, 10, 0x7F, 0x80 + 3]
+    );
+    assert_eq!(
+        pitch_table(&held.instruments[0]).unwrap(),
+        vec![0, 0, 7, 0, 0x81]
+    );
     assert_eq!(
         vol_table(&song.instruments[1]).unwrap(),
         vec![15, 8, 0, 0xFF]

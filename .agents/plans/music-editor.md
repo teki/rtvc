@@ -75,7 +75,9 @@ the song with the real Z80 player for playback.
      slide, noise), sections and play order with loop, groove, drums and
      effects on an overlay voice with priorities. Not yet: echo,
      slide-to-note, a release phase, `.sfx` files as effects. Measured:
-     about 1900 T per tick (3%) with music and drums.
+     about 1900 T per tick (3%) with music and drums; without IX, with the
+     divisor computed only when the pitch changes and not for a hidden
+     voice, about 1230 T (2%).
 3. **Sound effects in the player** come after both engines play music.
    `.sfx` effects play through the music player: on Tier 0 an effect takes
    the channel and the music resumes after it; on a 3-channel engine an
