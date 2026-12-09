@@ -49,6 +49,8 @@ pub mod mmu;
 pub mod mus0;
 #[path = "emulator/mus3.rs"]
 pub mod mus3;
+#[path = "emulator/music.rs"]
+pub mod music;
 #[path = "emulator/sfx.rs"]
 pub mod sfx;
 #[path = "emulator/snapshot.rs"]

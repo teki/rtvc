@@ -1,15 +1,15 @@
 ; tvc3ch-adsr-demo.asm: plays a song with Bela Szalontai's three-channel
 ; ADSR player (coding/lib/tvc3ch_adsr.inc) until ESC is pressed.
 ;
-; The song is the file song.inc found through -I, packed by rtvc-mus3 from
-; rows in the player's format (for example a SIDDumpTVC conversion), with the
-; label SONG. BPM is set below; 500 is one row per 20 ms.
+; The song is the file song.inc found through -I, with the label SONG and
+; SONG_BPM (500 is one row per 20 ms): compiled by rtvc-mus from a .mus song,
+; or packed by rtvc-mus3 from rows in the player's format (for example a
+; SIDDumpTVC conversion).
 ;
+;   cargo run --bin rtvc-mus -- coding/music/adsr-demo.mus -o path/to/songdir/song.inc
 ;   cargo run --bin rtvc-mus3 -- song.txt -o path/to/songdir/song.inc
 ;   cargo run --bin rtvc-asm -- --format cas -I coding/lib -I path/to/songdir \
 ;       coding/tvc3ch-adsr-demo.asm -o target/coding/song.cas
-
-BPM:            EQU 500
 
 ; The border shows where the CPU time goes: each interrupt turns it red, and
 ; the main loop keeps turning it black, so red is the player (sound and song
@@ -45,7 +45,7 @@ MAIN:           DI
                 PUSH IY
 
                 LD HL,SONG
-                LD BC,BPM*MUS3_STEP_KBPM/1000
+                LD BC,SONG_BPM*MUS3_STEP_KBPM/1000
                 CALL MUS3_START
 
 RUNLOOP:        LD A,BORDER_FREE                ; free time shows black

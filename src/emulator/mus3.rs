@@ -325,9 +325,68 @@ pub fn unpack_channel(channel: &PackedChannel, rows: usize) -> Vec<Cell> {
     out
 }
 
+/// Rows for the player from a [`crate::music`] song: one pass through the
+/// play order (the player restarts from the top). Notes outside C1-C8 move
+/// by octaves; each note carries its instrument's `decay=` (default
+/// [`crate::music::DEFAULT_DECAY`]) as an `ADSRxx` prefix when it differs
+/// from the last one on that channel in the section.
+pub fn rows_from_song(song: &crate::music::Song) -> Vec<Row> {
+    use crate::music::{DEFAULT_DECAY, Kind, fold_note};
+    let profile = crate::music::Engine::Adsr3.profile();
+    let mut rows = Vec::with_capacity(song.rows());
+    for &section in &song.play {
+        let mut current = song.start_instruments(section);
+        let mut decay: [Option<u8>; 3] = [None; 3];
+        for row in &song.sections[section].rows {
+            let cells: Vec<Cell> = (0..3)
+                .map(|ch| {
+                    let cell = &row.cells[ch];
+                    if let Some(index) = cell.instrument {
+                        current[ch] = index;
+                    }
+                    match cell.kind {
+                        Kind::Hold => Cell {
+                            prefixes: Vec::new(),
+                            code: SKIP,
+                        },
+                        Kind::Rest => Cell {
+                            prefixes: Vec::new(),
+                            code: MUTE,
+                        },
+                        Kind::Note(n) => {
+                            let d = song.instruments[current[ch]].decay.unwrap_or(DEFAULT_DECAY);
+                            let prefixes = if decay[ch] == Some(d) {
+                                Vec::new()
+                            } else {
+                                decay[ch] = Some(d);
+                                vec![ADSR00 + d]
+                            };
+                            let n = fold_note(n, profile.lowest_note, profile.highest_note);
+                            Cell {
+                                prefixes,
+                                code: n - 23,
+                            }
+                        }
+                    }
+                })
+                .collect();
+            rows.push(cells.try_into().expect("three cells"));
+        }
+    }
+    rows
+}
+
+/// The player's BPM for a song's speed: 500 is one row per 20 ms tick.
+/// Groove is averaged.
+pub fn song_bpm(song: &crate::music::Song) -> u16 {
+    let ticks = u32::from(song.speed) + u32::from(song.groove);
+    ((1000 + ticks / 2) / ticks) as u16
+}
+
 /// rtvc-asm source for the packed song: `label` is the 6-word header
-/// `MUS3_START` takes in HL (order list and block table per channel).
-pub fn emit_asm(song: &PackedSong, label: &str) -> String {
+/// `MUS3_START` takes in HL (order list and block table per channel), and
+/// `label_BPM` the tempo to pass as `label_BPM*MUS3_STEP_KBPM/1000`.
+pub fn emit_asm(song: &PackedSong, label: &str, bpm: u16) -> String {
     let mut s = String::new();
     let _ = writeln!(
         s,
@@ -335,6 +394,7 @@ pub fn emit_asm(song: &PackedSong, label: &str) -> String {
         song.rows,
         song.size()
     );
+    let _ = writeln!(s, "{label}_BPM EQU {bpm}");
     let _ = writeln!(s, "{label}:");
     for ch in 1..=3 {
         let _ = writeln!(s, "        DW {label}_O{ch},{label}_T{ch}");

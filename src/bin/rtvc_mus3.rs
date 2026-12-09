@@ -71,7 +71,7 @@ fn run() -> Result<(), String> {
             ));
         }
     }
-    fs::write(&output, emit_asm(&song, &label))
+    fs::write(&output, emit_asm(&song, &label, 500))
         .map_err(|err| format!("failed to write {output}: {err}"))?;
     println!(
         "{input}: {} rows, {} bytes unpacked -> {} bytes packed",

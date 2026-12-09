@@ -4,7 +4,7 @@
 ; Keys: 1 bang, 2 coin, 3 zap, M music off/on, ESC back to BASIC with the
 ; music still playing (type RUN to come back), Q stop and back to BASIC.
 ;
-;   cargo run --bin rtvc-mus0 -- coding/music/tier0-demo.mus -o target/coding/tier0/song.inc
+;   cargo run --bin rtvc-mus -- coding/music/tier0-demo.mus -o target/coding/tier0/song.inc
 ;   cargo run --bin rtvc-asm -- --format cas -I coding/lib -I target/coding/tier0 \
 ;       coding/tvcmus0-demo.asm -o target/coding/tier0-demo.cas
 

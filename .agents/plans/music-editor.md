@@ -68,9 +68,8 @@ the song with the real Z80 player for playback.
      and playback is unchanged. A song from the editor would be packed the
      same way.
    - Tier 0 written as [coding/lib/tvcmus0.inc](../../coding/lib/tvcmus0.inc)
-     (2026-12-09) with `rtvc-mus0` and its text format
-     ([src/emulator/mus0.rs](../../src/emulator/mus0.rs)), a first version
-     of the song format below for one engine. First version: instruments
+     (2026-12-09) with its compiler
+     ([src/emulator/mus0.rs](../../src/emulator/mus0.rs)). First version: instruments
      with volume and pitch lists (loops, arpeggio, vibrato as fine steps,
      slide, noise), sections and play order with loop, groove, drums and
      effects on an overlay voice with priorities. Not yet: echo,
@@ -95,26 +94,29 @@ the song with the real Z80 player for playback.
    through Szalontai's converter output. Converted game music is copyrighted;
    the importers should not hide that.
 
-## Song format (draft)
+## Song format
 
-Settled when implemented. Roughly:
+Settled when implemented (2026-12-10); the reference is the module comment
+of [src/emulator/music.rs](../../src/emulator/music.rs) and
+[info/rtvc.md](../../info/rtvc.md#music-songs).
 
 ```text
-song TITLE engine=3ch_adsr speed=500
+song TITLE engine=3ch_adsr speed=8
 instrument bass decay=4
-instrument lead decay=9 slide=+2
+instrument lead decay=9 vol 15 12 | 10
 
 section intro
-  C2 bass  | E4 lead | -
-  .        | .       | G4 lead
-  ...
+C2 bass | E4 lead | -
+. | . | G4 lead x2
 section verse
-  ...
+C4 lead *kick x2  E4 x2      ; channel 1 only: several rows to a line
 play intro verse verse loop=verse
 ```
 
-`.` holds the previous note (`SKIP`), `-` silences (`MUTE`). Per-row effects
-are short columns the engine profile declares.
+`.` holds the previous note (`SKIP`), `-` silences (`MUTE`). Speed is ticks
+per row for every engine (`3ch_adsr` gets it as BPM). Per-row effects
+(`FRQINC`/`FRQDEC` slides) are not in the format yet; the profile would
+declare them.
 
 ## Tier 0 player options
 

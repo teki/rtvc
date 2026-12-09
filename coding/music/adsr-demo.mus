@@ -1,0 +1,57 @@
+; adsr-demo.mus: an original three-channel demo tune for Szalontai's
+; 3ch_adsr player (coding/lib/tvc3ch_adsr.inc). Channel 1 is the melody,
+; channel 2 the bass, channel 3 the chord notes. One row is 8 ticks.
+
+song ADSRDEMO engine=3ch_adsr speed=8
+
+instrument lead decay=11       ; long notes
+instrument bass decay=6
+instrument pluck decay=3       ; short notes
+
+section intro
+- | A2 bass | -
+. | . | E4 pluck
+. | . | A4
+. | . | C5
+- | A2 | E4
+. | . | A4
+. | . | C5
+. | . | E5
+
+section theme
+E5 lead | A2 bass | C4 pluck
+. | . | E4
+D5 | . | A4
+C5 | E3 | E4
+B4 | F2 | C4
+. | . | F4
+C5 | . | A4
+D5 | C3 | F4
+E5 | G2 | D4
+. | . | G4
+G5 | . | B4
+F5 | D3 | G4
+E5 x2 | A2 | C4
+. | . | E4
+D5 | E2 | G#4
+- | . | B4
+
+section answer
+C5 lead | F2 bass | A3 pluck
+. | . | C4
+A4 | . | F4
+C5 | C3 | C4
+B4 | G2 | B3
+. | . | D4
+G4 | . | G4
+B4 | D3 | D4
+A4 x3 | A2 | C4
+. | . | E4
+. | . | A4
+- | E3 | E4
+E4 | E2 | G#3
+G#4 | . | B3
+B4 | . | E4
+- | - | -
+
+play intro theme answer theme answer

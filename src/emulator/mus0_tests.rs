@@ -1,4 +1,5 @@
 use super::*;
+use crate::music::parse;
 
 const DEMO: &str = "\
 song DEMO speed=6 groove=5
@@ -14,25 +15,6 @@ section b
 G4 kick . . x3
 play a b a loop=b
 ";
-
-#[test]
-fn parses_a_song() {
-    let song = parse(DEMO).unwrap();
-    assert_eq!((song.speed, song.groove), (6, 5));
-    assert_eq!(song.instruments.len(), 2);
-    let lead = &song.instruments[0];
-    assert_eq!(lead.vol, vec![(15, 1), (13, 1), (10, 3), (9, 1), (8, 1)]);
-    assert_eq!(lead.vol_loop, Some(3));
-    assert_eq!(lead.pitch_loop, Some(1));
-    let kick = &song.instruments[1];
-    assert_eq!((kick.priority, kick.note, kick.slide), (2, 48, -4));
-    assert_eq!(song.sections[0].rows.len(), 5);
-    assert_eq!(song.sections[0].rows[0].drums, vec![1]);
-    assert_eq!(song.sections[1].rows.len(), 5);
-    assert_eq!(song.play, vec![0, 1, 0]);
-    assert_eq!(song.loop_at, 1);
-    assert_eq!(song.rows(), 15);
-}
 
 #[test]
 fn volume_and_pitch_tables() {
@@ -110,22 +92,143 @@ fn effects_only_file_has_no_header() {
 }
 
 #[test]
-fn reports_mistakes_with_lines() {
-    let cases = [
-        ("song S\ninstrument C4\n", 2),
-        ("instrument a\nvol 16\n", 2),
-        ("instrument a\nvol 1 |\n", 2),
-        ("song S\ninstrument a\nsection s\nC0\nplay s\n", 4),
-        ("song S\ninstrument a\nsection s\nC4 nope\nplay s\n", 4),
-        ("song S\ninstrument a\nsection s\nlead\nplay s\n", 4),
-        ("song S\ninstrument a\nsection s\nC4\nplay s t\n", 5),
-        ("song S\ninstrument a\nsection s\nplay s\n", 3),
-        ("song S\ninstrument a\nsection s\nC4\n", 3),
-        ("song S\ninstrument a\nsection s\nC4\nplay s loop=t\n", 5),
-        ("blah\n", 1),
-    ];
-    for (text, line) in cases {
-        let e = parse(text).expect_err(text);
-        assert_eq!(e.line, line, "{text}: {e}");
+fn notes_out_of_range_move_by_octaves() {
+    let song = parse("song S\ninstrument i note=C1\nsection a\nC1 C9\nplay a\n").unwrap();
+    assert_eq!(section_codes(&song, 0), vec![0xC0, 36, 108, 0xFF]);
+    assert!(
+        emit_asm(&song, "S")
+            .unwrap()
+            .contains("S_I_I:\n        DB 0,36,0\n")
+    );
+}
+
+/// Runs `coding/lib/tvcmus0.inc` (or `$MUS0_LIB/tvcmus0.inc`) on a bare Z80
+/// and returns each tick's (volume, divisor) output.
+pub(crate) fn run_player(
+    lib_dir: &str,
+    song_inc: &str,
+    label: &str,
+    ticks: usize,
+) -> Vec<(u8, Option<u16>)> {
+    use crate::asm::{AsmFileKind, AsmFiles, assemble_program_with};
+    use crate::bus::CpuBus;
+    use crate::z80::Z80;
+
+    struct Files<'a> {
+        lib: String,
+        song: &'a str,
     }
+    impl AsmFiles for Files<'_> {
+        fn read(
+            &self,
+            path: &str,
+            _from: &str,
+            _kind: AsmFileKind,
+        ) -> Result<(String, Vec<u8>), String> {
+            if path == "song.inc" {
+                return Ok((path.into(), self.song.as_bytes().to_vec()));
+            }
+            let p = format!("{}/{path}", self.lib);
+            std::fs::read(&p).map(|b| (p, b)).map_err(|e| e.to_string())
+        }
+    }
+    struct Bus {
+        mem: Vec<u8>,
+        out: Vec<(u8, u8)>,
+    }
+    impl CpuBus for Bus {
+        fn r8(&mut self, addr: u16) -> u8 {
+            self.mem[addr as usize]
+        }
+        fn w8(&mut self, addr: u16, val: u8) {
+            self.mem[addr as usize] = val;
+        }
+        fn out8(&mut self, port: u8, val: u8, _expected: u8) {
+            self.out.push((port, val));
+        }
+        fn in8(&mut self, port: u8, val: u8) -> u8 {
+            if port == 0x59 { 0x00 } else { val }
+        }
+    }
+
+    let source = format!(
+        "        ORG 4000H\nSTART:  LD HL,{label}\n        CALL MUS0_START\n        HALT\nTICK:   PUSH AF\n        JP MUS0_IRQ\n        INCLUDE \"tvcmus0.inc\"\n        INCLUDE \"song.inc\"\n"
+    );
+    let files = Files {
+        lib: lib_dir.to_string(),
+        song: song_inc,
+    };
+    let program =
+        assemble_program_with(&source, 0x4000, "harness.asm", Some(&files)).expect("assembles");
+    let mut bus = Bus {
+        mem: vec![0; 0x10000],
+        out: Vec::new(),
+    };
+    let start = program.origin as usize;
+    bus.mem[start..start + program.bytes.len()].copy_from_slice(&program.bytes);
+    bus.mem[0x3D] = 0xC3;
+    bus.mem[0x3E] = 0xF0;
+    bus.mem[0x3F] = 0xFF;
+    bus.mem[0xFFF0] = 0xF1; // POP AF
+    bus.mem[0xFFF1] = 0x76; // HALT
+    bus.mem[0x0B13] = 0x80;
+    let mut cpu = Z80::new();
+    let run = |cpu: &mut Z80, bus: &mut Bus, pc: u16| {
+        cpu.state.pc = pc;
+        cpu.state.halted = 0;
+        for _ in 0..100_000 {
+            cpu.step(bus, 0);
+            if cpu.state.halted != 0 {
+                return;
+            }
+        }
+        panic!("no HALT");
+    };
+    cpu.state.sp = 0xF000;
+    run(&mut cpu, &mut bus, program.symbols["START"]);
+    let mut out = Vec::new();
+    for _ in 0..ticks {
+        bus.out.clear();
+        run(&mut cpu, &mut bus, program.symbols["TICK"]);
+        let mut vol = 0;
+        let mut div = 0u16;
+        let mut wrote = false;
+        for &(port, v) in &bus.out {
+            match port {
+                0x06 => vol = (v >> 2) & 15,
+                0x04 => div = (div & 0xF00) | u16::from(v),
+                0x05 => {
+                    div = (div & 0xFF) | (u16::from(v & 15) << 8);
+                    wrote = true;
+                }
+                _ => {}
+            }
+        }
+        out.push((vol, (vol != 0 && wrote).then_some(div)));
+    }
+    out
+}
+
+#[test]
+fn player_plays_the_demo_score() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let text = std::fs::read_to_string(format!("{root}/coding/music/tier0-demo.mus")).unwrap();
+    let song = parse(&text).unwrap();
+    let asm = emit_asm(&song, "SONG").unwrap();
+    let ticks = run_player(&format!("{root}/coding/lib"), &asm, "SONG", 30);
+    let pitch = |n: u8| crate::sfx::note_pitch(n);
+    // Row 0: A3 minor with a kick (C3, falling 4 semitones a tick).
+    let kick: Vec<_> = ticks[..5].iter().map(|t| t.0).collect();
+    assert_eq!(kick, vec![15, 13, 10, 6, 0]);
+    assert_eq!(ticks[0].1, pitch(48));
+    assert_eq!(ticks[1].1, pitch(44));
+    // The arpeggio went on under the kick: A3 C4 E4 A4, phase 5.
+    let arp = [pitch(57), pitch(60), pitch(64), pitch(69)];
+    for t in 5..24 {
+        assert_eq!(ticks[t], (9, arp[t % 4]), "tick {t}");
+    }
+    // Row 4: a snare (noise pitch).
+    assert_eq!(ticks[24].0, 14);
+    assert_eq!(ticks[28].0, 2);
+    assert_eq!(ticks[29], (9, arp[29 % 4]));
 }

@@ -116,7 +116,7 @@ fn packed_song_plays_back_the_same_rows() {
 #[test]
 fn emits_header_and_tables() {
     let rows = vec![[cell(13), cell(SKIP), cell(MUTE)]; 4];
-    let asm = emit_asm(&pack(&rows), "SONG");
+    let asm = emit_asm(&pack(&rows), "SONG", 500);
     assert!(asm.contains("SONG:\n        DW SONG_O1,SONG_T1\n"));
     assert!(asm.contains("SONG_T3:\n        DW SONG_3_0\n"));
     assert!(asm.contains("SONG_O2:\n        DB 0,255\n"));
@@ -134,4 +134,111 @@ fn binary_songs_split_into_rows() {
         }
     );
     assert_eq!(rows[1][2], cell(3));
+}
+
+/// Runs `coding/lib/tvc3ch_adsr.inc` on a bare Z80 with a row on every
+/// tick, and returns each channel's fetched codes (prefixes included) for
+/// `rows` rows.
+fn run_player(song_inc: &str, rows: usize) -> Vec<[Vec<u8>; 3]> {
+    use crate::asm::{AsmFileKind, AsmFiles, assemble_program_with};
+    use crate::bus::CpuBus;
+    use crate::z80::Z80;
+
+    struct Files<'a>(&'a str);
+    impl AsmFiles for Files<'_> {
+        fn read(
+            &self,
+            path: &str,
+            _from: &str,
+            _kind: AsmFileKind,
+        ) -> Result<(String, Vec<u8>), String> {
+            if path == "song.inc" {
+                return Ok((path.into(), self.0.as_bytes().to_vec()));
+            }
+            let p = format!("{}/coding/lib/{path}", env!("CARGO_MANIFEST_DIR"));
+            std::fs::read(&p).map(|b| (p, b)).map_err(|e| e.to_string())
+        }
+    }
+    struct Bus(Vec<u8>);
+    impl CpuBus for Bus {
+        fn r8(&mut self, addr: u16) -> u8 {
+            self.0[addr as usize]
+        }
+        fn w8(&mut self, addr: u16, val: u8) {
+            self.0[addr as usize] = val;
+        }
+    }
+
+    let mut source = String::new();
+    for name in [
+        "MUS3_IRQ_ENTER",
+        "MUS3_IRQ_LEAVE",
+        "MUS3_TICK_ENTER",
+        "MUS3_TICK_LEAVE",
+    ] {
+        let _ = writeln!(source, "        MACRO {name}\n        ENDM");
+    }
+    source.push_str(
+        "        ORG 4000H\nSTART:  LD HL,SONG\n        LD BC,0FFFFH\n        CALL MUS3_START\n        HALT\n        INCLUDE \"tvc3ch_adsr.inc\"\n        INCLUDE \"song.inc\"\n",
+    );
+    let program = assemble_program_with(&source, 0x4000, "harness.asm", Some(&Files(song_inc)))
+        .expect("assembles");
+    let sym = |name: &str| program.symbols[name];
+    let mut bus = Bus(vec![0; 0x10000]);
+    let start = program.origin as usize;
+    bus.0[start..start + program.bytes.len()].copy_from_slice(&program.bytes);
+    bus.0[0xFFF0] = 0x76; // HALT
+    let fetched = [sym("MP_CH1") + 3, sym("MP_CH2") + 3, sym("MP_CH3") + 3];
+    let mut cpu = Z80::new();
+    cpu.state.sp = 0xF000;
+    let mut out: Vec<[Vec<u8>; 3]> = Vec::new();
+    let call = |cpu: &mut Z80, bus: &mut Bus, pc: u16, out: &mut Vec<[Vec<u8>; 3]>| {
+        cpu.state.pc = pc;
+        cpu.state.halted = 0;
+        for _ in 0..100_000 {
+            if let Some(ch) = fetched.iter().position(|&a| a == cpu.state.pc) {
+                if ch == 0
+                    && out
+                        .last()
+                        .is_none_or(|r| !r[0].is_empty() && !r[2].is_empty())
+                {
+                    out.push(Default::default());
+                }
+                out.last_mut().expect("a row")[ch].push(cpu.state.r8[0]);
+            }
+            cpu.step(bus, 0);
+            if cpu.state.halted != 0 {
+                return;
+            }
+        }
+        panic!("no HALT");
+    };
+    call(&mut cpu, &mut bus, sym("START"), &mut out);
+    while out.len() <= rows {
+        bus.0[sym("DURATION_COUNTER") as usize + 1] = 1;
+        bus.0[0xEFFE] = 0xF0; // return to the HALT
+        bus.0[0xEFFF] = 0xFF;
+        cpu.state.sp = 0xEFFE;
+        call(&mut cpu, &mut bus, sym("MUS3_IRQ"), &mut out);
+    }
+    out.truncate(rows);
+    out
+}
+
+#[test]
+fn player_plays_the_compiled_rows() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let text = std::fs::read_to_string(format!("{root}/coding/music/adsr-demo.mus")).unwrap();
+    let song = crate::music::parse(&text).unwrap();
+    let rows = rows_from_song(&song);
+    let packed = pack(&rows);
+    let played = run_player(&emit_asm(&packed, "SONG", song_bpm(&song)), rows.len() * 2);
+    for (i, got) in played.iter().enumerate() {
+        let row = &rows[i % rows.len()];
+        for ch in 0..3 {
+            let mut want = row[ch].prefixes.clone();
+            want.push(row[ch].code);
+            assert_eq!(got[ch], want, "row {i} channel {}", ch + 1);
+        }
+    }
 }

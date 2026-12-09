@@ -54,7 +54,7 @@ The C80 plans are a separate track: C80 is not part of the IDE yet.
   panes (the A:/B: panes are superseded by the workspace plan), one rtvc root folder, a
   two-panel file manager with DSK support, a dev boot snapshot for Run, and
   later image, sound, and source-level debugging (design)
-- [Music Editor and Players](music-editor.md) — one song format over
+- [Music Editor and Players](music-editor.md) ([progress](music-editor-progress.md)) — one song format over
   several TVC player engines (Tier 0 hardware oscillator, Szalontai's
   `3ch_adsr`), assembly and BASIC export, sound effects through the player,
   and later MIDI/MML import (design)

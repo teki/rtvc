@@ -41,7 +41,7 @@ interrupt, so it plays beside BASIC or a game for about 2% of the CPU.
 ESC back to BASIC with the music playing, Q stop):
 
 ```bash
-cargo run --bin rtvc-mus0 -- coding/music/tier0-demo.mus -o target/coding/tier0/song.inc
+cargo run --bin rtvc-mus -- coding/music/tier0-demo.mus -o target/coding/tier0/song.inc
 cargo run --bin rtvc-asm -- --format cas -I coding/lib -I target/coding/tier0 coding/tvcmus0-demo.asm -o target/coding/tier0-demo.cas
 ```
 

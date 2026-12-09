@@ -331,10 +331,15 @@ This skill provides step-by-step instructions and references for compiling, exec
 
 - **Compile a Tier 0 song for coding/lib/tvcmus0.inc and build the demo:**
   ```bash
-  cargo run --bin rtvc-mus0 -- coding/music/tier0-demo.mus -o target/coding/tier0/song.inc
+  cargo run --bin rtvc-mus -- coding/music/tier0-demo.mus -o target/coding/tier0/song.inc
   cargo run --bin rtvc-asm -- --format cas -I coding/lib -I target/coding/tier0 coding/tvcmus0-demo.asm -o target/coding/tier0-demo.cas
   ```
-  - Tests are `cargo test --lib mus0`.
+  - `rtvc-mus` compiles any `.mus` song for the engine on its `song` line (or `--engine tier0|3ch_adsr`) and prints what that engine will not play. Tests are `cargo test --lib mus` (format, both compilers, and both players run on a bare Z80 against the score).
+- **Compile a three-channel `.mus` song for coding/lib/tvc3ch_adsr.inc:**
+  ```bash
+  cargo run --bin rtvc-mus -- coding/music/adsr-demo.mus -o target/coding/adsr/song.inc
+  cargo run --bin rtvc-asm -- --format cas -I coding/lib -I target/coding/adsr coding/tvc3ch-adsr-demo.asm -o target/coding/adsr-demo.cas
+  ```
 
 - **Pack a `3ch_adsr` song for coding/lib/tvc3ch_adsr.inc:**
   ```bash

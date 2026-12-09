@@ -10,7 +10,10 @@ Release notes start here. Older release history is intentionally not backfilled.
   snapshots no longer switch phones to Interleaved; Fast frame draws about a
   quarter faster.
 - New Tier 0 music player (`coding/lib/tvcmus0.inc`) with sound effects,
-  playing beside BASIC, and `rtvc-mus0` to compile its songs.
+  playing beside BASIC.
+- New `.mus` song format and `rtvc-mus`: one song compiles for the Tier 0
+  player or the three-channel player, with warnings for what an engine
+  will not play.
 - New `rtvc-mus3` packs songs for Szalontai's three-channel player (ported
   in `coding/lib/`), 3-15 times smaller.
 

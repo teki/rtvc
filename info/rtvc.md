@@ -1047,20 +1047,42 @@ the original tape order, SHA-256 provenance, and TVC bridge mapping hints.
 Use `-` as the input path to read from standard input. If `-o` is omitted, the
 TOML is written to standard output.
 
-## Tier 0 Music Player
+## Music Songs
 
-`cargo run --bin rtvc-mus0 -- song.mus -o song.inc [--label SONG]` compiles a
-Tier 0 song or effects file for
-[coding/lib/tvcmus0.inc](../coding/lib/tvcmus0.inc). The format and compiler
-are in [src/emulator/mus0.rs](../src/emulator/mus0.rs); its module comment is
-the format reference, and
-[coding/music/tier0-demo.mus](../coding/music/tier0-demo.mus) is an example.
-Instruments have a volume list (one entry per 20 ms tick, `VxN` for N ticks,
-`|` for the loop start) and a pitch list (semitones and fine steps per tick,
-`n` for noise); chords are arpeggio pitch lists. Rows of a section are a note,
-`.` (hold) or `-` (rest), with an instrument name, `*drum` instruments and
-`xN`. `play` lists the sections, with `loop=`. A file without `play` holds
-only instruments, for effects.
+`.mus` is one text format for every music engine
+([src/emulator/music.rs](../src/emulator/music.rs); its module comment is
+the format reference). `song NAME engine=tier0|3ch_adsr speed= groove=`
+picks the engine. Instruments have a volume list (one entry per 20 ms tick,
+`VxN` for N ticks, `|` for the loop start), a pitch list (semitones and fine
+steps per tick, `n` for noise; chords are arpeggio pitch lists), `slide=`,
+`priority=`, `note=` and `decay=`. A section's rows have up to three
+channels: one row per line with cells split by `|`, or, for channel 1 only,
+several rows to a line. A cell is a note, `.` (hold) or `-` (rest), with an
+instrument name and `*drum` instruments; `xN` repeats the row as holds.
+`play` lists the sections, with `loop=`. A file without `play` holds only
+instruments, for effects. `to_text` writes a song back in a canonical form
+that parses to the same song.
+
+Every field is kept whatever the engine, so switching engines loses nothing;
+`check` lists what the chosen engine will not play (an engine profile says
+its channels, note range, drums, tables, decay, groove and loop point).
+`cargo run --bin rtvc-mus -- song.mus -o song.inc [--label SONG] [--engine
+NAME]` prints those warnings and compiles for the engine:
+[src/emulator/mus0.rs](../src/emulator/mus0.rs) for Tier 0 (channel 1),
+[src/emulator/mus3.rs](../src/emulator/mus3.rs) for `3ch_adsr` (one pass
+through the play order, packed as below; `decay=` becomes `ADSRxx` prefixes,
+default 9, and the song's ticks per row become `label_BPM`). Notes outside
+an engine's range move by octaves. Examples:
+[coding/music/tier0-demo.mus](../coding/music/tier0-demo.mus) and
+[coding/music/adsr-demo.mus](../coding/music/adsr-demo.mus).
+
+Tests run both players on a bare Z80 (the assembler and CPU core, no
+machine) and check their output against the score: Tier 0's port writes per
+tick, and the codes each `3ch_adsr` channel fetches per row over two passes.
+Probing a running machine through the debugger is not exact enough for
+this: a `run_frames` frame holds several player ticks.
+
+## Tier 0 Music Player
 
 The player hooks the firmware's 50 Hz interrupt by changing the `JP` target
 at `003EH` in the `0038H` stub, so it runs after the stub maps U0 U1 U2 SYS
@@ -1081,8 +1103,8 @@ pitch loop as a hold, so held notes do not jump every tick.
 
 ## Music Song Packing
 
-`cargo run --bin rtvc-mus3 -- song.txt -o song.inc [--label SONG]` packs a
-song for the ported `3ch_adsr` player
+`cargo run --bin rtvc-mus3 -- song.txt -o song.inc [--label SONG]` packs an
+existing song for the ported `3ch_adsr` player
 ([coding/lib/tvc3ch_adsr.inc](../coding/lib/tvc3ch_adsr.inc)). The input is
 Szalontai's row format: `DB` rows of three channel codes as `SIDDumpTVC`
 writes them, or the same codes as bytes in a `.bin` file, up to `LOOP`. The
@@ -1090,7 +1112,8 @@ packer ([src/emulator/mus3.rs](../src/emulator/mus3.rs)) cuts each channel
 into fixed-length blocks, choosing the length and offset that give the
 smallest result, keeps each distinct block once, and writes an order list of
 block indices per channel; runs of `SKIP` become one `WAIT` code. The output
-is rtvc-asm source whose label is the 6-word header `MUS3_START` takes. It
+is rtvc-asm source whose label is the 6-word header `MUS3_START` takes, and
+`label_BPM` its tempo (500, one row per tick, for these inputs). It
 unpacks its own result and stops on any difference. The package's
 conversions shrink 3-15 times (Commando 40 KB to 6 KB) and the reader costs
 about 0.5% of the CPU.

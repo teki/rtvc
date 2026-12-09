@@ -86,8 +86,8 @@ name = "rtvc-tocas"
 path = "src/bin/rtvc_tocas.rs"
 
 [[bin]]
-name = "rtvc-mus0"
-path = "src/bin/rtvc_mus0.rs"
+name = "rtvc-mus"
+path = "src/bin/rtvc_mus.rs"
 
 [[bin]]
 name = "rtvc-mus3"
