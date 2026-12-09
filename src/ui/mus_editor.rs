@@ -274,6 +274,7 @@ impl MusEditor {
         self.grid(ui, id, &before);
 
         if *self.song() != before {
+            self.message = None;
             let new_text = music::to_text(self.song());
             // Read back, so source lines (for warnings) match the text.
             if let Ok(song) = music::parse(&new_text) {
@@ -675,6 +676,37 @@ impl MusEditor {
         {
             self.redo_step();
         }
+        ui.separator();
+        let options = crate::mus_basic::BasicOptions::default();
+        let hint = match snapshot.engine {
+            Engine::Tier0 => {
+                "EXT 0 plays it in the background, EXT 1 stops it, EXT 3,N plays instrument N"
+            }
+            Engine::Adsr3 => "EXT 0 plays it until a key is pressed",
+        };
+        if ui
+            .button("Copy BASIC")
+            .on_hover_text(format!(
+                "Copy BASIC lines that load and play this song: lines {}-{} go before your \
+                 program, DATA from line {}. {hint}.",
+                options.start,
+                options.start + 6,
+                options.data
+            ))
+            .clicked()
+        {
+            match crate::mus_basic::basic_lines(&snapshot, options) {
+                Ok(export) => {
+                    ui.ctx().copy_text(export.lines.join("\n") + "\n");
+                    self.message = Some(format!(
+                        "Copied {} BASIC lines; they reserve {} bytes below the program. {hint}.",
+                        export.lines.len(),
+                        export.reserved
+                    ));
+                }
+                Err(err) => self.message = Some(format!("Cannot export: {}", err.message)),
+            }
+        }
     }
 
     fn section_row(&mut self, ui: &mut egui::Ui) {
@@ -1042,7 +1074,8 @@ impl MusEditor {
 
     /// The editor's message, warnings, or a hint.
     fn notes_row(&mut self, ui: &mut egui::Ui) {
-        if let Some(message) = self.message.take() {
+        // Shown until the next edit.
+        if let Some(message) = &self.message {
             ui.colored_label(ui.visuals().warn_fg_color, message);
             return;
         }

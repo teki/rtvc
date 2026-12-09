@@ -611,6 +611,12 @@ kezdőcímet a VLOMEM rendszerváltozó (5920) tárolja. A NEW és LOAD
 visszaállítják az alapértelmezett címet, de a VLOMEM POKE-kal történő
 módosítása megvédi a rutinokat a LOAD során.
 
+A `LOMEM` a BASIC vermét is törli, ezért nem futhat `GOSUB` szubrutinban
+(a `RETURN` hibát ad) vagy `FOR` ciklusban; futó programban a sor- és
+szövegmutatót a programmal együtt mozgatja, és a következő utasítás fut. A
+cím nem lehet a VLOMEM alatt (`*** Bad argument`). A program aktuális
+kezdőcíme a TEXT_START (5922).
+
 ### OUT
 
 ```

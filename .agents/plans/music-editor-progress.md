@@ -4,7 +4,7 @@ Plan: [music-editor.md](music-editor.md).
 
 ## Status
 
-Steps 1-6 of the implementation order are done:
+Steps 1-7 of the implementation order are done:
 
 - `3ch_adsr` ported ([coding/lib/tvc3ch_adsr.inc](../../coding/lib/tvc3ch_adsr.inc),
   `9e23d1c`): port `06H` fix, 303 Hz tick with a 16-bit tempo fraction,
@@ -31,10 +31,22 @@ Steps 1-6 of the implementation order are done:
   `NAME_ENGINE`, `NAME_DATA`, `NAME_SIZE` (and `NAME_BPM` for `3ch_adsr`);
   the players are built in for `INCLUDE` in the IDE and `rtvc-asm`. Tested
   by building both demo songs as IDE projects.
+- BASIC export (2026-12-10, [src/emulator/mus_basic.rs](../../src/emulator/mus_basic.rs)):
+  Copy BASIC in the editor and `rtvc-mus --basic`; a loader block at the
+  program start, letter-pair `DATA` read by a small machine-code decoder
+  (about 1 s for 1.7 KB), `EXT 0/1/3`. Emulator tests: Tier 0 plays beside a
+  running BASIC loop, a second `RUN` skips loading, `NEW` keeps the player,
+  `3ch_adsr` returns on a key.
 - Both players run in tests on a bare Z80 against the score
   (`player_plays_the_demo_score`, `player_plays_the_compiled_rows`).
 
 ## Decisions found while implementing
+
+- BASIC export: `LOMEM` clears the BASIC stack, so the block cannot be a
+  `GOSUB` subroutine; it is placed first. `EXT` through `USRTAB` (set by
+  `POKE`) instead of `USR` variables. `READ`/`POKE` loading was measured at
+  11 s per KB (numeric `DATA`) and 30 s (hex strings sliced in BASIC); the
+  machine-code decoder makes it about 1 s.
 
 - Playback uses the main emulator through Run's path (cold boot, inject,
   `RUN`), not an offline render: what is heard is the real machine.
@@ -60,6 +72,6 @@ Steps 1-6 of the implementation order are done:
 - Step 5 leftovers: a chord helper that fills channels 2-3 under a melody
   note; show the playing row (the program could publish its row); copy and
   paste of row ranges.
-- Steps 7-9: BASIC export, effects through the player, importers.
+- Steps 8-9: effects through the player, importers.
 - `INCMUS` does not print `rtvc-mus`'s engine warnings (the assembler has
   no warnings); the IDE editor shows them.

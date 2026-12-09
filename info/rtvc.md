@@ -1115,6 +1115,26 @@ and the volume and pitch lists as text for Tier 0). A key and scale
 (major, minor, pentatonic) snap new notes and shade notes outside it.
 Engine warnings show under the controls.
 
+BASIC programs play songs through an exported block
+([src/emulator/mus_basic.rs](../src/emulator/mus_basic.rs)): **Copy BASIC**
+in the music editor, or `rtvc-mus song.mus --basic -o song.bas [--line N]
+[--data-line N]`. The loader (lines 1-7 by default) goes before the
+program, because `LOMEM` clears the GOSUB stack; the `DATA` (from line 9000)
+anywhere after it. It assembles the jump table (`JP play`, `JP stop`,
+`JP effect`), the player and the song at `19EFH`, reserves them with
+`LOMEM` and raises `VLOMEM` to the same address, so `NEW` and `LOAD` keep
+them. The code travels as letter pairs (`A`-`P` per half byte, 100 bytes a
+line) that a 73-byte decoder, loaded first from numeric `DATA`, reads from
+the program text: about a second for 1.7 KB, where `READ` and `POKE` take
+10 seconds per KB. A 16-bit sum after the code lets a second `RUN` skip the
+loading; a different song first stops the old player through its jump
+table. The block sets `USRTAB` entries 0, 1 and 3, so the program says
+`EXT 0` (play), `EXT 1` (stop) and `EXT 3,N` (instrument N as an effect).
+Tier 0 plays beside BASIC; `3ch_adsr` plays until a key is pressed (it
+reads the keyboard rows through the ports, waits for the key to be let go,
+and restores BASIC's registers). Tests run the exported programs on the dev
+machine.
+
 Programs include songs with `INCMUS "song.mus"`
 ([assembler.md](assembler.md)): the assembler parses the file and emits the
 same data the IDE plays (`music_play::incmus_lines`), with `NAME_ENGINE`

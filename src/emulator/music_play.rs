@@ -162,6 +162,25 @@ pub fn library_file(name: &str) -> Option<&'static str> {
     }
 }
 
+/// The label prefix `INCMUS` uses: the song's name, or `fallback` made
+/// into a label.
+pub fn song_label(song: &Song, fallback: &str) -> String {
+    if song.name.is_empty() {
+        fallback
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_uppercase()
+                } else {
+                    '_'
+                }
+            })
+            .collect()
+    } else {
+        song.name.to_ascii_uppercase()
+    }
+}
+
 /// The value of `NAME_ENGINE` for each engine.
 pub fn engine_number(engine: Engine) -> u8 {
     match engine {
@@ -176,20 +195,7 @@ pub fn engine_number(engine: Engine) -> u8 {
 /// `NAME_ENGINE` the engine (0 Tier 0, 1 `3ch_adsr`), `NAME_SIZE` the
 /// data's bytes; `3ch_adsr` songs also get `NAME_BPM`.
 pub fn incmus_lines(song: &Song, fallback: &str) -> Result<Vec<(usize, String)>, MusicError> {
-    let label = if song.name.is_empty() {
-        fallback
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() {
-                    c.to_ascii_uppercase()
-                } else {
-                    '_'
-                }
-            })
-            .collect::<String>()
-    } else {
-        song.name.to_ascii_uppercase()
-    };
+    let label = song_label(song, fallback);
     if label.is_empty() || label.starts_with(|c: char| c.is_ascii_digit()) {
         return crate::music::err(1, format!("`{label}` cannot start labels; name the song"));
     }

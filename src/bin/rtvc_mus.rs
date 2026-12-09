@@ -5,6 +5,7 @@
 use std::env;
 use std::fs;
 
+use rtvc_core::mus_basic::{BasicOptions, basic_lines};
 use rtvc_core::music::{Engine, check, parse};
 use rtvc_core::{mus0, mus3};
 
@@ -18,9 +19,14 @@ fn main() {
 fn usage(program: &str) -> String {
     format!(
         "usage: {program} <song.mus> -o <song.inc> [--label NAME] [--engine tier0|3ch_adsr]\n\
+         \x20      {program} <song.mus> --basic -o <song.bas> [--line N] [--data-line N] [--engine ...]\n\
          compile a .mus song or effects file for its engine (the song line's\n\
          engine=, or --engine); prints what the engine will not play. The\n\
-         label (default SONG) is the song header the player's start call takes"
+         label (default SONG) is the song header the player's start call takes.\n\
+         --basic writes BASIC lines that load the player and the song and set\n\
+         EXT 0 (play), EXT 1 (stop) and EXT 3,N (instrument N as an effect):\n\
+         the loader from --line (default 1) goes before the program, the DATA\n\
+         from --data-line (default 9000)"
     )
 }
 
@@ -31,6 +37,7 @@ fn run() -> Result<(), String> {
     let mut output = None;
     let mut label = "SONG".to_string();
     let mut engine = None;
+    let mut basic = None::<BasicOptions>;
     let mut i = 1;
     while i < args.len() {
         let value = |i: usize| args.get(i).cloned().ok_or_else(|| usage(program));
@@ -46,6 +53,20 @@ fn run() -> Result<(), String> {
             "--label" => {
                 i += 1;
                 label = value(i)?;
+            }
+            "--basic" => basic = Some(basic.unwrap_or_default()),
+            "--line" | "--data-line" => {
+                let flag = args[i].clone();
+                i += 1;
+                let number: u16 = value(i)?
+                    .parse()
+                    .map_err(|_| format!("{flag} takes a line number"))?;
+                let options = basic.get_or_insert_with(BasicOptions::default);
+                if flag == "--line" {
+                    options.start = number;
+                } else {
+                    options.data = number;
+                }
             }
             "--engine" => {
                 i += 1;
@@ -70,6 +91,17 @@ fn run() -> Result<(), String> {
     }
     for warning in check(&song) {
         eprintln!("{input}: warning: {warning}");
+    }
+    if let Some(options) = basic {
+        let export = basic_lines(&song, options).map_err(|err| format!("{input}: {err}"))?;
+        let text: String = export.lines.iter().map(|l| format!("{l}\n")).collect();
+        fs::write(&output, text).map_err(|err| format!("failed to write {output}: {err}"))?;
+        println!(
+            "{input}: {} BASIC lines, {} bytes reserved below the program",
+            export.lines.len(),
+            export.reserved
+        );
+        return Ok(());
     }
     let asm = match song.engine {
         Engine::Tier0 => mus0::emit_asm(&song, &label).map_err(|err| format!("{input}: {err}"))?,

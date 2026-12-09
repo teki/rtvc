@@ -18,6 +18,8 @@ Release notes start here. Older release history is intentionally not backfilled.
   emulator (from a row, with channels muted).
 - New `INCMUS "song.mus"` assembler directive; the music players are built
   in for `INCLUDE`.
+- Songs export to BASIC (Copy BASIC in the music editor, `rtvc-mus
+  --basic`): a loader block, then `EXT 0` plays and `EXT 1` stops.
 - New `rtvc-mus3` packs songs for Szalontai's three-channel player (ported
   in `coding/lib/`), 3-15 times smaller.
 

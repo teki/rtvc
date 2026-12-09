@@ -607,6 +607,12 @@ machine-code routines. All variables are cleared. Standard start address is
 stored in system variable VLOMEM (address 5920). NEW and LOAD reset to the
 standard start, but changing VLOMEM with POKE protects routines across LOAD.
 
+`LOMEM` also clears the BASIC stack, so it cannot run inside a `GOSUB`
+(the `RETURN` fails) or a `FOR` loop; in a running program it moves the
+line and text pointers with the program, and the next statement runs. The
+address must not be below VLOMEM (`*** Bad argument`). The current program
+start is TEXT_START (address 5922).
+
 ### OUT
 
 ```
