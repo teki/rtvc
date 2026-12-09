@@ -20,6 +20,10 @@ Release notes start here. Older release history is intentionally not backfilled.
   in for `INCLUDE`.
 - Songs export to BASIC (Copy BASIC in the music editor, `rtvc-mus
   --basic`): a loader block, then `EXT 0` plays and `EXT 1` stops.
+- `.sfx` effects play through the Tier 0 music player (`INCMUS "x.sfx"`,
+  Copy for songs), and the IDE plays effects over a playing song.
+- MML and MIDI import into `.mus` songs (`rtvc-mus --import`; pasted MML
+  in the music editor).
 - New `rtvc-mus3` packs songs for Szalontai's three-channel player (ported
   in `coding/lib/`), 3-15 times smaller.
 

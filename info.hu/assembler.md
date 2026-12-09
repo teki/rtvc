@@ -492,7 +492,11 @@ GLYPH:  INCBIN "font.bin", 64*3, 64      ; 192-es eltolás, 64 bájt
   rutinhoz), a `3ch_adsr` a `NÉV_BPM` konstanst is definiálja. A motor
   tartományán kívüli hangok oktávokkal tolódnak, és ami a motor nem
   játszik, kimarad, ahogy az `rtvc-mus` figyelmeztet. A hibák a `.mus`
-  sorára mutatnak. A lejátszók beépítettek, így egy programnak elég a két
+  sorára mutatnak. Az `INCMUS "hangok.sfx"` egy `.sfx` fájlt Tier 0
+  effektusokként olvas be: minden effektus egy hangszer lesz
+  (`HANGOK_I_JUMP`, 2-es prioritással), amelyet a `MUS0_SFX` a zene fölött
+  játszik le; a hangmagasságok fél finomlépésen belül egyeznek a `.sfx`
+  `PITCH` értékeivel. A lejátszók beépítettek, így egy programnak elég a két
   direktíva:
 
   ```asm

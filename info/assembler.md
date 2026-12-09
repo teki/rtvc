@@ -498,8 +498,11 @@ GLYPH:  INCBIN "font.bin", 64*3, 64      ; offset 192, 64 bytes
   starts. Tier 0 also gives each instrument as `NAME_I_INST` (for
   `MUS0_SFX`); `3ch_adsr` gives `NAME_BPM`. Notes outside the engine's
   range move by octaves, and what an engine does not play is left out, as
-  `rtvc-mus` warns. Errors point at the `.mus` line. The players are built
-  in, so a program needs only the two directives:
+  `rtvc-mus` warns. Errors point at the `.mus` line. `INCMUS "sounds.sfx"`
+  reads a `.sfx` file as Tier 0 effects instead: each effect becomes an
+  instrument (`SOUNDS_I_JUMP`, priority 2) that `MUS0_SFX` plays over the
+  music, its pitches within half a fine step of the `.sfx` `PITCH` values.
+  The players are built in, so a program needs only the two directives:
 
   ```asm
           INCLUDE "tvcmus0.inc"   ; Tier 0: beside BASIC and the firmware

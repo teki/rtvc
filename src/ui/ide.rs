@@ -1215,6 +1215,9 @@ impl Ide {
                     ),
                 }
             }
+            Some(crate::music_pane::MusicCommand::Effect(index)) => {
+                self.music.effect(emu, index);
+            }
             Some(crate::music_pane::MusicCommand::Stop) => {
                 self.music.stop(emu);
                 self.pane.status = "Stopped".to_string();

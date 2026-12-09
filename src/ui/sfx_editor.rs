@@ -490,6 +490,23 @@ impl SfxEditor {
             ui.ctx().copy_text(lines.join("\n") + "\n");
             self.message = Some(format!("Copied {} BASIC lines.", lines.len()));
         }
+        if ui
+            .button("Copy for songs")
+            .on_hover_text(
+                "Copy this effect as a .mus instrument: paste it into a song for the \
+                 game music player, which plays it over the music",
+            )
+            .clicked()
+        {
+            let mut file = crate::sfx::SfxFile::default();
+            file.effects.push(sfx.clone());
+            let text = crate::music::to_text(&crate::music::song_from_sfx(&file));
+            ui.ctx().copy_text(text);
+            self.message = Some(format!(
+                "Copied instrument {}; paste it into a .mus file.",
+                sfx.name.to_ascii_lowercase()
+            ));
+        }
     }
 
     /// The selected step's values.

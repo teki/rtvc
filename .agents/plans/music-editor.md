@@ -79,8 +79,8 @@ the song with the real Z80 player for playback.
      voice, about 1230 T (2%).
 3. **Sound effects in the player** come after both engines play music.
    `.sfx` effects play through the music player: on Tier 0 an effect takes
-   the channel and the music resumes after it; on a 3-channel engine an
-   effect takes one voice for its length (as `2ch-fx-crtc` uses channel 2).
+   the channel and the music resumes after it. Only gameplay engines (low
+   CPU cost) need effects; title-music engines such as `3ch_adsr` do not.
 4. **Storage stays simple.** A plain-text song file in the style of `.sfx`,
    rewritten whole by the editor. Repeats are stored as sections and a play
    order, not copied rows (1tracker's one long row list is the thing to
@@ -232,7 +232,12 @@ The user gives a start line number. The export writes a block there:
 7. BASIC export.
    Done 2026-12-10 ([progress](music-editor-progress.md)).
 8. Sound effects through the player.
+   Done 2026-12-10 ([progress](music-editor-progress.md)). Only engines
+   for gameplay (low CPU cost, Tier 0) get effects; `3ch_adsr` is for title
+   music and needs none (user decision, 2026-12-10).
 9. Importers (MML/ABC, MIDI).
+   Done 2026-12-10 for MML and MIDI ([progress](music-editor-progress.md));
+   ABC and SID are not done.
 
 ## Open questions
 

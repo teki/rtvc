@@ -220,6 +220,9 @@ pub struct MusEditor {
     undo: Vec<Song>,
     redo: Vec<Song>,
     action: Option<MusEditorAction>,
+    /// MML pasted on the start screen, and why it did not import.
+    mml: String,
+    mml_error: Option<String>,
 }
 
 impl Default for MusEditor {
@@ -242,6 +245,8 @@ impl Default for MusEditor {
             undo: Vec::new(),
             redo: Vec::new(),
             action: None,
+            mml: String::new(),
+            mml_error: None,
         }
     }
 }
@@ -333,6 +338,39 @@ impl MusEditor {
                     self.section = 0;
                     self.row = 0;
                 }
+            }
+            ui.add_space(16.0);
+            ui.label("or paste MML (t120 l8 o4 cdeg; A, B, C lines for channels)");
+            ui.add(
+                egui::TextEdit::multiline(&mut self.mml)
+                    .code_editor()
+                    .desired_rows(4)
+                    .desired_width(360.0),
+            );
+            if ui
+                .add_enabled(!self.mml.trim().is_empty(), egui::Button::new("Import MML"))
+                .on_hover_text(
+                    "Notes go on a grid of sixteenths; one channel gives a Tier 0 song, more \
+                     give 3ch_adsr. MIDI files import with rtvc-mus --import.",
+                )
+                .clicked()
+            {
+                match crate::mus_import::import_mml(&self.mml) {
+                    Ok(song) => {
+                        *text = music::to_text(&song);
+                        self.load(text);
+                        self.undo.clear();
+                        self.redo.clear();
+                        self.section = 0;
+                        self.row = 0;
+                        self.mml.clear();
+                        self.mml_error = None;
+                    }
+                    Err(err) => self.mml_error = Some(format!("MML {err}")),
+                }
+            }
+            if let Some(err) = &self.mml_error {
+                ui.colored_label(ui.visuals().error_fg_color, err);
             }
         });
         action

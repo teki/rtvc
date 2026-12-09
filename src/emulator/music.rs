@@ -865,6 +865,67 @@ impl Song {
     }
 }
 
+/// The priority effects converted from `.sfx` get: above drums at 0 and 1.
+pub const SFX_PRIORITY: u8 = 2;
+
+/// A `.sfx` effect as a Tier 0 instrument played once: its base note is the
+/// nearest note of the first tone, and each tick's pitch is that note's
+/// offset in semitones plus fine steps (1/128 of the period), so the player
+/// sounds each step's `PITCH` within a fraction of a step. Rests are
+/// volume 0. The volume list has no loop, so the effect ends after it.
+pub fn instrument_from_sfx(sfx: &crate::sfx::Sfx) -> Instrument {
+    use crate::sfx::{nearest_note, note_pitch};
+    let mut instrument = Instrument::new(&sfx.name.to_ascii_lowercase());
+    instrument.priority = SFX_PRIORITY;
+    let first = sfx.steps.iter().find_map(|step| step.pitch);
+    let base = fold_note(first.map_or(60, nearest_note), 31, 108);
+    instrument.note = base;
+    instrument.vol.clear();
+    instrument.pitch.clear();
+    let mut last = (Semitones::Offset(0), 0i8);
+    for step in &sfx.steps {
+        let volume = if step.pitch.is_some() { step.volume } else { 0 };
+        match instrument.vol.last_mut() {
+            Some((v, ticks)) if *v == volume => *ticks += u16::from(step.ticks),
+            _ => instrument.vol.push((volume, u16::from(step.ticks))),
+        }
+        if let Some(pitch) = step.pitch {
+            // The player's divisor is its table's (the note's PITCH) plus
+            // fine steps of a 128th of that note's period, rounded down.
+            let note = nearest_note(pitch).clamp(31, 108);
+            let table = i32::from(note_pitch(note).unwrap_or(0));
+            let unit = ((4096 - table) >> 7).max(1);
+            let fine = ((i32::from(pitch) - table) as f64 / f64::from(unit))
+                .round()
+                .clamp(-64.0, 63.0) as i8;
+            let semis = (i32::from(note) - i32::from(base)).clamp(-60, 60) as i8;
+            last = (Semitones::Offset(semis), fine);
+        }
+        for _ in 0..step.ticks {
+            instrument.pitch.push(last);
+        }
+    }
+    if instrument.vol.is_empty() {
+        instrument.vol.push((0, 1));
+    }
+    instrument
+}
+
+/// The effects of a `.sfx` file as a Tier 0 file of instruments (no song).
+pub fn song_from_sfx(file: &crate::sfx::SfxFile) -> Song {
+    Song {
+        name: String::new(),
+        engine: Engine::Tier0,
+        speed: DEFAULT_SPEED,
+        groove: DEFAULT_SPEED,
+        instruments: file.effects.iter().map(instrument_from_sfx).collect(),
+        sections: Vec::new(),
+        play: Vec::new(),
+        loop_at: 0,
+        line: 0,
+    }
+}
+
 // ------------------------------------------------------------------
 // Writing
 // ------------------------------------------------------------------

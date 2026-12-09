@@ -881,8 +881,10 @@ the old `Ide(A)`/`Ide(B)` tabs load with one IDE tab
   rests and a drag on the lower bars volumes, filling every column between
   two pointer samples. The tool row has the effect selector (add, delete,
   rename), Speed (steps of the old speed's length take the new one), Steps,
-  the length in seconds, Play/Stop, Undo/Redo and **Copy BASIC**
-  (`SOUND` lines from 1000, three steps a line). The step row edits the
+  the length in seconds, Play/Stop, Undo/Redo, **Copy BASIC**
+  (`SOUND` lines from 1000, three steps a line) and **Copy for songs** (the
+  effect as a `.mus` instrument for the Tier 0 player,
+  `music::instrument_from_sfx`). The step row edits the
   selected step: Rest, Note, `PITCH`, Volume, Length, Insert, Delete. Keys on
   the grid: Space plays, Left/Right select, Up/Down move the note a
   semitone (Shift: an octave), `.` rests, `I` inserts, Delete removes.
@@ -1076,6 +1078,21 @@ an engine's range move by octaves. Examples:
 [coding/music/tier0-demo.mus](../coding/music/tier0-demo.mus) and
 [coding/music/adsr-demo.mus](../coding/music/adsr-demo.mus).
 
+Importers ([src/emulator/mus_import.rs](../src/emulator/mus_import.rs); its
+module comment is the MML reference) turn MML text and Standard MIDI Files
+(format 0 or 1) into songs: notes land on a grid of sixteenths (a note
+shorter than half a row is dropped), the tempo gives the speed (750 / BPM
+ticks a row), rows go into sections of 64 and a repeated section is played
+again rather than copied. A channel plays one note at a time: the later
+note cuts the earlier, and in a MIDI chord the highest note stays (the
+lowest on channel 2, the bass). One channel gives a Tier 0 song, more give
+`3ch_adsr`, with default instruments. MIDI drums (channel 10) are counted
+but not imported. `rtvc-mus --import tune.mml|tune.mid -o song.mus
+[--tracks 2,1,3]` lists a MIDI file's tracks (name, notes, range) and takes
+up to three in channel order; without `--tracks` it takes the highest, the
+lowest and then the busiest. The music editor's start screen imports pasted
+MML. Converted music by other people stays theirs.
+
 In the IDE a `.mus` file opens in the text editor with a play row
 ([src/ui/music_pane.rs](../src/ui/music_pane.rs)): Play, Play from cursor,
 Stop, and mute toggles for channels 1-3.
@@ -1115,6 +1132,18 @@ and the volume and pitch lists as text for Tier 0). A key and scale
 (major, minor, pentatonic) snap new notes and shade notes outside it.
 Engine warnings show under the controls.
 
+Effects play through the Tier 0 player as instruments with a priority
+(`MUS0_SFX`). A `.sfx` effect converts to one (`music::instrument_from_sfx`:
+the first tone's nearest note is its note; each tick's pitch is semitones
+from it plus fine steps, computed with the player's own divisor rule, so
+the bare-Z80 test hears every step within half a fine step of its
+`PITCH`; rests are volume 0; priority 2). While a Tier 0 song plays, the
+play row lists the file's instruments: **Play effect** writes `N + 1` to
+the program's effect byte, and its idle loop calls `MUS0_SFX` with that
+instrument. A `.mus` file of instruments only plays too: the program starts
+without music, for trying effects. Only gameplay engines (low CPU cost)
+have effects; `3ch_adsr`, for title music, has none.
+
 BASIC programs play songs through an exported block
 ([src/emulator/mus_basic.rs](../src/emulator/mus_basic.rs)): **Copy BASIC**
 in the music editor, or `rtvc-mus song.mus --basic -o song.bas [--line N]
@@ -1145,7 +1174,7 @@ has no file of that name, so a project can override them with its own copy.
 
 The IDE does not show the player's CPU cost: choosing the engine is the
 cost choice, and each engine's cost is stated with it (`rtvc-mus` prints
-it). For measuring, the idle loop (67 T) counts in a 16-bit word at
+it). For measuring, the idle loop (91 T) counts in a 16-bit word at
 `PlayProgram::counter`; its share of the clock is what the player leaves
 (measured: about 88% with the Tier 0 demo beside the firmware, 22% with
 `3ch_adsr`).

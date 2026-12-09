@@ -1,6 +1,7 @@
 //! The IDE's row for `.mus` songs: plays the song in the emulator with its
 //! engine's player ([`crate::music_play`]), from the top or from the row
-//! under the text cursor, with channels muted.
+//! under the text cursor, with channels muted. While Tier 0 plays, any of
+//! the file's instruments can be played over it as an effect.
 
 use crate::emu::{Emu, MachineType};
 use crate::music::{self, MusicError};
@@ -21,18 +22,24 @@ pub enum MusicCommand {
     /// Play from here, or from the top.
     Play(Option<PlayFrom>),
     Stop,
+    /// Play this instrument as an effect over the music.
+    Effect(usize),
 }
 
 struct Playing {
     program: PlayProgram,
     /// The program was seen running.
     seen: bool,
+    /// The instruments that can be played as effects (Tier 0).
+    effects: Vec<String>,
 }
 
 #[derive(Default)]
 pub struct MusicPane {
     pub muted: [bool; music::CHANNELS],
     playing: Option<Playing>,
+    /// The effect the row plays.
+    effect: usize,
 }
 
 impl MusicPane {
@@ -87,8 +94,41 @@ impl MusicPane {
                         ch + 1
                     ));
             }
+            if let Some(playing) = self.playing.as_ref().filter(|p| !p.effects.is_empty()) {
+                ui.separator();
+                let names = &playing.effects;
+                self.effect = self.effect.min(names.len() - 1);
+                egui::ComboBox::from_id_salt(ui.id().with("music_effect"))
+                    .selected_text(&names[self.effect])
+                    .width(80.0)
+                    .show_ui(ui, |ui| {
+                        for (index, name) in names.iter().enumerate() {
+                            ui.selectable_value(&mut self.effect, index, name);
+                        }
+                    });
+                if ui
+                    .button("Play effect")
+                    .on_hover_text(
+                        "Play this instrument once over the music, as a game would \
+                         (MUS0_SFX): it cuts in if its priority is the same or higher",
+                    )
+                    .clicked()
+                {
+                    command = Some(MusicCommand::Effect(self.effect));
+                }
+            }
         });
         command
+    }
+
+    /// Plays instrument `index` as an effect in the running program.
+    pub fn effect(&mut self, emu: &mut Emu, index: usize) {
+        if let Some(playing) = &self.playing
+            && playing.seen
+            && index < 255
+        {
+            emu.write_mapped_memory(playing.program.effect, &[index as u8 + 1]);
+        }
     }
 
     /// Builds the song in `text` and runs it on `machine` (cold boot).
@@ -122,11 +162,21 @@ impl MusicPane {
         }
         let engine = program.engine.profile();
         let warnings = music::check(&song);
+        let effects = if program.engine == music::Engine::Tier0 {
+            song.instruments.iter().map(|i| i.name.clone()).collect()
+        } else {
+            Vec::new()
+        };
         self.playing = Some(Playing {
             program,
             seen: false,
+            effects,
         });
-        let mut status = format!("Playing {} with {}", song.name, engine.name);
+        let mut status = if song.play.is_empty() {
+            format!("Ready to play the effects with {}", engine.name)
+        } else {
+            format!("Playing {} with {}", song.name, engine.name)
+        };
         match warnings.as_slice() {
             [] => {}
             [only] => status.push_str(&format!("; {only}")),

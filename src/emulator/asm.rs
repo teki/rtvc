@@ -960,7 +960,17 @@ impl SourceLoader<'_> {
                         line: Some(err.line),
                         file: Some(name.clone()),
                     };
-                    let song = crate::music::parse(&text).map_err(file_error)?;
+                    // A .sfx file gives its effects as Tier 0 instruments.
+                    let song = if name.to_ascii_lowercase().ends_with(".sfx") {
+                        let effects = crate::sfx::parse(&text).map_err(|err| AsmError {
+                            message: err.message,
+                            line: Some(err.line),
+                            file: Some(name.clone()),
+                        })?;
+                        crate::music::song_from_sfx(&effects)
+                    } else {
+                        crate::music::parse(&text).map_err(file_error)?
+                    };
                     let stem = name.rsplit(['/', '\\']).next().unwrap_or(&name);
                     let stem = stem.split('.').next().unwrap_or(stem);
                     crate::music_play::incmus_lines(&song, stem).map_err(file_error)?

@@ -1555,6 +1555,20 @@ fn incmus_emits_song_data_and_constants() {
 }
 
 #[test]
+fn incmus_reads_sfx_effects_as_instruments() {
+    let files = MemFiles::new(&[
+        ("fx.sfx", b"sfx JUMP 2\nC4 15\nE4 12\n"),
+        ("bad.sfx", b"sfx A\nC4 16\n"),
+    ]);
+    let program = assemble_with(" INCMUS \"fx.sfx\"\n", &files).unwrap();
+    assert_eq!(program.symbols["FX_I_JUMP"], 0x8000);
+    // Priority, note (C4), slide.
+    assert_eq!(program.bytes[..3], [crate::music::SFX_PRIORITY, 60, 0]);
+    let err = assemble_with(" INCMUS \"bad.sfx\"\n", &files).unwrap_err();
+    assert_eq!(err.to_string(), "bad.sfx:2: volume must be 0-15");
+}
+
+#[test]
 fn incgfx_errors_point_into_the_gfx_file() {
     let files = MemFiles::new(&[
         ("bad.gfx", b"mode 2\nsprite A 8x1\n..2.....\n"),

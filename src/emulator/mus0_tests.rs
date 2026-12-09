@@ -232,3 +232,45 @@ fn player_plays_the_demo_score() {
     assert_eq!(ticks[28].0, 2);
     assert_eq!(ticks[29], (9, arp[29 % 4]));
 }
+
+#[test]
+fn sfx_effects_play_their_pitches() {
+    // Notes, a PITCH that is no note, a rest and a long step.
+    let sfx = crate::sfx::parse("sfx ZAP 2\nC5 15\n3650 12\n- 1\nG3 9 3\nA6 6\n").unwrap();
+    let effect = &sfx.effects[0];
+    let instrument = crate::music::instrument_from_sfx(effect);
+    let ticks: usize = effect.steps.iter().map(|s| usize::from(s.ticks)).sum();
+    // Played as the music voice on its base note, one row a tick.
+    let mut song = crate::music::Song::new("S", crate::music::Engine::Tier0, 1);
+    song.speed = 1;
+    song.groove = 1;
+    let base = instrument.note;
+    song.instruments.push(instrument);
+    song.sections[0].rows[0].cells[0].kind = crate::music::Kind::Note(base);
+    song.sections[0]
+        .rows
+        .extend((1..ticks).map(|_| crate::music::Song::empty_row()));
+    let asm = emit_asm(&song, "SONG").unwrap();
+    let root = env!("CARGO_MANIFEST_DIR");
+    let out = run_player(&format!("{root}/coding/lib"), &asm, "SONG", ticks);
+    let mut tick = 0;
+    for step in &effect.steps {
+        for _ in 0..step.ticks {
+            let (vol, div) = out[tick];
+            match step.pitch {
+                Some(pitch) => {
+                    assert_eq!(vol, step.volume, "tick {tick}");
+                    let div = div.unwrap();
+                    // Within half a fine step of the wanted PITCH.
+                    let unit = (4096 - u32::from(pitch)) / 128;
+                    assert!(
+                        u32::from(div.abs_diff(pitch)) <= unit / 2 + 1,
+                        "tick {tick}: {div} for {pitch}"
+                    );
+                }
+                None => assert_eq!(vol, 0, "tick {tick}"),
+            }
+            tick += 1;
+        }
+    }
+}

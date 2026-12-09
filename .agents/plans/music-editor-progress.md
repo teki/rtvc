@@ -4,7 +4,7 @@ Plan: [music-editor.md](music-editor.md).
 
 ## Status
 
-Steps 1-7 of the implementation order are done:
+All nine steps of the implementation order are done:
 
 - `3ch_adsr` ported ([coding/lib/tvc3ch_adsr.inc](../../coding/lib/tvc3ch_adsr.inc),
   `9e23d1c`): port `06H` fix, 303 Hz tick with a 16-bit tempo fraction,
@@ -37,10 +37,24 @@ Steps 1-7 of the implementation order are done:
   (about 1 s for 1.7 KB), `EXT 0/1/3`. Emulator tests: Tier 0 plays beside a
   running BASIC loop, a second `RUN` skips loading, `NEW` keeps the player,
   `3ch_adsr` returns on a key.
+- Importers (2026-12-10): `mus_import` reads MML (channels A-C, loops,
+  ties, dots, triplets) and Standard MIDI Files (tracks chosen by role:
+  highest, lowest, busiest) onto a sixteenth grid with repeated sections
+  shared. `rtvc-mus --import`; pasted MML on the editor's start screen
+  (checked in the web build: imported, played on `3ch_adsr`).
+- Effects through the player (2026-12-10): `.sfx` effects convert to Tier 0
+  instruments (`instrument_from_sfx`; `INCMUS "x.sfx"`; Copy for songs in
+  the sound editor), checked on the bare-Z80 player against the `.sfx`
+  pitches. The play row fires any instrument as an effect over a playing
+  Tier 0 song (checked in the web build: the effect's envelope and pitch
+  cut in), and plays files of instruments only.
 - Both players run in tests on a bare Z80 against the score
   (`player_plays_the_demo_score`, `player_plays_the_compiled_rows`).
 
 ## Decisions found while implementing
+
+- Only gameplay engines (low CPU cost) get effects; `3ch_adsr` is title
+  music and needs none (user decision, 2026-12-10).
 
 - BASIC export: `LOMEM` clears the BASIC stack, so the block cannot be a
   `GOSUB` subroutine; it is placed first. `EXT` through `USRTAB` (set by
@@ -72,6 +86,10 @@ Steps 1-7 of the implementation order are done:
 - Step 5 leftovers: a chord helper that fills channels 2-3 under a melody
   note; show the playing row (the program could publish its row); copy and
   paste of row ranges.
-- Steps 8-9: effects through the player, importers.
+- Importers: ABC notation, SID (through Szalontai's converter output),
+  MIDI drums mapped to drum instruments, MIDI chords as arpeggios, and a
+  MIDI import (track choice) in the IDE.
+- Player effect features from the plan not built yet: random pitch beyond
+  noise, a repeat count.
 - `INCMUS` does not print `rtvc-mus`'s engine warnings (the assembler has
   no warnings); the IDE editor shows them.

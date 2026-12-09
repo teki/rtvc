@@ -10,6 +10,9 @@
 //! CPU left for a program is `loops * IDLE_LOOP_T / cycles`. Writing a
 //! nonzero byte to [`PlayProgram::stop`] stops the player and returns to
 //! BASIC. [`PlayProgram::alive`] holds [`ALIVE`] while the player runs.
+//! With Tier 0, writing `N + 1` to [`PlayProgram::effect`] plays instrument
+//! `N` as an effect over the music (the loop clears it); a file of
+//! instruments only starts without music, for trying effects.
 
 use crate::asm::{AsmFileKind, AsmFiles, assemble_program_with, tvc_cas_payload};
 use crate::cas::{TVC_CAS_LOAD_ADDR, TVC_CAS_TYPE_BASIC, encode_tvc_cas};
@@ -20,8 +23,9 @@ const TIER0_PLAYER: &str = include_str!("../../coding/lib/tvcmus0.inc");
 const ADSR3_PLAYER: &str = include_str!("../../coding/lib/tvc3ch_adsr.inc");
 
 /// T-states of one idle loop pass: `LD HL,(nn)` 16, `INC HL` 6,
-/// `LD (nn),HL` 16, `LD A,(nn)` 13, `OR A` 4, `JR Z` 12.
-pub const IDLE_LOOP_T: u32 = 67;
+/// `LD (nn),HL` 16, `LD A,(nn)` 13, `OR A` 4, `JR NZ` 7, `LD A,(nn)` 13,
+/// `OR A` 4, `JR Z` 12.
+pub const IDLE_LOOP_T: u32 = 91;
 
 /// The word at [`PlayProgram::alive`] while the player runs.
 pub const ALIVE: u16 = 0xA55A;
@@ -32,6 +36,9 @@ const IDLE: &str = "\
 IDLE:   LD HL,(PLAY_COUNT)
         INC HL
         LD (PLAY_COUNT),HL
+        LD A,(PLAY_FX)
+        OR A
+        JR NZ,FIRE
         LD A,(PLAY_STOP)
         OR A
         JR Z,IDLE
@@ -50,6 +57,8 @@ pub struct PlayProgram {
     pub stop: u16,
     /// A word that is [`ALIVE`] while the player runs.
     pub alive: u16,
+    /// Write `N + 1` here to play instrument `N` as an effect (Tier 0).
+    pub effect: u16,
     pub engine: Engine,
 }
 
@@ -248,15 +257,29 @@ impl AsmFiles for Files<'_> {
 }
 
 /// The rtvc-asm source of the program for `song` (already an excerpt).
-fn source(engine: Engine) -> String {
+fn source(song: &Song) -> String {
+    let engine = song.engine;
     let mut s = String::from("        BASIC_START\n");
     match engine {
         Engine::Tier0 => {
-            s.push_str("        LD HL,SONG\n        CALL MUS0_START\n");
+            if !song.play.is_empty() {
+                s.push_str("        LD HL,SONG\n        CALL MUS0_START\n");
+            }
             s.push_str(IDLE);
             s.push_str("        CALL MUS0_STOP\n");
             s.push_str(DEAD);
             s.push_str("        RET\n");
+            // A = instrument + 1.
+            s.push_str(&format!(
+                "FIRE:   DEC A\n        CP {}\n        JR NC,FIRED\n        LD L,A\n        LD H,0\n        ADD HL,HL\n        LD DE,FXTAB\n        ADD HL,DE\n        LD E,(HL)\n        INC HL\n        LD D,(HL)\n        EX DE,HL\n        CALL MUS0_SFX\nFIRED:  XOR A\n        LD (PLAY_FX),A\n        JP IDLE\nFXTAB:\n",
+                song.instruments.len()
+            ));
+            for instrument in &song.instruments {
+                s.push_str(&format!(
+                    "        DW SONG_I_{}\n",
+                    instrument.name.to_ascii_uppercase()
+                ));
+            }
         }
         Engine::Adsr3 => {
             for name in [
@@ -280,9 +303,11 @@ fn source(engine: Engine) -> String {
             s.push_str(
                 "        POP IY\n        POP IX\n        EXX\n        POP DE\n        POP BC\n        POP HL\n        EXX\n        RET\n",
             );
+            // No effects in this player.
+            s.push_str("FIRE:   XOR A\n        LD (PLAY_FX),A\n        JP IDLE\n");
         }
     }
-    s.push_str("PLAY_COUNT: DW 0\nPLAY_STOP: DB 0\nPLAY_ALIVE: DW 0\n");
+    s.push_str("PLAY_COUNT: DW 0\nPLAY_STOP: DB 0\nPLAY_FX: DB 0\nPLAY_ALIVE: DW 0\n");
     let player = match engine {
         Engine::Tier0 => "tvcmus0.inc",
         Engine::Adsr3 => "tvc3ch_adsr.inc",
@@ -295,10 +320,14 @@ fn source(engine: Engine) -> String {
 
 /// Builds the program that plays `song` as `options` asks.
 pub fn build(song: &Song, options: PlayOptions) -> Result<PlayProgram, String> {
-    if song.play.is_empty() {
+    if song.play.is_empty() && song.engine != Engine::Tier0 {
         return Err("the file has no song to play (no `play` line)".to_string());
     }
-    let song = excerpt(song, options);
+    let song = if song.play.is_empty() {
+        song.clone()
+    } else {
+        excerpt(song, options)
+    };
     let data = match song.engine {
         Engine::Tier0 => mus0::emit_asm(&song, "SONG").map_err(|e| e.to_string())?,
         Engine::Adsr3 => {
@@ -307,7 +336,7 @@ pub fn build(song: &Song, options: PlayOptions) -> Result<PlayProgram, String> {
         }
     };
     let files = Files { song: &data };
-    let program = assemble_program_with(&source(song.engine), 0, "play.asm", Some(&files))
+    let program = assemble_program_with(&source(&song), 0, "play.asm", Some(&files))
         .map_err(|e| e.to_string())?;
     let payload = tvc_cas_payload(&program, None)?;
     Ok(PlayProgram {
@@ -315,6 +344,7 @@ pub fn build(song: &Song, options: PlayOptions) -> Result<PlayProgram, String> {
         counter: program.symbols["PLAY_COUNT"],
         stop: program.symbols["PLAY_STOP"],
         alive: program.symbols["PLAY_ALIVE"],
+        effect: program.symbols["PLAY_FX"],
         engine: song.engine,
     })
 }

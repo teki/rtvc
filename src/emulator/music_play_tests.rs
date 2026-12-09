@@ -137,15 +137,18 @@ fn builds_for_both_engines() {
         assert_eq!(program.stop, program.counter + 2);
         assert!(program.cas.len() > 1000);
     }
-    let effects = parse("instrument a\n").unwrap();
+    // Effects only: Tier 0 plays them, 3ch_adsr has no effects.
+    let mut effects = parse("instrument a\n").unwrap();
+    assert!(build(&effects, PlayOptions::default()).is_ok());
+    effects.engine = crate::music::Engine::Adsr3;
     assert!(build(&effects, PlayOptions::default()).is_err());
 }
 
 #[test]
 fn free_share_counts_idle_loops() {
     assert_eq!(free_share(0, 0), 0.0);
-    assert!((free_share(1000, 67_000) - 1.0).abs() < 1e-9);
-    assert!((free_share(250, 67_000) - 0.25).abs() < 1e-9);
+    assert!((free_share(1000, 91_000) - 1.0).abs() < 1e-9);
+    assert!((free_share(250, 91_000) - 0.25).abs() < 1e-9);
 }
 
 /// Writes the demo songs' play programs for a manual check in a running
@@ -165,4 +168,59 @@ fn write_demo_programs() {
         )
         .unwrap();
     }
+}
+
+#[test]
+fn effects_only_files_play_for_tier0() {
+    let song = parse("instrument bang priority=3 note=C2\nvol 15 8 0\ninstrument zap\n").unwrap();
+    let program = build(&song, PlayOptions::default()).unwrap();
+    assert_eq!(program.effect, program.stop + 1);
+    let mut adsr = song.clone();
+    adsr.engine = crate::music::Engine::Adsr3;
+    assert!(build(&adsr, PlayOptions::default()).is_err());
+}
+
+#[test]
+fn effects_fire_over_a_playing_song() {
+    use crate::emu::{DEV_BOOT_MACHINE, Emu, MachineType};
+    let root = env!("CARGO_MANIFEST_DIR");
+    let song =
+        parse(&std::fs::read_to_string(format!("{root}/coding/music/tier0-demo.mus")).unwrap())
+            .unwrap();
+    let program = build(&song, PlayOptions::default()).unwrap();
+    let machine = MachineType::from_id(DEV_BOOT_MACHINE).unwrap();
+    let mut emu = Box::new(Emu::new(machine));
+    emu.set_root_dir(std::env::temp_dir().join(format!("rtvc-fx-{}", std::process::id())));
+    emu.run_program("song.cas", &program.cas, Some(machine))
+        .unwrap();
+    let tick = |emu: &mut Emu, frames: usize| {
+        (0..frames).for_each(|_| {
+            emu.tick();
+        })
+    };
+    let word = |emu: &mut Emu, addr: u16| {
+        let b = emu.read_mapped_memory(addr, 2);
+        u16::from_le_bytes([b[0], b[1]])
+    };
+    tick(&mut emu, 200);
+    assert_eq!(word(&mut emu, program.alive), ALIVE);
+    // The last instrument (a game effect in the demo).
+    let index = song.instruments.len() - 1;
+    emu.write_mapped_memory(program.effect, &[index as u8 + 1]);
+    let before = word(&mut emu, program.counter);
+    tick(&mut emu, 5);
+    assert_eq!(
+        emu.read_mapped_memory(program.effect, 1),
+        [0],
+        "the loop took it"
+    );
+    assert_eq!(word(&mut emu, program.alive), ALIVE);
+    assert_ne!(word(&mut emu, program.counter), before, "the loop runs on");
+    // Out of range: ignored.
+    emu.write_mapped_memory(program.effect, &[200]);
+    tick(&mut emu, 5);
+    assert_eq!(emu.read_mapped_memory(program.effect, 1), [0]);
+    emu.write_mapped_memory(program.stop, &[1]);
+    tick(&mut emu, 5);
+    assert_ne!(word(&mut emu, program.alive), ALIVE, "stopped");
 }

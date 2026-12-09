@@ -51,6 +51,8 @@ pub mod mus0;
 pub mod mus3;
 #[path = "emulator/mus_basic.rs"]
 pub mod mus_basic;
+#[path = "emulator/mus_import.rs"]
+pub mod mus_import;
 #[path = "emulator/music.rs"]
 pub mod music;
 #[path = "emulator/music_play.rs"]
