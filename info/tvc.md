@@ -1280,6 +1280,7 @@ buffered strobes, reset, and clocks, plus these per-slot signals (pinout in
 | `NINT`, `NWAIT`, `NBUSRQ` | the CPU's own inputs, bused to all slots |
 | `NNMI` | non-maskable interrupt request |
 | `NSLOWEXP` | opcode-fetch wait-state request (32k/64k boards; see [Opcode fetch wait state](#opcode-fetch-wait-state-on-32k-and-64k-boards)) |
+| `NPHANTOM` | low disables the page decoder, so no on-board ROM, RAM, video RAM, cartridge or EXT answers; the transceiver then passes the card's `BD` to the CPU on reads. The decoder uses A14/A15 latched while `NBMREQ` is low. No factory card uses it (HBA sheets 1 and 3; hardware book, memory paging) |
 
 Port assignment is positional: the same card answers on `0x11` in slot 0 and on
 `0x21` in slot 1. Card firmware must therefore discover its own slot.
