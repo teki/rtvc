@@ -58,7 +58,7 @@ impl SourceKind {
 
     /// Whether the IDE has an editor for it besides the text editor.
     pub fn has_editor(self) -> bool {
-        matches!(self, Self::Image | Self::Sound)
+        matches!(self, Self::Image | Self::Sound | Self::Music)
     }
 
     pub fn buildable(self) -> bool {

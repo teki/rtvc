@@ -13,8 +13,9 @@ Release notes start here. Older release history is intentionally not backfilled.
   playing beside BASIC.
 - New `.mus` song format and `rtvc-mus`: one song compiles for the Tier 0
   player or the three-channel player, with warnings for what an engine
-  will not play. The IDE plays `.mus` files in the emulator (from the
-  cursor, with channels muted).
+  will not play. The IDE edits `.mus` files in a music editor (piano roll,
+  sections, instruments with presets, scale lock) and plays them in the
+  emulator (from a row, with channels muted).
 - New `rtvc-mus3` packs songs for Szalontai's three-channel player (ported
   in `coding/lib/`), 3-15 times smaller.
 

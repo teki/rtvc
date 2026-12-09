@@ -4,7 +4,7 @@ Plan: [music-editor.md](music-editor.md).
 
 ## Status
 
-Steps 1-4 of the implementation order are done:
+Steps 1-5 of the implementation order are done:
 
 - `3ch_adsr` ported ([coding/lib/tvc3ch_adsr.inc](../../coding/lib/tvc3ch_adsr.inc),
   `9e23d1c`): port `06H` fix, 303 Hz tick with a 16-bit tempo fraction,
@@ -22,6 +22,11 @@ Steps 1-4 of the implementation order are done:
   channels. Checked in the web build: both engines play, Stop returns to
   BASIC, errors land on their line. Measured with the idle counter: 21-22%
   left with `3ch_adsr`, 88-92% with Tier 0.
+- Music editor (2026-12-10, [src/ui/mus_editor.rs](../../src/ui/mus_editor.rs)):
+  piano roll per section with three channels, drum lane for Tier 0,
+  sections, play order and loop, instrument presets and per-engine fields,
+  scale lock, undo; Space plays from the selected row. Checked in the web
+  build: new song, place and hold notes, the written text, play from row.
 - Both players run in tests on a bare Z80 against the score
   (`player_plays_the_demo_score`, `player_plays_the_compiled_rows`).
 
@@ -32,6 +37,9 @@ Steps 1-4 of the implementation order are done:
 - The IDE does not show CPU cost (user decision, 2026-12-10): users pick
   a player, and the player choice is the cost choice. The idle counter
   stays in the play program for developers' measurements.
+- The editor rewrites the text from the song (as the sound editor does):
+  comments are not kept. An edit that changes which instrument an earlier
+  note names pins the instrument of every later note that would change.
 - Fields an engine ignores stay in the song and in `to_text`; warnings name
   the first line of each problem, one per kind per section.
 - `3ch_adsr` gets one pass of the play order; it restarts from the top, so
@@ -45,6 +53,7 @@ Steps 1-4 of the implementation order are done:
 
 ## Next
 
-- Step 5: editor UI on top of `music::Song` and `to_text`, reusing the
-  play row; show the playing row (the program could publish its row).
+- Step 5 leftovers: a chord helper that fills channels 2-3 under a melody
+  note; show the playing row (the program could publish its row); copy and
+  paste of row ranges.
 - Steps 6-9: `INCMUS`, BASIC export, effects through the player, importers.

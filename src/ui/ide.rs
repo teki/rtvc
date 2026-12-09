@@ -152,6 +152,10 @@ pub struct Ide {
     sound_preview: Option<Vec<f32>>,
     /// Play controls for `.mus` songs.
     music: crate::music_pane::MusicPane,
+    /// The music editor for `.mus` songs.
+    song: crate::mus_editor::MusEditor,
+    /// A play the music editor asked for (Space), started by the play row.
+    song_play: Option<crate::music_pane::PlayFrom>,
     files_changed: bool,
     /// The open project; Build and Run use its entry file.
     project: Option<Project>,
@@ -422,6 +426,7 @@ impl Ide {
                 };
                 let hint = match kind {
                     SourceKind::Sound => "Switch between the sound editor and the .sfx text",
+                    SourceKind::Music => "Switch between the music editor and the .mus text",
                     _ => "Switch between the image editor and the .gfx text",
                 };
                 if ui.button(label).on_hover_text(hint).clicked() {
@@ -1178,7 +1183,17 @@ impl Ide {
         else {
             return;
         };
-        match self.music.ui(ui, self.pane.cursor.0) {
+        let from = if self.pane.image_text {
+            crate::music_pane::PlayFrom::Line(self.pane.cursor.0)
+        } else {
+            crate::music_pane::PlayFrom::Row(self.song.section, self.song.row)
+        };
+        let command = self
+            .song_play
+            .take()
+            .map(|from| crate::music_pane::MusicCommand::Play(Some(from)))
+            .or(self.music.ui(ui, from));
+        match command {
             Some(crate::music_pane::MusicCommand::Play(from_line)) => {
                 let machine = self
                     .project
@@ -1281,6 +1296,16 @@ impl Ide {
                 image.ui(ui, editor_id(), &mut buffer.text, &|| emu.screen_capture())
             {
                 pane.image_text = true;
+            }
+            return;
+        }
+        if kind == SourceKind::Music && !pane.image_text {
+            match self.song.ui(ui, editor_id(), &mut buffer.text) {
+                Some(crate::mus_editor::MusEditorAction::ShowText) => pane.image_text = true,
+                Some(crate::mus_editor::MusEditorAction::Play(section, row)) => {
+                    self.song_play = Some(crate::music_pane::PlayFrom::Row(section, row));
+                }
+                None => {}
             }
             return;
         }

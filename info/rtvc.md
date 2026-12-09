@@ -1093,6 +1093,28 @@ it stops its player and returns to BASIC. A marker word (`A55AH` while the
 player runs) tells the IDE that the program is running, and that it ended
 or the machine was reset.
 
+The music editor ([src/ui/mus_editor.rs](../src/ui/mus_editor.rs)) is the
+default view of a `.mus` file; the toolbar button switches to the text. Like
+the sound editor, it keeps the `.mus` text as the saved buffer and writes it
+again through `music::to_text` on every edit (comments are lost; the text
+is read back so warning lines match). It shows one section at a time as a
+piano roll (C1-C8, a column per row): the selected channel's notes on top,
+the other two shaded, channels the engine does not play fainter still. A
+click places a note with the selected instrument, a drag to the right holds
+it, a right-click places a rest; arrows select rows and move the sounding
+note (Shift: an octave), `.` rests, Delete erases (the note before goes
+on), Space plays from the selected row (`PlayOptions::from_row`). With
+Tier 0 a drum lane under the grid toggles the chosen drum instrument per
+row. Notes keep their instruments when an edit changes which instrument
+an earlier note names (`keep_instruments` pins them). Other rows edit the
+engine (with a plain-language name), speed and swing, sections (add, copy,
+delete, rename, length), the play order (right-click to move, remove or
+set the loop), and instruments: presets per engine, and the fields the
+engine uses (decay as Length for `3ch_adsr`; priority, drum note, slide,
+and the volume and pitch lists as text for Tier 0). A key and scale
+(major, minor, pentatonic) snap new notes and shade notes outside it.
+Engine warnings show under the controls.
+
 The IDE does not show the player's CPU cost: choosing the engine is the
 cost choice, and each engine's cost is stated with it (`rtvc-mus` prints
 it). For measuring, the idle loop (67 T) counts in a 16-bit word at

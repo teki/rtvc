@@ -6,11 +6,20 @@ use crate::emu::{Emu, MachineType};
 use crate::music::{self, MusicError};
 use crate::music_play::{self, ALIVE, PlayOptions, PlayProgram};
 
+/// Where play can start besides the top.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayFrom {
+    /// The text cursor's line.
+    Line(usize),
+    /// A row of a section (the music editor's selection).
+    Row(usize, usize),
+}
+
 /// What the row asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MusicCommand {
-    /// Play from this source line, or from the top.
-    Play(Option<usize>),
+    /// Play from here, or from the top.
+    Play(Option<PlayFrom>),
     Stop,
 }
 
@@ -42,7 +51,7 @@ impl MusicPane {
     }
 
     /// Draws Play, Play from cursor, Stop and the mute toggles.
-    pub fn ui(&mut self, ui: &mut egui::Ui, cursor_line: usize) -> Option<MusicCommand> {
+    pub fn ui(&mut self, ui: &mut egui::Ui, from: PlayFrom) -> Option<MusicCommand> {
         let mut command = None;
         ui.horizontal(|ui| {
             if ui
@@ -52,12 +61,15 @@ impl MusicPane {
             {
                 command = Some(MusicCommand::Play(None));
             }
-            if ui
-                .button("Play from cursor")
-                .on_hover_text("Start at the row under the text cursor (in its section)")
-                .clicked()
-            {
-                command = Some(MusicCommand::Play(Some(cursor_line)));
+            let (label, hint) = match from {
+                PlayFrom::Line(_) => (
+                    "Play from cursor",
+                    "Start at the row under the text cursor (in its section)",
+                ),
+                PlayFrom::Row(..) => ("Play from row", "Start at the selected row (Space)"),
+            };
+            if ui.button(label).on_hover_text(hint).clicked() {
+                command = Some(MusicCommand::Play(Some(from)));
             }
             if ui
                 .add_enabled(self.playing.is_some(), egui::Button::new("Stop"))
@@ -85,12 +97,19 @@ impl MusicPane {
         &mut self,
         emu: &mut Emu,
         text: &str,
-        from_line: Option<usize>,
+        from: Option<PlayFrom>,
         machine: MachineType,
     ) -> Result<String, MusicError> {
         let song = music::parse(text)?;
         let options = PlayOptions {
-            from_line,
+            from_line: match from {
+                Some(PlayFrom::Line(line)) => Some(line),
+                _ => None,
+            },
+            from_row: match from {
+                Some(PlayFrom::Row(section, row)) => Some((section, row)),
+                _ => None,
+            },
             muted: self.muted,
         };
         let program = music_play::build(&song, options).map_err(|message| MusicError {

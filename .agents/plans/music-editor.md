@@ -224,6 +224,8 @@ The user gives a start line number. The export writes a block there:
    engine's fields, sections and play order, warnings on engine switch.
    Helpers for non-musicians: scale lock, chord/arpeggio helper, preset
    instruments per engine.
+   Done 2026-12-10 ([progress](music-editor-progress.md)), except a chord
+   helper for three channels and showing the playing row.
 6. `INCMUS` and the include files; document in
    [info/assembler.md](../../info/assembler.md).
 7. BASIC export.

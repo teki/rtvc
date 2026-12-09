@@ -303,7 +303,8 @@ pub fn fold_note(note: u8, low: u8, high: u8) -> u8 {
 // Parsing
 // ------------------------------------------------------------------
 
-fn valid_name(name: &str) -> bool {
+/// Whether `name` can name an instrument or section.
+pub fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()
@@ -732,11 +733,144 @@ fn parse_channel_row(
     Ok(())
 }
 
+/// Sets an instrument's volume list from `vol` text (without `vol`).
+pub fn set_vol_text(instrument: &mut Instrument, text: &str) -> Result<(), String> {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let (vol, vol_loop) = parse_vol(0, &tokens).map_err(|e| e.message)?;
+    instrument.vol = vol;
+    instrument.vol_loop = vol_loop;
+    Ok(())
+}
+
+/// Sets an instrument's pitch list from `pitch` text; empty clears it.
+pub fn set_pitch_text(instrument: &mut Instrument, text: &str) -> Result<(), String> {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    if tokens.is_empty() {
+        instrument.pitch.clear();
+        instrument.pitch_loop = None;
+        return Ok(());
+    }
+    let (pitch, pitch_loop) = parse_pitch(0, &tokens).map_err(|e| e.message)?;
+    instrument.pitch = pitch;
+    instrument.pitch_loop = pitch_loop;
+    Ok(())
+}
+
+impl Song {
+    /// An empty song for `engine`: one section of `rows` rows played in a
+    /// loop, and no instruments.
+    pub fn new(name: &str, engine: Engine, rows: usize) -> Song {
+        Song {
+            name: name.to_string(),
+            engine,
+            speed: DEFAULT_SPEED,
+            groove: DEFAULT_SPEED,
+            instruments: Vec::new(),
+            sections: vec![Section {
+                name: "a".to_string(),
+                rows: (0..rows.max(1)).map(|_| Row::hold(0)).collect(),
+                line: 0,
+            }],
+            play: vec![0],
+            loop_at: 0,
+            line: 1,
+        }
+    }
+
+    /// The instrument a channel's notes use at `row` of `section`.
+    pub fn instrument_at(&self, section: usize, row: usize, ch: usize) -> usize {
+        let mut current = self.start_instruments(section)[ch];
+        for r in self.sections[section].rows.iter().take(row + 1) {
+            if let Some(index) = r.cells[ch].instrument {
+                current = index;
+            }
+        }
+        current
+    }
+
+    /// The note a channel sounds at `row` of `section`, and the row it
+    /// started on: the last note at or before the row, unless a rest came
+    /// after it.
+    pub fn sounding(&self, section: usize, row: usize, ch: usize) -> Option<(u8, usize)> {
+        let rows = &self.sections[section].rows;
+        for r in (0..=row.min(rows.len().saturating_sub(1))).rev() {
+            match rows[r].cells[ch].kind {
+                Kind::Note(n) => return Some((n, r)),
+                Kind::Rest => return None,
+                Kind::Hold => {}
+            }
+        }
+        None
+    }
+
+    /// A new row of holds.
+    pub fn empty_row() -> Row {
+        Row::hold(0)
+    }
+
+    /// Removes an instrument nobody uses. Later instruments move down one.
+    pub fn remove_instrument(&mut self, index: usize) -> Result<(), String> {
+        let used = self.sections.iter().flat_map(|s| s.rows.iter()).any(|r| {
+            r.cells
+                .iter()
+                .any(|c| c.instrument == Some(index) || c.drums.contains(&index))
+        });
+        if used {
+            return Err(format!(
+                "{} is used in the song",
+                self.instruments[index].name
+            ));
+        }
+        self.instruments.remove(index);
+        let shift = |i: &mut usize| {
+            if *i > index {
+                *i -= 1;
+            }
+        };
+        for row in self.sections.iter_mut().flat_map(|s| s.rows.iter_mut()) {
+            for cell in &mut row.cells {
+                if let Some(i) = &mut cell.instrument {
+                    shift(i);
+                }
+                cell.drums.iter_mut().for_each(shift);
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes a section and its places in the play order. The play order
+    /// keeps at least one section.
+    pub fn remove_section(&mut self, index: usize) -> Result<(), String> {
+        if self.sections.len() == 1 {
+            return Err("a song keeps one section".to_string());
+        }
+        if self.play.iter().all(|&s| s == index) {
+            return Err("the play order would be empty".to_string());
+        }
+        let loop_section = self.play.get(self.loop_at).copied();
+        self.sections.remove(index);
+        self.play.retain(|&s| s != index);
+        for s in &mut self.play {
+            if *s > index {
+                *s -= 1;
+            }
+        }
+        let loop_section = loop_section
+            .filter(|&s| s != index)
+            .map(|s| if s > index { s - 1 } else { s });
+        self.loop_at = loop_section
+            .and_then(|s| self.play.iter().position(|&p| p == s))
+            .unwrap_or(0);
+        Ok(())
+    }
+}
+
 // ------------------------------------------------------------------
 // Writing
 // ------------------------------------------------------------------
 
-fn vol_text(instrument: &Instrument) -> String {
+/// An instrument's volume list as `vol` writes it.
+pub fn vol_text(instrument: &Instrument) -> String {
     let mut parts = Vec::new();
     for (index, &(v, n)) in instrument.vol.iter().enumerate() {
         let bar = if instrument.vol_loop == Some(index) {
@@ -754,7 +888,8 @@ fn vol_text(instrument: &Instrument) -> String {
     parts.join(" ")
 }
 
-fn pitch_text(instrument: &Instrument) -> String {
+/// An instrument's pitch list as `pitch` writes it (empty for none).
+pub fn pitch_text(instrument: &Instrument) -> String {
     let mut parts = Vec::new();
     for (index, &(semi, fine)) in instrument.pitch.iter().enumerate() {
         let bar = if instrument.pitch_loop == Some(index) {

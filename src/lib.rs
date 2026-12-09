@@ -103,6 +103,9 @@ pub mod gfx_editor;
 #[path = "ui/ide.rs"]
 pub mod ide;
 #[cfg(any(feature = "native", feature = "wasm-full"))]
+#[path = "ui/mus_editor.rs"]
+pub mod mus_editor;
+#[cfg(any(feature = "native", feature = "wasm-full"))]
 #[path = "ui/music_pane.rs"]
 pub mod music_pane;
 #[cfg(any(feature = "native", feature = "wasm-full"))]

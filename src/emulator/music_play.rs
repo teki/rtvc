@@ -59,6 +59,9 @@ pub struct PlayOptions {
     /// Start at the first row on or after this source line, inside the
     /// section the line is in; outside a section, start at the top.
     pub from_line: Option<usize>,
+    /// Start at this row of this section (taking precedence over
+    /// `from_line`).
+    pub from_row: Option<(usize, usize)>,
     pub muted: [bool; CHANNELS],
 }
 
@@ -76,24 +79,10 @@ pub fn excerpt(song: &Song, options: PlayOptions) -> Song {
             }
         }
     }
-    let Some(line) = options.from_line else {
-        return out;
-    };
-    // The section the line is in: the last one starting at or before it,
-    // if the line is not past its rows.
-    let Some(index) = out.sections.iter().rposition(|s| s.line <= line) else {
+    let Some((index, row)) = start_row(&out, options) else {
         return out;
     };
     let section = &out.sections[index];
-    let last = section.rows.last().map_or(section.line, |r| r.line);
-    if line > last {
-        return out;
-    }
-    let row = section
-        .rows
-        .iter()
-        .position(|r| r.line >= line)
-        .unwrap_or(0);
     let start = if row == 0 {
         index
     } else {
@@ -138,6 +127,29 @@ pub fn excerpt(song: &Song, options: PlayOptions) -> Song {
         }
     }
     out
+}
+
+/// The section and row `options` starts at, if not the top.
+fn start_row(song: &Song, options: PlayOptions) -> Option<(usize, usize)> {
+    if let Some((section, row)) = options.from_row {
+        let rows = song.sections.get(section)?.rows.len();
+        return Some((section, row.min(rows.saturating_sub(1))));
+    }
+    let line = options.from_line?;
+    // The section the line is in: the last one starting at or before it,
+    // if the line is not past its rows.
+    let index = song.sections.iter().rposition(|s| s.line <= line)?;
+    let section = &song.sections[index];
+    let last = section.rows.last().map_or(section.line, |r| r.line);
+    if line > last {
+        return None;
+    }
+    let row = section
+        .rows
+        .iter()
+        .position(|r| r.line >= line)
+        .unwrap_or(0);
+    Some((index, row))
 }
 
 struct Files<'a> {

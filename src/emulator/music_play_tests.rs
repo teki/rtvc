@@ -71,6 +71,21 @@ fn starts_inside_a_section_with_its_instruments() {
 }
 
 #[test]
+fn starts_at_a_given_row() {
+    let song = parse(SONG).unwrap();
+    let options = PlayOptions {
+        from_row: Some((1, 1)),
+        from_line: Some(5),
+        ..Default::default()
+    };
+    let out = excerpt(&song, options);
+    let from = out.sections.len() - 1;
+    assert_eq!(out.sections[from].name, "verse_from");
+    assert_eq!(notes(&out, from, 0), vec![Kind::Note(69)]);
+    assert_eq!(out.play, vec![from, 0, 1]);
+}
+
+#[test]
 fn a_section_outside_play_loops_alone() {
     let song = parse(SONG).unwrap();
     let out = excerpt(
