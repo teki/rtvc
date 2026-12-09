@@ -166,6 +166,15 @@ The user gives a start line number. The export writes a block there:
 - `GOSUB <line>` loads (skipped when already loaded) and sets variables to
   the entry addresses, so the program calls `X=USR(MS)` (start), `X=USR(MX)`
   (stop), and `POKE` + `X=USR(...)` for an effect.
+- Nicer alternative: the block writes the entry points into `USRTAB`
+  (`0021H`, seven `EXT` slots), so the program says `EXT 0` (start),
+  `EXT 1` (stop), `EXT 3,n` (effect n; up to three arguments arrive in HL,
+  DE, BC). Avoid slot 2 (VT-DOS's CLI is `EXT 2`) and slots 5-6 (they
+  overlap `SOUND`'s volume and duration). BASIC setup operations reset the
+  table, so the block fills it after its `LOMEM`.
+- BASIC has no hook for new keywords: the keyword table and tokenizer are in
+  ROM (VT-DOS adds its disk commands as a separate CLI behind `EXT 2`, not as
+  keywords).
 - Tier 0 plays in the background while BASIC runs.
 - `3ch_adsr` cannot run beside BASIC (BASIC and the ROM use IX, IY and ROM
   calls). In BASIC it is "play until a key is pressed": the `USR` call plays,
