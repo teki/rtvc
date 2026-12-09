@@ -86,7 +86,8 @@ the song with the real Z80 player for playback.
    order, not copied rows (1tracker's one long row list is the thing to
    avoid). Instrument fields are named, not hex.
 5. **Playback is the real player in the emulator**, so what is heard is what
-   the TVC plays, and the editor shows the measured T-states per frame.
+   the TVC plays. The editor does not show CPU cost: the engine choice is
+   the cost choice (decided 2026-12-10).
 6. **Getting notes in** for users who do not write music comes later, as
    importers into the same format: text notation (MML, possibly ABC, which an
    LLM can write), MIDI with a per-track role dialog (melody, bass, chords as
@@ -217,7 +218,8 @@ The user gives a start line number. The export writes a block there:
    own 3-channel player.
 3. Write the Tier 0 player; measure its cost.
 4. Compile a song to each engine's data; play it in the editor through the
-   emulator (play from row, mute channel), with the measured cost shown.
+   emulator (play from row, mute channel).
+   Done 2026-12-10 ([progress](music-editor-progress.md)).
 5. Editor UI: piano-roll style grid per channel, instrument panel with the
    engine's fields, sections and play order, warnings on engine switch.
    Helpers for non-musicians: scale lock, chord/arpeggio helper, preset

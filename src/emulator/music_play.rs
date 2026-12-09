@@ -1,0 +1,247 @@
+//! Plays a [`crate::music`] song on the emulated TVC: builds a program with
+//! the song's engine (the player sources are built in), a start row and
+//! muted channels, and a way for developers to measure what the player
+//! leaves for a game (the IDE does not show it: the engine choice is the
+//! cost choice).
+//!
+//! The program starts the player and then counts in an idle loop of
+//! [`IDLE_LOOP_T`] T-states. Read the 16-bit counter at
+//! [`PlayProgram::counter`] against the machine's clock: the share of the
+//! CPU left for a program is `loops * IDLE_LOOP_T / cycles`. Writing a
+//! nonzero byte to [`PlayProgram::stop`] stops the player and returns to
+//! BASIC. [`PlayProgram::alive`] holds [`ALIVE`] while the player runs.
+
+use crate::asm::{AsmFileKind, AsmFiles, assemble_program_with, tvc_cas_payload};
+use crate::cas::{TVC_CAS_LOAD_ADDR, TVC_CAS_TYPE_BASIC, encode_tvc_cas};
+use crate::music::{CHANNELS, Cell, Engine, Section, Song};
+use crate::{mus0, mus3};
+
+const TIER0_PLAYER: &str = include_str!("../../coding/lib/tvcmus0.inc");
+const ADSR3_PLAYER: &str = include_str!("../../coding/lib/tvc3ch_adsr.inc");
+
+/// T-states of one idle loop pass: `LD HL,(nn)` 16, `INC HL` 6,
+/// `LD (nn),HL` 16, `LD A,(nn)` 13, `OR A` 4, `JR Z` 12.
+pub const IDLE_LOOP_T: u32 = 67;
+
+/// The word at [`PlayProgram::alive`] while the player runs.
+pub const ALIVE: u16 = 0xA55A;
+
+const IDLE: &str = "\
+        LD HL,0A55AH
+        LD (PLAY_ALIVE),HL
+IDLE:   LD HL,(PLAY_COUNT)
+        INC HL
+        LD (PLAY_COUNT),HL
+        LD A,(PLAY_STOP)
+        OR A
+        JR Z,IDLE
+";
+
+const DEAD: &str = "        LD HL,0\n        LD (PLAY_ALIVE),HL\n";
+
+/// A built program and the addresses to watch.
+#[derive(Debug, Clone)]
+pub struct PlayProgram {
+    /// A TVC CAS image that `RUN`s it.
+    pub cas: Vec<u8>,
+    /// The idle loop's 16-bit counter.
+    pub counter: u16,
+    /// Write a nonzero byte here to stop.
+    pub stop: u16,
+    /// A word that is [`ALIVE`] while the player runs.
+    pub alive: u16,
+    pub engine: Engine,
+}
+
+/// What to play.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlayOptions {
+    /// Start at the first row on or after this source line, inside the
+    /// section the line is in; outside a section, start at the top.
+    pub from_line: Option<usize>,
+    pub muted: [bool; CHANNELS],
+}
+
+/// The song as `options` asks: muted channels hold, and play starts at the
+/// row, goes on through the play order, then plays the whole song with its
+/// loop. A section that is not in the play order loops alone.
+pub fn excerpt(song: &Song, options: PlayOptions) -> Song {
+    let mut out = song.clone();
+    for section in &mut out.sections {
+        for row in &mut section.rows {
+            for (ch, cell) in row.cells.iter_mut().enumerate() {
+                if options.muted[ch] {
+                    *cell = Cell::HOLD;
+                }
+            }
+        }
+    }
+    let Some(line) = options.from_line else {
+        return out;
+    };
+    // The section the line is in: the last one starting at or before it,
+    // if the line is not past its rows.
+    let Some(index) = out.sections.iter().rposition(|s| s.line <= line) else {
+        return out;
+    };
+    let section = &out.sections[index];
+    let last = section.rows.last().map_or(section.line, |r| r.line);
+    if line > last {
+        return out;
+    }
+    let row = section
+        .rows
+        .iter()
+        .position(|r| r.line >= line)
+        .unwrap_or(0);
+    let start = if row == 0 {
+        index
+    } else {
+        // The rest of the section, with each channel's instrument at that
+        // point, since a section's notes start with the last instrument
+        // named before it in the text.
+        let mut current = out.start_instruments(index);
+        for r in &section.rows[..row] {
+            for (ch, cell) in r.cells.iter().enumerate() {
+                if let Some(i) = cell.instrument {
+                    current[ch] = i;
+                }
+            }
+        }
+        let mut rows = section.rows[row..].to_vec();
+        for (ch, cell) in rows[0].cells.iter_mut().enumerate() {
+            cell.instrument.get_or_insert(current[ch]);
+        }
+        out.sections.push(Section {
+            name: format!("{}_from", section.name),
+            rows,
+            line: section.line,
+        });
+        out.sections.len() - 1
+    };
+    match song.play.iter().position(|&s| s == index) {
+        Some(at) => {
+            let mut play = vec![start];
+            play.extend_from_slice(&song.play[at + 1..]);
+            let prefix = play.len();
+            play.extend_from_slice(&song.play);
+            out.loop_at = prefix + song.loop_at;
+            out.play = play;
+        }
+        None => {
+            out.play = if start == index {
+                vec![index]
+            } else {
+                vec![start, index]
+            };
+            out.loop_at = out.play.len() - 1;
+        }
+    }
+    out
+}
+
+struct Files<'a> {
+    song: &'a str,
+}
+
+impl AsmFiles for Files<'_> {
+    fn read(
+        &self,
+        path: &str,
+        _from: &str,
+        _kind: AsmFileKind,
+    ) -> Result<(String, Vec<u8>), String> {
+        let text = match path {
+            "song.inc" => self.song,
+            "tvcmus0.inc" => TIER0_PLAYER,
+            "tvc3ch_adsr.inc" => ADSR3_PLAYER,
+            _ => return Err(format!("no file {path}")),
+        };
+        Ok((path.to_string(), text.as_bytes().to_vec()))
+    }
+}
+
+/// The rtvc-asm source of the program for `song` (already an excerpt).
+fn source(engine: Engine) -> String {
+    let mut s = String::from("        BASIC_START\n");
+    match engine {
+        Engine::Tier0 => {
+            s.push_str("        LD HL,SONG\n        CALL MUS0_START\n");
+            s.push_str(IDLE);
+            s.push_str("        CALL MUS0_STOP\n");
+            s.push_str(DEAD);
+            s.push_str("        RET\n");
+        }
+        Engine::Adsr3 => {
+            for name in [
+                "MUS3_IRQ_ENTER",
+                "MUS3_IRQ_LEAVE",
+                "MUS3_TICK_ENTER",
+                "MUS3_TICK_LEAVE",
+            ] {
+                s.push_str(&format!("        MACRO {name}\n        ENDM\n"));
+            }
+            // The player uses the other register set, IX and IY.
+            s.push_str(
+                "        DI\n        EXX\n        PUSH HL\n        PUSH BC\n        PUSH DE\n        EXX\n        PUSH IX\n        PUSH IY\n",
+            );
+            s.push_str(
+                "        LD HL,SONG\n        LD BC,SONG_BPM*MUS3_STEP_KBPM/1000\n        CALL MUS3_START\n",
+            );
+            s.push_str(IDLE);
+            s.push_str("        CALL MUS3_STOP\n");
+            s.push_str(DEAD);
+            s.push_str(
+                "        POP IY\n        POP IX\n        EXX\n        POP DE\n        POP BC\n        POP HL\n        EXX\n        RET\n",
+            );
+        }
+    }
+    s.push_str("PLAY_COUNT: DW 0\nPLAY_STOP: DB 0\nPLAY_ALIVE: DW 0\n");
+    let player = match engine {
+        Engine::Tier0 => "tvcmus0.inc",
+        Engine::Adsr3 => "tvc3ch_adsr.inc",
+    };
+    s.push_str(&format!(
+        "        INCLUDE \"{player}\"\n        INCLUDE \"song.inc\"\n"
+    ));
+    s
+}
+
+/// Builds the program that plays `song` as `options` asks.
+pub fn build(song: &Song, options: PlayOptions) -> Result<PlayProgram, String> {
+    if song.play.is_empty() {
+        return Err("the file has no song to play (no `play` line)".to_string());
+    }
+    let song = excerpt(song, options);
+    let data = match song.engine {
+        Engine::Tier0 => mus0::emit_asm(&song, "SONG").map_err(|e| e.to_string())?,
+        Engine::Adsr3 => {
+            let packed = mus3::pack(&mus3::rows_from_song(&song));
+            mus3::emit_asm(&packed, "SONG", mus3::song_bpm(&song))
+        }
+    };
+    let files = Files { song: &data };
+    let program = assemble_program_with(&source(song.engine), 0, "play.asm", Some(&files))
+        .map_err(|e| e.to_string())?;
+    let payload = tvc_cas_payload(&program, None)?;
+    Ok(PlayProgram {
+        cas: encode_tvc_cas(&payload, TVC_CAS_TYPE_BASIC, 0xFF, TVC_CAS_LOAD_ADDR),
+        counter: program.symbols["PLAY_COUNT"],
+        stop: program.symbols["PLAY_STOP"],
+        alive: program.symbols["PLAY_ALIVE"],
+        engine: song.engine,
+    })
+}
+
+/// The share of the CPU (0-1) the idle loop got: `loops` passes in
+/// `cycles` T-states.
+pub fn free_share(loops: u64, cycles: u64) -> f64 {
+    if cycles == 0 {
+        return 0.0;
+    }
+    (loops as f64 * f64::from(IDLE_LOOP_T) / cycles as f64).min(1.0)
+}
+
+#[cfg(test)]
+#[path = "music_play_tests.rs"]
+mod tests;

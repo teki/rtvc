@@ -21,6 +21,8 @@ pub enum SourceKind {
     Image,
     /// `.sfx` sound effects, edited in the sound editor and read by `INCSFX`.
     Sound,
+    /// `.mus` songs, edited as text and played from the IDE.
+    Music,
     /// Shown as information only.
     Binary,
 }
@@ -36,6 +38,7 @@ impl SourceKind {
             "asm" | "inc" | "z80" => Self::Asm,
             "gfx" => Self::Image,
             "sfx" => Self::Sound,
+            "mus" => Self::Music,
             "cas" | "dsk" | "bin" | "rom" | "zip" | "rtvcsnap" | "png" | "wav" => Self::Binary,
             _ => Self::Text,
         }
@@ -48,6 +51,7 @@ impl SourceKind {
             Self::Text => "Text",
             Self::Image => "Image",
             Self::Sound => "Sound",
+            Self::Music => "Music",
             Self::Binary => "Binary",
         }
     }

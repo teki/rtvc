@@ -9,6 +9,7 @@ fn kinds_follow_the_extension() {
     assert_eq!(SourceKind::of("A/lib.inc"), SourceKind::Asm);
     assert_eq!(SourceKind::of("A/game.cas"), SourceKind::Binary);
     assert_eq!(SourceKind::of("A/notes.txt"), SourceKind::Text);
+    assert_eq!(SourceKind::of("A/tune.MUS"), SourceKind::Music);
     assert_eq!(SourceKind::of("A/README"), SourceKind::Text);
     assert_eq!(
         output_paths("A/x/game.asm"),

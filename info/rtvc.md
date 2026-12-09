@@ -1076,6 +1076,30 @@ an engine's range move by octaves. Examples:
 [coding/music/tier0-demo.mus](../coding/music/tier0-demo.mus) and
 [coding/music/adsr-demo.mus](../coding/music/adsr-demo.mus).
 
+In the IDE a `.mus` file opens in the text editor with a play row
+([src/ui/music_pane.rs](../src/ui/music_pane.rs)): Play, Play from cursor,
+Stop, and mute toggles for channels 1-3.
+[src/emulator/music_play.rs](../src/emulator/music_play.rs) builds a program
+from the song, its engine's player (the `coding/lib` sources are built into
+the binary) and an idle loop, and Play runs it like Run (cold boot of the
+project's machine, or the current one without a project, then the CAS is
+injected and `RUN` typed). Play from cursor starts at the first row on or
+after the cursor's line in its section, with each channel's instrument at
+that point, then plays the rest of the play order and the whole song with
+its loop; a section outside the play order loops alone. Muted channels
+hold. Parse errors go to the message row with their line; engine warnings
+go to the status line. Stop writes a flag the program's idle loop checks:
+it stops its player and returns to BASIC. A marker word (`A55AH` while the
+player runs) tells the IDE that the program is running, and that it ended
+or the machine was reset.
+
+The IDE does not show the player's CPU cost: choosing the engine is the
+cost choice, and each engine's cost is stated with it (`rtvc-mus` prints
+it). For measuring, the idle loop (67 T) counts in a 16-bit word at
+`PlayProgram::counter`; its share of the clock is what the player leaves
+(measured: about 88% with the Tier 0 demo beside the firmware, 22% with
+`3ch_adsr`).
+
 Tests run both players on a bare Z80 (the assembler and CPU core, no
 machine) and check their output against the score: Tier 0's port writes per
 tick, and the codes each `3ch_adsr` channel fetches per row over two passes.

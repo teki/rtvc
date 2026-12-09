@@ -51,6 +51,8 @@ pub mod mus0;
 pub mod mus3;
 #[path = "emulator/music.rs"]
 pub mod music;
+#[path = "emulator/music_play.rs"]
+pub mod music_play;
 #[path = "emulator/sfx.rs"]
 pub mod sfx;
 #[path = "emulator/snapshot.rs"]
@@ -100,6 +102,9 @@ pub mod gfx_editor;
 #[cfg(any(feature = "native", feature = "wasm-full"))]
 #[path = "ui/ide.rs"]
 pub mod ide;
+#[cfg(any(feature = "native", feature = "wasm-full"))]
+#[path = "ui/music_pane.rs"]
+pub mod music_pane;
 #[cfg(any(feature = "native", feature = "wasm-full"))]
 #[path = "ui/sfx_editor.rs"]
 pub mod sfx_editor;

@@ -150,6 +150,8 @@ pub struct Ide {
     sound: crate::sfx_editor::SfxEditor,
     /// Samples the sound editor asked to play; empty stops the sound.
     sound_preview: Option<Vec<f32>>,
+    /// Play controls for `.mus` songs.
+    music: crate::music_pane::MusicPane,
     files_changed: bool,
     /// The open project; Build and Run use its entry file.
     project: Option<Project>,
@@ -461,6 +463,7 @@ impl Ide {
         self.new_project_row(ui, &place);
         self.new_file_row(ui, &place);
         self.bar_row(ui, &place);
+        self.music_row(ui, &place, emu);
 
         self.message_row(ui, &place);
         self.editor(ui, &place, emu);
@@ -1159,6 +1162,52 @@ impl Ide {
         }
     }
 
+    /// The play row for a `.mus` file; also notices a song that stopped.
+    fn music_row(&mut self, ui: &mut egui::Ui, place: &Place, emu: &mut Emu) {
+        self.music.poll(emu);
+        let Some(path) = self.pane.file.clone() else {
+            return;
+        };
+        if SourceKind::of(&path) != SourceKind::Music {
+            return;
+        }
+        let Some(text) = self
+            .buffers
+            .get(&place.buffer_key(&path))
+            .map(|b| b.text.clone())
+        else {
+            return;
+        };
+        match self.music.ui(ui, self.pane.cursor.0) {
+            Some(crate::music_pane::MusicCommand::Play(from_line)) => {
+                let machine = self
+                    .project
+                    .as_ref()
+                    .and_then(|p| crate::emu::MachineType::from_id(&p.machine_id()))
+                    .unwrap_or(emu.machine_type);
+                match self.music.play(emu, &text, from_line, machine) {
+                    Ok(status) => {
+                        self.pane.error = None;
+                        self.pane.status = status;
+                    }
+                    Err(err) => self.show_error(
+                        place,
+                        BuildError {
+                            file: path,
+                            line: Some(err.line),
+                            message: err.message,
+                        },
+                    ),
+                }
+            }
+            Some(crate::music_pane::MusicCommand::Stop) => {
+                self.music.stop(emu);
+                self.pane.status = "Stopped".to_string();
+            }
+            None => {}
+        }
+    }
+
     /// Shows a build error; an error in another file (an included one, or
     /// the entry while another file is open) opens that file at the line.
     fn show_error(&mut self, place: &Place, err: BuildError) {
@@ -1538,7 +1587,7 @@ fn toggle_comment(
     }
     let (split, mark): (SplitLine, char) = match kind {
         SourceKind::Basic => (split_basic, '!'),
-        SourceKind::Asm => (split_asm, ';'),
+        SourceKind::Asm | SourceKind::Music => (split_asm, ';'),
         _ => return None,
     };
     let lines = selected_lines(text, selection);
