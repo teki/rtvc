@@ -45,6 +45,8 @@ pub mod machine;
 pub mod machine_type;
 #[path = "emulator/mmu.rs"]
 pub mod mmu;
+#[path = "emulator/mus3.rs"]
+pub mod mus3;
 #[path = "emulator/sfx.rs"]
 pub mod sfx;
 #[path = "emulator/snapshot.rs"]

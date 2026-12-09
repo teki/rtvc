@@ -52,7 +52,21 @@ the song with the real Z80 player for playback.
      songs, and replace it with our own 3-channel player if the result is
      not good enough. If kept, it is used under its MIT licence with credit
      to Béla Szalontai in the ported source, the include file, and the user
-     documentation; we emit its row format.
+     documentation; we emit its row format. Ported as
+     [coding/lib/tvc3ch_adsr.inc](../../coding/lib/tvc3ch_adsr.inc)
+     (2026-12-09). Measured in the emulator: about 8% of the CPU is left for
+     the main program (Dune Buggy), not the 25% the package states, and the
+     decay and song work often overruns the 6-interrupt tick; the original
+     nests such ticks, which runs the stack away as soon as the interrupt
+     gets slightly longer. The port queues them instead (`TICK_PENDING`).
+     The decay and song work took about 22% of the CPU at its 1415 Hz
+     rate; the port runs it every 28th interrupt (303 Hz) with a 16-bit
+     tempo fraction, leaving about 23% for the main program (sound mixing
+     itself is about 68%). Songs are packed per channel by `rtvc-mus3`
+     (blocks, order lists, `WAIT` codes): the package's SID conversions
+     shrink 3-15 times (Commando 40 KB to 6 KB), so all of them fit,
+     and playback is unchanged. A song from the editor would be packed the
+     same way.
 3. **Sound effects in the player** come after both engines play music.
    `.sfx` effects play through the music player: on Tier 0 an effect takes
    the channel and the music resumes after it; on a 3-channel engine an

@@ -329,6 +329,13 @@ This skill provides step-by-step instructions and references for compiling, exec
   - Writes each `.cas` beside its source, replacing the extension.
   - Accepts multiple inputs and converts all of them. Files with any other extension are printed and skipped.
 
+- **Pack a `3ch_adsr` song for coding/lib/tvc3ch_adsr.inc:**
+  ```bash
+  cargo run --bin rtvc-mus3 -- song.txt -o path/to/songdir/song.inc
+  cargo run --bin rtvc-asm -- --format cas -I coding/lib -I path/to/songdir coding/tvc3ch-adsr-demo.asm -o target/coding/song.cas
+  ```
+  - Input is `DB` rows in Szalontai's format or a `.bin` of the same codes; tests are `cargo test --lib mus3`.
+
 - **Convert a ZX Spectrum TAP tape image to rtvc TOML:**
   ```bash
   cargo run --bin rtvc-tap2toml -- path/to/tape.tap -o tape.toml

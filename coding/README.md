@@ -20,6 +20,19 @@ arithmetic, and unrolled block instructions; pass `-I coding/lib` to
 `rtvc-asm` and `INCLUDE "z80macros.inc"`. See
 [info/assembler.md](../info/assembler.md#macros).
 
+[lib/tvc3ch_adsr.inc](lib/tvc3ch_adsr.inc) is Béla Szalontai's
+three-channel music player with volume decay (MIT, from his 2024 TVC sound
+package), ported to rtvc-asm for the
+[music editor plan](../.agents/plans/music-editor.md).
+[tvc3ch-adsr-demo.asm](tvc3ch-adsr-demo.asm) plays a song until ESC; the
+song is `song.inc` from an `-I` directory (songs are not tracked here),
+packed by `rtvc-mus3` from the player's row format:
+
+```bash
+cargo run --bin rtvc-mus3 -- song.txt -o path/to/songdir/song.inc
+cargo run --bin rtvc-asm -- --format cas -I coding/lib -I path/to/songdir coding/tvc3ch-adsr-demo.asm -o target/coding/song.cas
+```
+
 Compile numbered BASIC sources with `rtvc-basic`, and Z80 helper sources with
 `rtvc-asm --format cas`:
 

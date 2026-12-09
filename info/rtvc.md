@@ -1047,6 +1047,22 @@ the original tape order, SHA-256 provenance, and TVC bridge mapping hints.
 Use `-` as the input path to read from standard input. If `-o` is omitted, the
 TOML is written to standard output.
 
+## Music Song Packing
+
+`cargo run --bin rtvc-mus3 -- song.txt -o song.inc [--label SONG]` packs a
+song for the ported `3ch_adsr` player
+([coding/lib/tvc3ch_adsr.inc](../coding/lib/tvc3ch_adsr.inc)). The input is
+Szalontai's row format: `DB` rows of three channel codes as `SIDDumpTVC`
+writes them, or the same codes as bytes in a `.bin` file, up to `LOOP`. The
+packer ([src/emulator/mus3.rs](../src/emulator/mus3.rs)) cuts each channel
+into fixed-length blocks, choosing the length and offset that give the
+smallest result, keeps each distinct block once, and writes an order list of
+block indices per channel; runs of `SKIP` become one `WAIT` code. The output
+is rtvc-asm source whose label is the 6-word header `MUS3_START` takes. It
+unpacks its own result and stops on any difference. The package's
+conversions shrink 3-15 times (Commando 40 KB to 6 KB) and the reader costs
+about 0.5% of the CPU.
+
 ## ROM Loading and Fast Boot
 
 `TvcMmu::add_rom()` maps known ROM filenames into SYS and EXTH; unknown ROM

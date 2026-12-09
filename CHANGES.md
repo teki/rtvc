@@ -9,6 +9,8 @@ Release notes start here. Older release history is intentionally not backfilled.
 - Web on phones: Fast frame video by default in the snapshot player too, and
   snapshots no longer switch phones to Interleaved; Fast frame draws about a
   quarter faster.
+- New `rtvc-mus3` packs songs for Szalontai's three-channel player (ported
+  in `coding/lib/`), 3-15 times smaller.
 
 ## v0.9.0 - 2026-12-05
 
