@@ -119,6 +119,10 @@ pub struct PlayOptions {
     /// Start at this row of this section (taking precedence over
     /// `from_line`).
     pub from_row: Option<(usize, usize)>,
+    /// The place in the play order the start section plays at, for a
+    /// section the order plays more than once; the first place if `None`
+    /// or if that place plays another section.
+    pub from_order: Option<usize>,
     pub muted: [bool; CHANNELS],
     pub mode: LoopMode,
 }
@@ -130,6 +134,8 @@ struct Excerpt {
     song: Song,
     from: Option<usize>,
     end: Option<usize>,
+    /// For each entry of the excerpt's play order, its place in the song's.
+    order: Vec<Option<usize>>,
 }
 
 /// The song as `options` asks: muted channels hold, and play starts at the
@@ -160,6 +166,7 @@ fn excerpt_parts(song: &Song, options: PlayOptions) -> Excerpt {
             song: out,
             from: None,
             end: None,
+            order: Vec::new(),
         };
     }
     let (index, row) = start_row(&out, options).unwrap_or((out.play[0], 0));
@@ -191,15 +198,21 @@ fn excerpt_parts(song: &Song, options: PlayOptions) -> Excerpt {
         out.sections.len() - 1
     };
     let from = (start != index).then_some(start);
-    // Where the start section is in the play order (the first time).
+    // Where the start section is in the play order: the place asked for,
+    // or the first.
     let at = if top {
         Some(0)
     } else {
-        song.play.iter().position(|&s| s == index)
+        options
+            .from_order
+            .filter(|&o| song.play.get(o) == Some(&index))
+            .or_else(|| song.play.iter().position(|&s| s == index))
     };
+    let all = |range: std::ops::Range<usize>| range.map(Some).collect::<Vec<_>>();
     let mut end = None;
+    let order;
     match (options.mode, at) {
-        (LoopMode::Song, Some(_)) if top => {}
+        (LoopMode::Song, Some(_)) if top => order = all(0..song.play.len()),
         (LoopMode::Song, Some(at)) => {
             let mut play = vec![start];
             play.extend_from_slice(&song.play[at + 1..]);
@@ -207,6 +220,12 @@ fn excerpt_parts(song: &Song, options: PlayOptions) -> Excerpt {
             play.extend_from_slice(&song.play);
             out.loop_at = prefix + song.loop_at;
             out.play = play;
+            order = [
+                vec![Some(at)],
+                all(at + 1..song.play.len()),
+                all(0..song.play.len()),
+            ]
+            .concat();
         }
         (LoopMode::Section, _) | (LoopMode::Song, None) => {
             out.play = if start == index {
@@ -215,12 +234,17 @@ fn excerpt_parts(song: &Song, options: PlayOptions) -> Excerpt {
                 vec![start, index]
             };
             out.loop_at = out.play.len() - 1;
+            order = vec![at; out.play.len()];
         }
         (LoopMode::Once, at) => {
             let mut play = vec![start];
+            let mut places = vec![at];
             if let Some(at) = at {
                 play.extend_from_slice(&song.play[at + 1..]);
+                places.extend(all(at + 1..song.play.len()));
             }
+            places.push(None);
+            order = places;
             // A rest on every channel, looping.
             let mut rest = Song::empty_row();
             for cell in &mut rest.cells {
@@ -242,6 +266,7 @@ fn excerpt_parts(song: &Song, options: PlayOptions) -> Excerpt {
         song: out,
         from,
         end,
+        order,
     }
 }
 
@@ -250,10 +275,21 @@ fn excerpt_parts(song: &Song, options: PlayOptions) -> Excerpt {
 /// and after the end when played once. Rows last `speed` and `groove`
 /// ticks in turn (`3ch_adsr` plays their average).
 pub fn position_at(song: &Song, options: PlayOptions, ticks: u64) -> Option<(usize, usize)> {
+    place_at(song, options, ticks).map(|(position, _)| position)
+}
+
+/// [`position_at`], with the place in the play order the section plays at
+/// (`None` for a section outside it).
+pub fn place_at(
+    song: &Song,
+    options: PlayOptions,
+    ticks: u64,
+) -> Option<((usize, usize), Option<usize>)> {
     let Excerpt {
         song: out,
         from,
         end,
+        order,
     } = excerpt_parts(song, options);
     if out.play.is_empty() {
         return None;
@@ -291,12 +327,13 @@ pub fn position_at(song: &Song, options: PlayOptions, ticks: u64) -> Option<(usi
         for row in 0..out.sections[section].rows.len() {
             let length = row_ticks(n);
             if left < length {
-                return Some(match (from, from_row) {
+                let position = match (from, from_row) {
                     (Some(from), Some((original, start))) if section == from => {
                         (original, start + row)
                     }
                     _ => (section, row),
-                });
+                };
+                return Some((position, order.get(at).copied().flatten()));
             }
             left -= length;
             n += 1;

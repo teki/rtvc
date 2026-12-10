@@ -165,3 +165,35 @@ fn edits_are_patched_in_or_restart_at_the_row_heard() {
     pane.update("song");
     assert!(pane.previewing() && !pane.restart);
 }
+
+#[test]
+fn stop_and_restart_keep_the_place_in_the_play_order() {
+    // a: 2 rows, b: 1 row, 3 ticks a row; play a b a b.
+    let text = "song S engine=tier0 speed=3\ninstrument i\nvol 15\nsection a\nC4 i\nD4\nsection b\nE4\nplay a b a b\n";
+    let (mut pane, mut emu) = pane_with_preview();
+    let rate = emu.sound_sample_rate();
+    pane.play(&mut emu, text, None, default_machine()).unwrap();
+    let mut queue = VecDeque::new();
+    // Until the second a (frames 9-14).
+    for _ in 0..10 {
+        if pane.heard_order == Some(2) {
+            break;
+        }
+        queue.clear();
+        pane.fill_audio(&mut queue, rate);
+    }
+    assert_eq!(pane.heard_order, Some(2));
+    let heard = pane.heard.unwrap();
+    assert_eq!(heard.0, 0);
+    // A restart after an edit keeps the place.
+    pane.update(&text.replace("play a b a b", "G4\nplay a b a b"));
+    pane.live_restart();
+    let (_, options) = pane.playing.as_ref().unwrap().preview.as_ref().unwrap();
+    assert_eq!(options.from_order, Some(2));
+    // So do Stop and Play.
+    pane.stop(&mut emu);
+    assert_eq!(pane.cue_order.map(|(_, order)| order), Some(2));
+    pane.play(&mut emu, text, None, default_machine()).unwrap();
+    let (_, options) = pane.playing.as_ref().unwrap().preview.as_ref().unwrap();
+    assert_eq!(options.from_order, Some(2));
+}

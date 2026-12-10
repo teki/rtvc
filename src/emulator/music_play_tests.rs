@@ -328,3 +328,45 @@ fn patch_writes_changed_bytes_when_the_layout_stays() {
         );
     }
 }
+
+#[test]
+fn a_section_played_twice_starts_at_its_place() {
+    // a: 2 rows, b and c: 1 row; 6 ticks a row.
+    let text = "song S speed=6\ninstrument i\nsection a\nC4 i\nD4\nsection b\nE4\nsection c\nG4\nplay a b a c\n";
+    let song = parse(text).unwrap();
+    // From the top: the second a is the third place.
+    let top = PlayOptions::default();
+    assert_eq!(place_at(&song, top, 0), Some(((0, 0), Some(0))));
+    assert_eq!(place_at(&song, top, 12), Some(((1, 0), Some(1))));
+    assert_eq!(place_at(&song, top, 18), Some(((0, 0), Some(2))));
+    // From row 1 of the second a: then c, not b.
+    let second = PlayOptions {
+        from_row: Some((0, 1)),
+        from_order: Some(2),
+        ..Default::default()
+    };
+    assert_eq!(place_at(&song, second, 0), Some(((0, 1), Some(2))));
+    assert_eq!(place_at(&song, second, 6), Some(((2, 0), Some(3))));
+    assert_eq!(
+        place_at(&song, second, 12),
+        Some(((0, 0), Some(0))),
+        "looped"
+    );
+    // Without the place, or with a place of another section: the first a.
+    for from_order in [None, Some(1)] {
+        let first = PlayOptions {
+            from_order,
+            ..second
+        };
+        assert_eq!(place_at(&song, first, 6), Some(((1, 0), Some(1))));
+    }
+    for mode in [LoopMode::Section, LoopMode::Once] {
+        build(&song, PlayOptions { mode, ..second }).unwrap();
+    }
+    let once = PlayOptions {
+        mode: LoopMode::Once,
+        ..second
+    };
+    assert_eq!(place_at(&song, once, 6), Some(((2, 0), Some(3))));
+    assert_eq!(place_at(&song, once, 12), None);
+}

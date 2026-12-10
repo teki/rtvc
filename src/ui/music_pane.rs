@@ -81,6 +81,11 @@ pub struct MusicPane {
     pub cue: Option<(usize, usize)>,
     /// The row heard last, while a song plays in the editor.
     heard: Option<(usize, usize)>,
+    /// The place in the play order `heard` is at.
+    heard_order: Option<usize>,
+    /// The place in the play order of the play mark, when Stop left it
+    /// there (for a section the order plays more than once).
+    cue_order: Option<((usize, usize), usize)>,
     /// How play goes on after the end.
     pub mode: LoopMode,
     /// The section the music editor shows (for looping one section).
@@ -163,9 +168,12 @@ impl MusicPane {
             queue.extend(preview.emu.take_audio_samples());
             playing.frames += 1;
         }
-        let heard = self.position(queue.len(), rate);
-        let next_row = heard != self.heard;
+        let place = self.place(queue.len(), rate);
+        let heard = place.map(|(position, _)| position);
+        let order = place.and_then(|(_, order)| order);
+        let next_row = (heard, order) != (self.heard, self.heard_order);
         self.heard = heard;
+        self.heard_order = order;
         if self.restart && next_row && heard.is_some() {
             self.live_restart();
             return;
@@ -186,13 +194,18 @@ impl MusicPane {
     /// The section and row heard now, when a song plays in the editor;
     /// `queued` is the editor's sound not yet played, in samples at `rate`.
     pub fn position(&self, queued: usize, rate: u32) -> Option<(usize, usize)> {
+        self.place(queued, rate).map(|(position, _)| position)
+    }
+
+    /// [`Self::position`] and its place in the play order.
+    fn place(&self, queued: usize, rate: u32) -> Option<((usize, usize), Option<usize>)> {
         let playing = self.playing.as_ref()?;
         let (song, options) = playing.preview.as_ref()?;
         if playing.stop_after.is_some() {
             return None; // a note on its own
         }
         let behind = (queued as f64 / f64::from(rate.max(1)) * 50.0) as u64;
-        music_play::position_at(song, *options, playing.frames.saturating_sub(behind))
+        music_play::place_at(song, *options, playing.frames.saturating_sub(behind))
     }
 
     /// Draws Play, Play from cursor, Stop, the mute toggles and In machine.
@@ -357,6 +370,15 @@ impl MusicPane {
                 Some(PlayFrom::Row(section, row)) => Some((section, row)),
                 _ => None,
             },
+            // Going on where Stop left the mark: at its place in the order.
+            from_order: match (from, self.cue_order) {
+                (Some(PlayFrom::Row(section, row)), Some((cue, order)))
+                    if cue == (section, row) =>
+                {
+                    Some(order)
+                }
+                _ => None,
+            },
             muted: self.muted,
             mode: self.mode,
         };
@@ -441,6 +463,7 @@ impl MusicPane {
         let options = PlayOptions {
             from_line: None,
             from_row: Some((section, row)),
+            from_order: None,
             muted,
             mode: LoopMode::Song,
         };
@@ -527,6 +550,7 @@ impl MusicPane {
         let options = PlayOptions {
             from_line: None,
             from_row,
+            from_order: self.heard_order,
             ..options
         };
         let Ok(program) = music_play::build(&song, options) else {
@@ -612,6 +636,7 @@ impl MusicPane {
                     && let Some(heard) = self.heard.take()
                 {
                     self.cue = Some(heard);
+                    self.cue_order = self.heard_order.map(|order| (heard, order));
                 }
             } else if playing.seen {
                 emu.write_mapped_memory(playing.program.stop, &[1]);

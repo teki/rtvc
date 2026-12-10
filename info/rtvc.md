@@ -1144,8 +1144,11 @@ change is heard when the player reads it (a note when play reaches it, an
 instrument's envelope on its next tick). Any other edit makes play start
 again from the row heard when the next row begins, so notes sounding then
 start their envelopes again; a row the edit removed goes to the top of
-its section, a removed section to the top of the song. In a section the
-play order plays twice, a restart goes on from its first place. Text that
+its section, a removed section to the top of the song. The position also
+knows its place in the play order (`music_play::place_at`,
+`PlayOptions::from_order`), so a restart, and Play after Stop, in a
+section the order plays more than once goes on from that place, not the
+first. Text that
 does not parse is skipped until it does. Placing or moving a note plays that row of that
 channel on its own for as long as it is held (8-50 ticks), unless a song
 is playing. Switching to another file stops play in the editor. With **In
