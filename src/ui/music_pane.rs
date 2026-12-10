@@ -52,6 +52,9 @@ struct Playing {
     frames: u64,
     /// Stop after this many frames (a note played on its own).
     stop_after: Option<u64>,
+    /// The text last given for the song (the song plays as it says, or
+    /// will after a pending restart).
+    text: String,
 }
 
 /// The editor's own machine, booted once.
@@ -84,6 +87,9 @@ pub struct MusicPane {
     page: Option<usize>,
     /// A song played once reached its end.
     ended: bool,
+    /// An edit changed the song's layout: play again from the row heard
+    /// when the next row starts.
+    restart: bool,
 }
 
 impl MusicPane {
@@ -157,7 +163,13 @@ impl MusicPane {
             queue.extend(preview.emu.take_audio_samples());
             playing.frames += 1;
         }
-        self.heard = self.position(queue.len(), rate);
+        let heard = self.position(queue.len(), rate);
+        let next_row = heard != self.heard;
+        self.heard = heard;
+        if self.restart && next_row && heard.is_some() {
+            self.live_restart();
+            return;
+        }
         // Played once: stop when the end is heard (the mark stays where
         // play started).
         if let Some(playing) = &self.playing
@@ -370,10 +382,12 @@ impl MusicPane {
                 preview: None,
                 frames: 0,
                 stop_after: None,
+                text: text.to_string(),
             });
             "in the machine"
         } else {
-            if let Err(err) = self.start_preview(program, machine, effects, (&song, options), None)
+            if let Err(err) =
+                self.start_preview(program, machine, effects, (&song, options), None, text)
             {
                 return Ok(format!("Play failed: {err}"));
             }
@@ -437,7 +451,96 @@ impl MusicPane {
             .preview
             .as_ref()
             .map_or_else(default_machine, |p| p.machine);
-        let _ = self.start_preview(program, machine, Vec::new(), (&song, options), Some(ticks));
+        let _ = self.start_preview(
+            program,
+            machine,
+            Vec::new(),
+            (&song, options),
+            Some(ticks),
+            text,
+        );
+    }
+
+    /// The song's text changed while it plays in the editor. If the song
+    /// data keeps its layout and the timing (tempo, play order, rows per
+    /// section) stays, the changed bytes are written into the running
+    /// program and play goes on undisturbed: the change is heard when the
+    /// player reads it. Otherwise play starts again from the row heard when
+    /// the next row starts (notes sounding then start their envelopes
+    /// again). Text that does not parse is skipped until it does.
+    pub fn update(&mut self, text: &str) {
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
+        let Some((old, options)) = &playing.preview else {
+            return;
+        };
+        if playing.stop_after.is_some() || playing.text == text {
+            return;
+        }
+        playing.text = text.to_string();
+        let Ok(song) = music::parse(text) else {
+            return;
+        };
+        let rows = |s: &music::Song| s.sections.iter().map(|x| x.rows.len()).collect::<Vec<_>>();
+        let same_timing = song.engine == old.engine
+            && song.speed == old.speed
+            && song.groove == old.groove
+            && song.play == old.play
+            && song.loop_at == old.loop_at
+            && rows(&song) == rows(old);
+        let options = *options;
+        if same_timing
+            && let Ok(program) = music_play::build(&song, options)
+            && let Some(runs) = music_play::patch(&playing.program, &program)
+            && let Some(preview) = &mut self.preview
+        {
+            for (addr, bytes) in runs {
+                preview.emu.write_mapped_memory(addr, &bytes);
+            }
+            playing.program = program;
+            playing.preview = Some((song, options));
+            return;
+        }
+        self.restart = true;
+    }
+
+    /// Plays the edited song again from the row heard (see [`Self::update`]).
+    fn live_restart(&mut self) {
+        self.restart = false;
+        let Some(playing) = &self.playing else {
+            return;
+        };
+        let Some((_, options)) = playing.preview else {
+            return;
+        };
+        let text = playing.text.clone();
+        let Ok(song) = music::parse(&text) else {
+            return;
+        };
+        // The row heard, if the edit kept it; else the top of its section,
+        // or of the song.
+        let from_row = self.heard.and_then(|(section, row)| {
+            let rows = song.sections.get(section)?.rows.len();
+            Some((section, if row < rows { row } else { 0 }))
+        });
+        let options = PlayOptions {
+            from_line: None,
+            from_row,
+            ..options
+        };
+        let Ok(program) = music_play::build(&song, options) else {
+            return; // the old song plays on
+        };
+        let effects = if program.engine == music::Engine::Tier0 {
+            song.instruments.iter().map(|i| i.name.clone()).collect()
+        } else {
+            Vec::new()
+        };
+        let Some(machine) = self.preview.as_ref().map(|p| p.machine) else {
+            return;
+        };
+        let _ = self.start_preview(program, machine, effects, (&song, options), None, &text);
     }
 
     fn start_preview(
@@ -447,6 +550,7 @@ impl MusicPane {
         effects: Vec<String>,
         (song, options): (&music::Song, PlayOptions),
         stop_after: Option<u64>,
+        text: &str,
     ) -> Result<(), String> {
         let preview = self.preview_machine(machine)?;
         let emu = &mut preview.emu;
@@ -474,6 +578,7 @@ impl MusicPane {
             preview: Some((song.clone(), options)),
             frames: 0,
             stop_after,
+            text: text.to_string(),
         });
         self.restart_audio = true;
         Ok(())
@@ -498,6 +603,7 @@ impl MusicPane {
     /// Stops the player: in the editor at once, in the machine by asking
     /// the program to return to BASIC.
     pub fn stop(&mut self, emu: &mut Emu) {
+        self.restart = false;
         if let Some(playing) = self.playing.take() {
             if playing.preview.is_some() {
                 self.restart_audio = true;

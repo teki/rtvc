@@ -1132,7 +1132,21 @@ so play goes on with each channel's instrument at that row, but envelopes
 start again. While the song plays the editor follows the mark: when it
 enters another section the view switches to it (once; you can look at
 another section until the next change), and the grid scrolls sideways to
-keep the mark in view. Placing or moving a note plays that row of that
+keep the mark in view. Edits are heard while the song plays, in the music
+editor and in the text: each change of the text is compiled again with
+the same play settings. If the program keeps its layout (the same length
+and every label at the same address: the song data's codes are single
+bytes, or fixed pairs in Tier 0 pitch tables, so every code then starts
+where it did) and the timing stays (engine, speed, groove, play order,
+loop and rows per section), only the changed bytes are written into the
+running program (`music_play::patch`): play goes on undisturbed and the
+change is heard when the player reads it (a note when play reaches it, an
+instrument's envelope on its next tick). Any other edit makes play start
+again from the row heard when the next row begins, so notes sounding then
+start their envelopes again; a row the edit removed goes to the top of
+its section, a removed section to the top of the song. In a section the
+play order plays twice, a restart goes on from its first place. Text that
+does not parse is skipped until it does. Placing or moving a note plays that row of that
 channel on its own for as long as it is held (8-50 ticks), unless a song
 is playing. Switching to another file stops play in the editor. With **In
 machine** Play runs the program like Run instead (cold boot of the

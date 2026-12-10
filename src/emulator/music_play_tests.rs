@@ -287,3 +287,44 @@ fn loop_modes_shape_the_play_order() {
         }
     }
 }
+
+#[test]
+fn patch_writes_changed_bytes_when_the_layout_stays() {
+    let song = parse(SONG).unwrap();
+    let options = PlayOptions::default();
+    for engine in Engine::ALL {
+        let mut a = song.clone();
+        a.engine = engine;
+        let old = build(&a, options).unwrap();
+        assert_eq!(
+            patch(&old, &old),
+            Some(Vec::new()),
+            "{engine:?}: nothing changed"
+        );
+        // Another pitch: the same layout, a few bytes in the song data.
+        let mut b = a.clone();
+        let first = b.sections[0].rows[0].cells[0].kind;
+        b.sections[0].rows[0].cells[0].kind = match first {
+            Kind::Note(n) => Kind::Note(n + 2),
+            other => panic!("{other:?}"),
+        };
+        let new = build(&b, options).unwrap();
+        let runs = patch(&old, &new).expect("same layout");
+        let changed: usize = runs.iter().map(|(_, bytes)| bytes.len()).sum();
+        assert!((1..=4).contains(&changed), "{engine:?}: {runs:?}");
+        for (addr, bytes) in &runs {
+            let at = usize::from(addr - new.image.0);
+            assert_eq!(&new.image.1[at..at + bytes.len()], &bytes[..]);
+        }
+        // A new section moves the data after it: no patch.
+        let mut c = a.clone();
+        c.sections.push(c.sections[0].clone());
+        c.sections.last_mut().unwrap().name = "more".to_string();
+        c.play.push(c.sections.len() - 1);
+        assert_eq!(
+            patch(&old, &build(&c, options).unwrap()),
+            None,
+            "{engine:?}"
+        );
+    }
+}

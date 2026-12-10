@@ -29,7 +29,7 @@ Release notes start here. Older release history is intentionally not backfilled.
   plays in the Screen's machine as before. Stop and Play (or Space) go on
   where the music stopped; the row numbers under the grid move the mark, and
   the view follows it from section to section. Play loops the song, loops
-  one section, or plays once.
+  one section, or plays once. Edits are heard while the song plays.
 - Tier 0 songs choose the channel they play (`voice=`, **plays 1 2 3**).
 - New `rtvc-mus3` packs songs for Szalontai's three-channel player (ported
   in `coding/lib/`), 3-15 times smaller.

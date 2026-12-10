@@ -60,6 +60,42 @@ pub struct PlayProgram {
     /// Write `N + 1` here to play instrument `N` as an effect (Tier 0).
     pub effect: u16,
     pub engine: Engine,
+    /// Where the program runs and its bytes there (the player, the song
+    /// data and the program's variables).
+    pub image: (u16, Vec<u8>),
+    /// Every label's address: the layout [`patch`] compares.
+    pub symbols: std::collections::BTreeMap<String, u16>,
+}
+
+/// The bytes to write into `old`'s program, while it runs, to make it
+/// `new`: runs of changed bytes and their addresses. `None` if the layout
+/// differs (another length or any label elsewhere), which needs a restart.
+/// With the same layout every code of the song data starts where it did,
+/// since the codes are single bytes (Tier 0 pitch tables: fixed pairs).
+/// The program's variables and the player's state are the same in both
+/// builds, so they are not written.
+pub fn patch(old: &PlayProgram, new: &PlayProgram) -> Option<Vec<(u16, Vec<u8>)>> {
+    let ((old_at, old_bytes), (new_at, new_bytes)) = (&old.image, &new.image);
+    if old.engine != new.engine
+        || old_at != new_at
+        || old_bytes.len() != new_bytes.len()
+        || old.symbols != new.symbols
+    {
+        return None;
+    }
+    let mut runs: Vec<(u16, Vec<u8>)> = Vec::new();
+    let mut last = None;
+    for (i, (&a, &b)) in old_bytes.iter().zip(new_bytes).enumerate() {
+        if a == b {
+            continue;
+        }
+        match runs.last_mut() {
+            Some((_, bytes)) if last == Some(i - 1) => bytes.push(b),
+            _ => runs.push((old_at.wrapping_add(i as u16), vec![b])),
+        }
+        last = Some(i);
+    }
+    Some(runs)
 }
 
 /// How play goes on after the end.
@@ -474,7 +510,10 @@ pub fn build(song: &Song, options: PlayOptions) -> Result<PlayProgram, String> {
     let program = assemble_program_with(&source(&song), 0, "play.asm", Some(&files))
         .map_err(|e| e.to_string())?;
     let payload = tvc_cas_payload(&program, None)?;
+    let segment = &program.segments[0];
     Ok(PlayProgram {
+        image: (segment.addr, segment.bytes.clone()),
+        symbols: program.symbols.clone(),
         cas: encode_tvc_cas(&payload, TVC_CAS_TYPE_BASIC, 0xFF, TVC_CAS_LOAD_ADDR),
         counter: program.symbols["PLAY_COUNT"],
         stop: program.symbols["PLAY_STOP"],

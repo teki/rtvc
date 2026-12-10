@@ -1225,6 +1225,8 @@ impl Ide {
         else {
             return;
         };
+        // Edits are heard while the song plays in the editor.
+        self.music.update(&text);
         let from = if self.pane.image_text {
             crate::music_pane::PlayFrom::Line(self.pane.cursor.0)
         } else {

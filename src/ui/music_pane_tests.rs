@@ -101,3 +101,67 @@ fn play_once_stops_at_the_end() {
     assert!(pane.take_ended() && !pane.take_ended());
     assert_eq!(pane.cue, None, "the next Play starts at the top");
 }
+
+#[test]
+fn edits_are_patched_in_or_restart_at_the_row_heard() {
+    let (mut pane, mut emu) = pane_with_preview();
+    let rate = emu.sound_sample_rate();
+    pane.play(&mut emu, SONG, None, default_machine()).unwrap();
+    let mut queue = VecDeque::new();
+    let mut run = |pane: &mut MusicPane, frames: usize| {
+        for _ in 0..frames {
+            queue.clear();
+            pane.fill_audio(&mut queue, rate);
+        }
+    };
+    run(&mut pane, 2);
+    let frames = pane.playing.as_ref().unwrap().frames;
+    // Another pitch: written into the running program, play goes on.
+    let higher = SONG.replace("E4", "F4");
+    pane.update(&higher);
+    let playing = pane.playing.as_ref().unwrap();
+    assert_eq!(playing.frames, frames, "not restarted");
+    assert!(!pane.restart);
+    let (at, bytes) = &playing.program.image;
+    let ram = pane
+        .preview
+        .as_mut()
+        .unwrap()
+        .emu
+        .read_mapped_memory(*at, bytes.len());
+    let differ = ram.iter().zip(bytes).filter(|(a, b)| a != b).count();
+    let old = music_play::build(&music::parse(SONG).unwrap(), PlayOptions::default()).unwrap();
+    let patched = old
+        .image
+        .1
+        .iter()
+        .zip(bytes)
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(patched > 0);
+    assert!(
+        differ < 64,
+        "only the program's variables changed while running: {differ}"
+    );
+    // A longer section changes the timing: play starts again from the row
+    // heard when the next row starts.
+    pane.update(&higher.replace("play s", "G4\nplay s"));
+    assert!(pane.restart);
+    let before = pane.heard;
+    for _ in 0..10 {
+        if !pane.restart {
+            break;
+        }
+        run(&mut pane, 1);
+    }
+    assert!(!pane.restart);
+    let playing = pane.playing.as_ref().unwrap();
+    assert_eq!(playing.frames, 0, "restarted");
+    let (_, options) = playing.preview.as_ref().unwrap();
+    assert_ne!(options.from_row, before, "from the next row");
+    let (_, options) = playing.preview.as_ref().unwrap();
+    assert!(options.from_row.is_some());
+    // Text that does not read is skipped; the song plays on.
+    pane.update("song");
+    assert!(pane.previewing() && !pane.restart);
+}

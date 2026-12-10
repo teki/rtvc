@@ -45,7 +45,9 @@ All nine steps of the implementation order are done:
   Stop keeps the mark and Play (or Space) goes on from it; the row
   numbers under the grid move it, also while playing; ⏮ goes back to the
   top. The view follows the mark into the next section; loop mode Loop
-  song / Loop section / Play once.
+  song / Loop section / Play once. Live edits: a changed song with the same
+  program layout and timing is patched into the running program, anything
+  else plays again from the row heard at the next row.
   Checked in the web build (mark moves and loops, the Screen's machine
   stays at the prompt, 50 FPS).
 - Tier 0 channel choice (2026-12-10, user request): `voice=N` on the song
