@@ -245,3 +245,45 @@ fn position_follows_the_play_order() {
         None
     );
 }
+
+#[test]
+fn loop_modes_shape_the_play_order() {
+    // intro 3 rows, verse 2 (6 ticks a row); play intro verse loop=verse.
+    let song = parse(SONG).unwrap();
+    let with = |mode, from_row| PlayOptions {
+        from_row,
+        mode,
+        ..Default::default()
+    };
+    // Loop section: the section, again and again.
+    let section = with(LoopMode::Section, Some((1, 0)));
+    assert_eq!(excerpt(&song, section).play, vec![1]);
+    assert_eq!(position_at(&song, section, 12), Some((1, 0)));
+    let inside = with(LoopMode::Section, Some((0, 1)));
+    let out = excerpt(&song, inside);
+    assert_eq!((out.play.len(), out.loop_at), (2, 1));
+    assert_eq!(
+        position_at(&song, inside, 12),
+        Some((0, 0)),
+        "then the whole section"
+    );
+    // Play once: the play order, then silence, and no position.
+    let once = with(LoopMode::Once, None);
+    let out = excerpt(&song, once);
+    assert_eq!(out.play.len(), 3);
+    assert_eq!(out.sections[out.play[2]].name, "end");
+    assert_eq!(position_at(&song, once, 29), Some((1, 1)));
+    assert_eq!(position_at(&song, once, 30), None);
+    // From a row of the verse, once: the rest of the verse, then the end.
+    let verse = with(LoopMode::Once, Some((1, 1)));
+    assert_eq!(position_at(&song, verse, 0), Some((1, 1)));
+    assert_eq!(position_at(&song, verse, 6), None);
+    // Both engines build every mode.
+    for engine in Engine::ALL {
+        let mut song = song.clone();
+        song.engine = engine;
+        for mode in [LoopMode::Song, LoopMode::Section, LoopMode::Once] {
+            build(&song, with(mode, Some((0, 1)))).unwrap();
+        }
+    }
+}

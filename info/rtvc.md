@@ -1102,8 +1102,14 @@ imports pasted MML. Converted music by other people stays theirs.
 
 In the IDE a `.mus` file opens in the text editor with a play row
 ([src/ui/music_pane.rs](../src/ui/music_pane.rs)): ⏮ (back to the start),
-Play, Play from cursor (Play from row in the music editor), Stop, mute
-toggles for channels 1-3 and **In machine**.
+Play, Play from cursor (Play from row in the music editor), Stop, the loop
+mode, mute toggles for channels 1-3 and **In machine**. The loop mode says
+how play goes on after the end (`music_play::LoopMode`, in both places):
+**Loop song** plays the play order and then the song's own loop (`loop=`);
+**Loop section** plays the section play starts in again and again (from
+the top: the section the music editor shows); **Play once** plays to the
+end of the play order and then a silent section, and the editor stops when
+the end is heard ("Played to the end"), the mark back where play started.
 [src/emulator/music_play.rs](../src/emulator/music_play.rs) builds a program
 from the song, its engine's player (the `coding/lib` sources are built into
 the binary) and an idle loop. By default Play runs it in the editor: the
@@ -1123,7 +1129,10 @@ and while a song plays it plays again from there at once. Play from row
 starts at the selected row and puts the mark there; ⏮ clears the mark, so
 Play starts at the top (and restarts a song playing). The mark is a row,
 so play goes on with each channel's instrument at that row, but envelopes
-start again. Placing or moving a note plays that row of that
+start again. While the song plays the editor follows the mark: when it
+enters another section the view switches to it (once; you can look at
+another section until the next change), and the grid scrolls sideways to
+keep the mark in view. Placing or moving a note plays that row of that
 channel on its own for as long as it is held (8-50 ticks), unless a song
 is playing. Switching to another file stops play in the editor. With **In
 machine** Play runs the program like Run instead (cold boot of the

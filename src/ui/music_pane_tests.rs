@@ -84,3 +84,20 @@ fn stop_leaves_the_mark_and_play_goes_on_from_it() {
     pane.in_machine = true;
     assert!(!pane.seek(0, 1), "nothing plays in the editor");
 }
+
+#[test]
+fn play_once_stops_at_the_end() {
+    let (mut pane, mut emu) = pane_with_preview();
+    pane.mode = LoopMode::Once;
+    let rate = emu.sound_sample_rate();
+    // 4 rows of 3 ticks: 12 frames.
+    pane.play(&mut emu, SONG, None, default_machine()).unwrap();
+    let mut queue = VecDeque::new();
+    for _ in 0..10 {
+        pane.fill_audio(&mut queue, rate);
+        queue.clear();
+    }
+    assert!(!pane.previewing(), "stopped after the last row");
+    assert!(pane.take_ended() && !pane.take_ended());
+    assert_eq!(pane.cue, None, "the next Play starts at the top");
+}

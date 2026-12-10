@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 
 use crate::emu::{Emu, MachineType};
 use crate::music::{self, MusicError};
-use crate::music_play::{self, ALIVE, PlayOptions, PlayProgram};
+use crate::music_play::{self, ALIVE, LoopMode, PlayOptions, PlayProgram};
 
 /// Where play can start besides the top.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +78,12 @@ pub struct MusicPane {
     pub cue: Option<(usize, usize)>,
     /// The row heard last, while a song plays in the editor.
     heard: Option<(usize, usize)>,
+    /// How play goes on after the end.
+    pub mode: LoopMode,
+    /// The section the music editor shows (for looping one section).
+    page: Option<usize>,
+    /// A song played once reached its end.
+    ended: bool,
 }
 
 impl MusicPane {
@@ -101,6 +107,11 @@ impl MusicPane {
     /// Whether a song plays in the editor.
     pub fn previewing(&self) -> bool {
         self.playing.as_ref().is_some_and(|p| p.preview.is_some())
+    }
+
+    /// Whether a song played once reached its end since the last call.
+    pub fn take_ended(&mut self) -> bool {
+        std::mem::take(&mut self.ended)
     }
 
     /// Whether anything plays (in the editor or the machine).
@@ -147,6 +158,17 @@ impl MusicPane {
             playing.frames += 1;
         }
         self.heard = self.position(queue.len(), rate);
+        // Played once: stop when the end is heard (the mark stays where
+        // play started).
+        if let Some(playing) = &self.playing
+            && let Some((_, options)) = &playing.preview
+            && options.mode == LoopMode::Once
+            && playing.stop_after.is_none()
+            && self.heard.is_none()
+        {
+            self.playing = None;
+            self.ended = true;
+        }
     }
 
     /// The section and row heard now, when a song plays in the editor;
@@ -164,6 +186,10 @@ impl MusicPane {
     /// Draws Play, Play from cursor, Stop, the mute toggles and In machine.
     pub fn ui(&mut self, ui: &mut egui::Ui, from: PlayFrom) -> Option<MusicCommand> {
         let mut command = None;
+        self.page = match from {
+            PlayFrom::Row(section, _) => Some(section),
+            PlayFrom::Line(_) => None,
+        };
         ui.horizontal(|ui| {
             let place = if self.in_machine {
                 "in the Screen's machine (cold boot)"
@@ -211,6 +237,23 @@ impl MusicPane {
             {
                 command = Some(MusicCommand::Stop);
             }
+            egui::ComboBox::from_id_salt(ui.id().with("music_loop"))
+                .selected_text(match self.mode {
+                    LoopMode::Song => "Loop song",
+                    LoopMode::Section => "Loop section",
+                    LoopMode::Once => "Play once",
+                })
+                .width(90.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.mode, LoopMode::Song, "Loop song")
+                        .on_hover_text("Play the play order, then the song's own loop (loop=)");
+                    ui.selectable_value(&mut self.mode, LoopMode::Section, "Loop section")
+                        .on_hover_text("Play the section again and again");
+                    ui.selectable_value(&mut self.mode, LoopMode::Once, "Play once")
+                        .on_hover_text("Play to the end of the play order, then stop");
+                })
+                .response
+                .on_hover_text("How play goes on after the end (next Play)");
             ui.separator();
             ui.weak("Mute");
             for (ch, muted) in self.muted.iter_mut().enumerate() {
@@ -288,6 +331,11 @@ impl MusicPane {
         if let Some(PlayFrom::Row(section, row)) = from {
             self.cue = Some((section, row));
         }
+        // Looping a section from the top: the section the editor shows.
+        let from = match (from, self.mode, self.page) {
+            (None, LoopMode::Section, Some(page)) => Some(PlayFrom::Row(page, 0)),
+            (from, ..) => from,
+        };
         let options = PlayOptions {
             from_line: match from {
                 Some(PlayFrom::Line(line)) => Some(line),
@@ -298,6 +346,7 @@ impl MusicPane {
                 _ => None,
             },
             muted: self.muted,
+            mode: self.mode,
         };
         let program = music_play::build(&song, options).map_err(|message| MusicError {
             line: song.line.max(1),
@@ -379,6 +428,7 @@ impl MusicPane {
             from_line: None,
             from_row: Some((section, row)),
             muted,
+            mode: LoopMode::Song,
         };
         let Ok(program) = music_play::build(&song, options) else {
             return;

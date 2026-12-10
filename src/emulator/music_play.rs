@@ -62,6 +62,18 @@ pub struct PlayProgram {
     pub engine: Engine,
 }
 
+/// How play goes on after the end.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LoopMode {
+    /// The play order, then the song's own loop (`loop=`).
+    #[default]
+    Song,
+    /// The section play starts in, again and again.
+    Section,
+    /// The play order once, then silence.
+    Once,
+}
+
 /// What to play.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PlayOptions {
@@ -72,12 +84,28 @@ pub struct PlayOptions {
     /// `from_line`).
     pub from_row: Option<(usize, usize)>,
     pub muted: [bool; CHANNELS],
+    pub mode: LoopMode,
+}
+
+/// [`excerpt`]'s song, with the index of the section it added for a start
+/// inside a section and of the silent section it ends with in
+/// [`LoopMode::Once`].
+struct Excerpt {
+    song: Song,
+    from: Option<usize>,
+    end: Option<usize>,
 }
 
 /// The song as `options` asks: muted channels hold, and play starts at the
-/// row, goes on through the play order, then plays the whole song with its
-/// loop. A section that is not in the play order loops alone.
+/// row and goes on through the play order. Then, as `options.mode` says,
+/// the whole song plays with its loop, or the start section loops, or a
+/// silent section loops (play once). A section that is not in the play
+/// order loops alone, except when played once.
 pub fn excerpt(song: &Song, options: PlayOptions) -> Song {
+    excerpt_parts(song, options).song
+}
+
+fn excerpt_parts(song: &Song, options: PlayOptions) -> Excerpt {
     let mut out = song.clone();
     for section in &mut out.sections {
         for row in &mut section.rows {
@@ -91,9 +119,15 @@ pub fn excerpt(song: &Song, options: PlayOptions) -> Song {
             }
         }
     }
-    let Some((index, row)) = start_row(&out, options) else {
-        return out;
-    };
+    if out.play.is_empty() {
+        return Excerpt {
+            song: out,
+            from: None,
+            end: None,
+        };
+    }
+    let (index, row) = start_row(&out, options).unwrap_or((out.play[0], 0));
+    let top = start_row(&out, options).is_none();
     let section = &out.sections[index];
     let start = if row == 0 {
         index
@@ -120,8 +154,17 @@ pub fn excerpt(song: &Song, options: PlayOptions) -> Song {
         });
         out.sections.len() - 1
     };
-    match song.play.iter().position(|&s| s == index) {
-        Some(at) => {
+    let from = (start != index).then_some(start);
+    // Where the start section is in the play order (the first time).
+    let at = if top {
+        Some(0)
+    } else {
+        song.play.iter().position(|&s| s == index)
+    };
+    let mut end = None;
+    match (options.mode, at) {
+        (LoopMode::Song, Some(_)) if top => {}
+        (LoopMode::Song, Some(at)) => {
             let mut play = vec![start];
             play.extend_from_slice(&song.play[at + 1..]);
             let prefix = play.len();
@@ -129,7 +172,7 @@ pub fn excerpt(song: &Song, options: PlayOptions) -> Song {
             out.loop_at = prefix + song.loop_at;
             out.play = play;
         }
-        None => {
+        (LoopMode::Section, _) | (LoopMode::Song, None) => {
             out.play = if start == index {
                 vec![index]
             } else {
@@ -137,21 +180,48 @@ pub fn excerpt(song: &Song, options: PlayOptions) -> Song {
             };
             out.loop_at = out.play.len() - 1;
         }
+        (LoopMode::Once, at) => {
+            let mut play = vec![start];
+            if let Some(at) = at {
+                play.extend_from_slice(&song.play[at + 1..]);
+            }
+            // A rest on every channel, looping.
+            let mut rest = Song::empty_row();
+            for cell in &mut rest.cells {
+                cell.kind = crate::music::Kind::Rest;
+            }
+            out.sections.push(Section {
+                name: "end".to_string(),
+                rows: vec![rest],
+                line: 0,
+            });
+            let silent = out.sections.len() - 1;
+            play.push(silent);
+            out.loop_at = play.len() - 1;
+            out.play = play;
+            end = Some(silent);
+        }
     }
-    out
+    Excerpt {
+        song: out,
+        from,
+        end,
+    }
 }
 
 /// The section and row heard `ticks` (50 Hz) after play with `options`
-/// started, in the song's own sections; `None` for a file without music.
-/// Rows last `speed` and `groove` ticks in turn (`3ch_adsr` plays their
-/// average).
+/// started, in the song's own sections; `None` for a file without music,
+/// and after the end when played once. Rows last `speed` and `groove`
+/// ticks in turn (`3ch_adsr` plays their average).
 pub fn position_at(song: &Song, options: PlayOptions, ticks: u64) -> Option<(usize, usize)> {
-    let out = excerpt(song, options);
+    let Excerpt {
+        song: out,
+        from,
+        end,
+    } = excerpt_parts(song, options);
     if out.play.is_empty() {
         return None;
     }
-    // The section excerpt added for a start inside a section.
-    let added = (out.sections.len() > song.sections.len()).then(|| out.sections.len() - 1);
     let from_row = start_row(song, options);
     let row_ticks = |n: u64| -> u64 {
         match song.engine {
@@ -179,11 +249,14 @@ pub fn position_at(song: &Song, options: PlayOptions, ticks: u64) -> Option<(usi
     // Bounded: a long play goes round the loop many times.
     for _ in 0..1_000_000 {
         let section = out.play[at];
+        if Some(section) == end {
+            return None;
+        }
         for row in 0..out.sections[section].rows.len() {
             let length = row_ticks(n);
             if left < length {
-                return Some(match (added, from_row) {
-                    (Some(added), Some((original, start))) if section == added => {
+                return Some(match (from, from_row) {
+                    (Some(from), Some((original, start))) if section == from => {
                         (original, start + row)
                     }
                     _ => (section, row),

@@ -210,6 +210,8 @@ pub struct MusEditor {
     pub playing: Option<(usize, usize)>,
     /// Where play goes on from, when it is stopped.
     pub cue: Option<(usize, usize)>,
+    /// The section and row the view last followed the play mark to.
+    followed: Option<(usize, usize)>,
     song: Option<Song>,
     /// The text `song` was read from or last written as.
     text: String,
@@ -242,6 +244,7 @@ impl Default for MusEditor {
         Self {
             playing: None,
             cue: None,
+            followed: None,
             song: None,
             text: String::new(),
             error: None,
@@ -278,6 +281,17 @@ impl MusEditor {
         }
         if self.song.is_none() {
             return self.start_ui(ui, text);
+        }
+        // The view follows the play mark into the next section.
+        match self.playing {
+            Some((section, _))
+                if self.followed.map(|f| f.0) != Some(section)
+                    && section < self.song.as_ref().map_or(0, |s| s.sections.len()) =>
+            {
+                self.section = section;
+            }
+            None => self.followed = None,
+            _ => {}
         }
         self.clamp_selection();
         let before = self.song().clone();
@@ -1411,6 +1425,17 @@ impl MusEditor {
                     && row < rows
                 {
                     let x = rect.left() + (row as f32 + 0.5) * COLUMN;
+                    // Keep the moving mark in view (only sideways).
+                    if self.playing.is_some() && self.followed != Some((at, row)) {
+                        self.followed = Some((at, row));
+                        ui.scroll_to_rect(
+                            Rect::from_x_y_ranges(
+                                x - COLUMN..=x + 4.0 * COLUMN,
+                                ui.clip_rect().y_range(),
+                            ),
+                            None,
+                        );
+                    }
                     painter.vline(
                         x,
                         rect.y_range(),

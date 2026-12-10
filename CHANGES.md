@@ -27,7 +27,9 @@ Release notes start here. Older release history is intentionally not backfilled.
 - Songs play in the music editor itself, in a hidden machine that starts at
   once, with a play mark and placed notes heard on their own; **In machine**
   plays in the Screen's machine as before. Stop and Play (or Space) go on
-  where the music stopped; the row numbers under the grid move the mark.
+  where the music stopped; the row numbers under the grid move the mark, and
+  the view follows it from section to section. Play loops the song, loops
+  one section, or plays once.
 - Tier 0 songs choose the channel they play (`voice=`, **plays 1 2 3**).
 - New `rtvc-mus3` packs songs for Szalontai's three-channel player (ported
   in `coding/lib/`), 3-15 times smaller.

@@ -1189,6 +1189,9 @@ impl Ide {
     /// The play row for a `.mus` file; also notices a song that stopped.
     fn music_row(&mut self, ui: &mut egui::Ui, place: &Place, emu: &mut Emu) {
         self.music.poll(emu);
+        if self.music.take_ended() {
+            self.pane.status = "Played to the end".to_string();
+        }
         let shown = self
             .pane
             .file
