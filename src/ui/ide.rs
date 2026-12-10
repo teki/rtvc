@@ -156,6 +156,9 @@ pub struct Ide {
     song: crate::mus_editor::MusEditor,
     /// A play the music editor asked for (Space), started by the play row.
     song_play: Option<crate::music_pane::MusicCommand>,
+    /// The `.mus` file the play row last showed: play in the editor and
+    /// its mark belong to it.
+    music_file: Option<String>,
     files_changed: bool,
     /// The open project; Build and Run use its entry file.
     project: Option<Project>,
@@ -1197,13 +1200,24 @@ impl Ide {
             .file
             .clone()
             .filter(|p| SourceKind::of(p) == SourceKind::Music);
-        let Some(path) = shown else {
-            // A song playing in the editor stops with it.
+        let key = shown.as_ref().map(|p| place.buffer_key(p));
+        if key != self.music_file {
+            // A song playing in the editor stops with its file (another
+            // song, or no song shown); the mark belonged to it too.
             if self.music.previewing() {
                 self.music.stop(emu);
             }
+            self.music.cue = None;
+            self.music_file = key;
+        }
+        let Some(path) = shown else {
             return;
         };
+        // The start screen (a new or unreadable song): nothing to play.
+        if !self.pane.image_text && !self.song.has_song() && self.music.previewing() {
+            self.music.stop(emu);
+            self.music.cue = None;
+        }
         let Some(text) = self
             .buffers
             .get(&place.buffer_key(&path))

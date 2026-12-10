@@ -270,6 +270,11 @@ impl Default for MusEditor {
 
 impl MusEditor {
     /// Draws the editor for the `.mus` source `text`, writing it on edits.
+    /// Whether a song is shown (not the start screen).
+    pub fn has_song(&self) -> bool {
+        self.song.is_some()
+    }
+
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
