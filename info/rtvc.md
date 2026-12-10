@@ -1101,19 +1101,41 @@ open with to set up the tempo is dropped. The music editor's start screen
 imports pasted MML. Converted music by other people stays theirs.
 
 In the IDE a `.mus` file opens in the text editor with a play row
-([src/ui/music_pane.rs](../src/ui/music_pane.rs)): Play, Play from cursor,
-Stop, and mute toggles for channels 1-3.
+([src/ui/music_pane.rs](../src/ui/music_pane.rs)): ⏮ (back to the start),
+Play, Play from cursor (Play from row in the music editor), Stop, mute
+toggles for channels 1-3 and **In machine**.
 [src/emulator/music_play.rs](../src/emulator/music_play.rs) builds a program
 from the song, its engine's player (the `coding/lib` sources are built into
-the binary) and an idle loop, and Play runs it like Run (cold boot of the
+the binary) and an idle loop. By default Play runs it in the editor: the
+pane keeps a hidden machine of its own (the project's machine type, fast
+frame video), boots it once and saves a snapshot at the BASIC prompt; each
+play loads that snapshot, injects the CAS, types `RUN` and runs the machine
+until the program's marker word appears (about 17 frames, 15 ms in a
+release build), so the song starts at once and the Screen's machine is
+left alone. Each frame the app runs the hidden machine until 120 ms of its
+sound is queued and mixes it into the audio output beside the TVC's (the
+sound editor's preview queue), and the music editor draws a play mark at
+the row heard (`music_play::position_at`, from the frames run less the
+sound still queued). Stop leaves the mark (dimmer) at the row heard, and
+Play goes on from it; Space in the editor plays and stops the same way.
+Clicking or dragging along the row numbers under the grid moves the mark,
+and while a song plays it plays again from there at once. Play from row
+starts at the selected row and puts the mark there; ⏮ clears the mark, so
+Play starts at the top (and restarts a song playing). The mark is a row,
+so play goes on with each channel's instrument at that row, but envelopes
+start again. Placing or moving a note plays that row of that
+channel on its own for as long as it is held (8-50 ticks), unless a song
+is playing. Switching to another file stops play in the editor. With **In
+machine** Play runs the program like Run instead (cold boot of the
 project's machine, or the current one without a project, then the CAS is
 injected and `RUN` typed). Play from cursor starts at the first row on or
 after the cursor's line in its section, with each channel's instrument at
 that point, then plays the rest of the play order and the whole song with
 its loop; a section outside the play order loops alone. Muted channels
 hold. Parse errors go to the message row with their line; engine warnings
-go to the status line. Stop writes a flag the program's idle loop checks:
-it stops its player and returns to BASIC. A marker word (`A55AH` while the
+go to the status line. Stop in the machine writes a flag the program's idle
+loop checks: it stops its player and returns to BASIC; in the editor it
+just stops running the hidden machine. A marker word (`A55AH` while the
 player runs) tells the IDE that the program is running, and that it ended
 or the machine was reset.
 

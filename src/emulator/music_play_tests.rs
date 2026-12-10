@@ -224,3 +224,24 @@ fn effects_fire_over_a_playing_song() {
     tick(&mut emu, 5);
     assert_ne!(word(&mut emu, program.alive), ALIVE, "stopped");
 }
+
+#[test]
+fn position_follows_the_play_order() {
+    // speed 6: every row 6 ticks; intro 3 rows, verse 2, loop at verse.
+    let song = parse(SONG).unwrap();
+    let at = |ticks| position_at(&song, PlayOptions::default(), ticks);
+    assert_eq!(at(0), Some((0, 0)));
+    assert_eq!(at(17), Some((0, 2)));
+    assert_eq!(at(18), Some((1, 0)));
+    assert_eq!(at(30), Some((1, 0)), "looped to verse");
+    let from = PlayOptions {
+        from_row: Some((0, 1)),
+        ..Default::default()
+    };
+    assert_eq!(position_at(&song, from, 0), Some((0, 1)));
+    assert_eq!(position_at(&song, from, 12), Some((1, 0)));
+    assert_eq!(
+        position_at(&parse("instrument a\n").unwrap(), from, 0),
+        None
+    );
+}

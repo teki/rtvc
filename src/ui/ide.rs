@@ -155,7 +155,7 @@ pub struct Ide {
     /// The music editor for `.mus` songs.
     song: crate::mus_editor::MusEditor,
     /// A play the music editor asked for (Space), started by the play row.
-    song_play: Option<crate::music_pane::PlayFrom>,
+    song_play: Option<crate::music_pane::MusicCommand>,
     files_changed: bool,
     /// The open project; Build and Run use its entry file.
     project: Option<Project>,
@@ -282,6 +282,25 @@ impl Ide {
     /// list stops what plays.
     pub fn take_sound_preview(&mut self) -> Option<Vec<f32>> {
         self.sound_preview.take()
+    }
+
+    /// Whether the audio output should drop the editor's queued sound
+    /// (a song started again or stopped in the editor).
+    pub fn take_music_restart(&mut self) -> bool {
+        self.music.take_restart_audio()
+    }
+
+    /// Whether a song plays in the editor's own machine.
+    pub fn music_previewing(&self) -> bool {
+        self.music.previewing()
+    }
+
+    /// Runs the editor's music machine until `queue` holds enough of its
+    /// sound (samples at `rate`), and moves the music editor's play mark.
+    pub fn fill_music_audio(&mut self, queue: &mut std::collections::VecDeque<f32>, rate: u32) {
+        self.music.fill_audio(queue, rate);
+        self.song.playing = self.music.position(queue.len(), rate);
+        self.song.cue = self.music.cue;
     }
 
     /// When the preview taken last reaches the speakers.
@@ -1170,12 +1189,18 @@ impl Ide {
     /// The play row for a `.mus` file; also notices a song that stopped.
     fn music_row(&mut self, ui: &mut egui::Ui, place: &Place, emu: &mut Emu) {
         self.music.poll(emu);
-        let Some(path) = self.pane.file.clone() else {
+        let shown = self
+            .pane
+            .file
+            .clone()
+            .filter(|p| SourceKind::of(p) == SourceKind::Music);
+        let Some(path) = shown else {
+            // A song playing in the editor stops with it.
+            if self.music.previewing() {
+                self.music.stop(emu);
+            }
             return;
         };
-        if SourceKind::of(&path) != SourceKind::Music {
-            return;
-        }
         let Some(text) = self
             .buffers
             .get(&place.buffer_key(&path))
@@ -1188,11 +1213,7 @@ impl Ide {
         } else {
             crate::music_pane::PlayFrom::Row(self.song.section, self.song.row)
         };
-        let command = self
-            .song_play
-            .take()
-            .map(|from| crate::music_pane::MusicCommand::Play(Some(from)))
-            .or(self.music.ui(ui, from));
+        let command = self.song_play.take().or(self.music.ui(ui, from));
         match command {
             Some(crate::music_pane::MusicCommand::Play(from_line)) => {
                 let machine = self
@@ -1305,8 +1326,20 @@ impl Ide {
         if kind == SourceKind::Music && !pane.image_text {
             match self.song.ui(ui, editor_id(), &mut buffer.text) {
                 Some(crate::mus_editor::MusEditorAction::ShowText) => pane.image_text = true,
-                Some(crate::mus_editor::MusEditorAction::Play(section, row)) => {
-                    self.song_play = Some(crate::music_pane::PlayFrom::Row(section, row));
+                Some(crate::mus_editor::MusEditorAction::TogglePlay) => {
+                    self.song_play = Some(if self.music.is_playing() {
+                        crate::music_pane::MusicCommand::Stop
+                    } else {
+                        crate::music_pane::MusicCommand::Play(None)
+                    });
+                }
+                Some(crate::mus_editor::MusEditorAction::Seek(section, row)) => {
+                    if self.music.seek(section, row) {
+                        self.song_play = Some(crate::music_pane::MusicCommand::Play(None));
+                    }
+                }
+                Some(crate::mus_editor::MusEditorAction::Audition(section, row, ch)) => {
+                    self.music.audition(&buffer.text, section, row, ch);
                 }
                 None => {}
             }

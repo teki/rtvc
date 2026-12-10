@@ -24,6 +24,10 @@ Release notes start here. Older release history is intentionally not backfilled.
   Copy for songs), and the IDE plays effects over a playing song.
 - MML (including Mabinogi `MML@` songs) and MIDI import into `.mus` songs
   (`rtvc-mus --import`; pasted MML in the music editor).
+- Songs play in the music editor itself, in a hidden machine that starts at
+  once, with a play mark and placed notes heard on their own; **In machine**
+  plays in the Screen's machine as before. Stop and Play (or Space) go on
+  where the music stopped; the row numbers under the grid move the mark.
 - Tier 0 songs choose the channel they play (`voice=`, **plays 1 2 3**).
 - New `rtvc-mus3` packs songs for Szalontai's three-channel player (ported
   in `coding/lib/`), 3-15 times smaller.

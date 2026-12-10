@@ -1,0 +1,86 @@
+use super::*;
+
+const SONG: &str =
+    "song S engine=tier0 speed=3\ninstrument a\nvol 15\nsection s\nC4 a\nE4\nG4\n.\nplay s\n";
+
+fn pane_with_preview() -> (MusicPane, Box<Emu>) {
+    let machine = default_machine();
+    (MusicPane::default(), Box::new(Emu::new(machine)))
+}
+
+#[test]
+fn plays_in_the_editor_without_touching_the_machine() {
+    let (mut pane, mut emu) = pane_with_preview();
+    let before = emu.save_snapshot();
+    let status = pane.play(&mut emu, SONG, None, default_machine()).unwrap();
+    assert!(status.contains("in the editor"), "{status}");
+    assert!(pane.previewing());
+    assert!(pane.take_restart_audio());
+    assert_eq!(
+        emu.save_snapshot(),
+        before,
+        "the Screen's machine is untouched"
+    );
+    let rate = emu.sound_sample_rate();
+    let mut queue = VecDeque::new();
+    pane.fill_audio(&mut queue, rate);
+    assert!(queue.len() >= (f64::from(rate) * LEAD) as usize);
+    // A square wave at full volume: the sound is not silent.
+    let (low, high) = queue
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(l, h), &s| (l.min(s), h.max(s)));
+    assert!(high - low > 0.1, "{low}..{high}");
+    // Nothing queued: the mark is at the frames run (6 frames: row 2).
+    assert_eq!(pane.position(0, rate), Some((0, 2)));
+    pane.stop(&mut emu);
+    assert!(!pane.previewing() && pane.take_restart_audio());
+}
+
+#[test]
+fn auditions_stop_by_themselves() {
+    let (mut pane, mut emu) = pane_with_preview();
+    pane.audition(SONG, 0, 1, 0);
+    assert!(pane.previewing());
+    let rate = emu.sound_sample_rate();
+    let mut queue = VecDeque::new();
+    for _ in 0..20 {
+        queue.clear();
+        pane.fill_audio(&mut queue, rate);
+    }
+    assert!(!pane.previewing(), "stopped after the note");
+    // While a song plays, auditions are ignored.
+    pane.play(&mut emu, SONG, None, default_machine()).unwrap();
+    pane.audition(SONG, 0, 1, 0);
+    assert_eq!(pane.position(0, rate), Some((0, 0)));
+}
+
+#[test]
+fn stop_leaves_the_mark_and_play_goes_on_from_it() {
+    let (mut pane, mut emu) = pane_with_preview();
+    let rate = emu.sound_sample_rate();
+    pane.play(&mut emu, SONG, None, default_machine()).unwrap();
+    let mut queue = VecDeque::new();
+    // Play past two rows (3 ticks each), the output keeping up.
+    for _ in 0..3 {
+        pane.fill_audio(&mut queue, rate);
+        queue.clear();
+    }
+    pane.fill_audio(&mut queue, rate);
+    let heard = pane.position(queue.len(), rate).unwrap();
+    assert_ne!(heard, (0, 0));
+    pane.stop(&mut emu);
+    assert_eq!(pane.cue, Some(heard));
+    // Play goes on from there.
+    let status = pane.play(&mut emu, SONG, None, default_machine()).unwrap();
+    assert!(status.contains("in the editor"));
+    assert_eq!(pane.position(0, rate), Some(heard));
+    // Moving the mark while playing asks to play again from there.
+    assert!(pane.seek(0, 3));
+    assert_eq!(pane.cue, Some((0, 3)));
+    pane.play(&mut emu, SONG, None, default_machine()).unwrap();
+    assert_eq!(pane.position(0, rate), Some((0, 3)));
+    // In the machine, Play starts at the top as before.
+    pane.stop(&mut emu);
+    pane.in_machine = true;
+    assert!(!pane.seek(0, 1), "nothing plays in the editor");
+}

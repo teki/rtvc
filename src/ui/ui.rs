@@ -2305,6 +2305,14 @@ PI                           — π (3.141592654)
             self.ide
                 .sound_preview_started(Instant::now() + Duration::from_secs_f64(queued));
         }
+        // A song playing in the music editor's own machine.
+        if self.ide.take_music_restart() {
+            self.sound_preview.clear();
+            self.sound_preview_start = Instant::now();
+            self.sound_preview_sent = 0;
+        }
+        let rate = self.emu.sound_sample_rate();
+        self.ide.fill_music_audio(&mut self.sound_preview, rate);
     }
 
     fn draw_workspace_panes(&mut self, ctx: &egui::Context) {
@@ -3183,7 +3191,7 @@ impl EmuApp {
 
         if self.emu.running {
             ctx.request_repaint();
-        } else if !self.sound_preview.is_empty() {
+        } else if !self.sound_preview.is_empty() || self.ide.music_previewing() {
             self.push_sound_preview_alone(Instant::now());
             ctx.request_repaint_after(Duration::from_millis(15));
         } else {

@@ -141,6 +141,65 @@ pub fn excerpt(song: &Song, options: PlayOptions) -> Song {
     out
 }
 
+/// The section and row heard `ticks` (50 Hz) after play with `options`
+/// started, in the song's own sections; `None` for a file without music.
+/// Rows last `speed` and `groove` ticks in turn (`3ch_adsr` plays their
+/// average).
+pub fn position_at(song: &Song, options: PlayOptions, ticks: u64) -> Option<(usize, usize)> {
+    let out = excerpt(song, options);
+    if out.play.is_empty() {
+        return None;
+    }
+    // The section excerpt added for a start inside a section.
+    let added = (out.sections.len() > song.sections.len()).then(|| out.sections.len() - 1);
+    let from_row = start_row(song, options);
+    let row_ticks = |n: u64| -> u64 {
+        match song.engine {
+            Engine::Tier0 => {
+                if n.is_multiple_of(2) {
+                    u64::from(song.speed)
+                } else {
+                    u64::from(song.groove)
+                }
+            }
+            Engine::Adsr3 => (u64::from(song.speed) + u64::from(song.groove)) / 2,
+        }
+        .max(1)
+    };
+    let loop_rows: usize = out.play[out.loop_at.min(out.play.len() - 1)..]
+        .iter()
+        .map(|&s| out.sections[s].rows.len())
+        .sum();
+    if loop_rows == 0 {
+        return None;
+    }
+    let mut left = ticks;
+    let mut n = 0u64;
+    let mut at = 0;
+    // Bounded: a long play goes round the loop many times.
+    for _ in 0..1_000_000 {
+        let section = out.play[at];
+        for row in 0..out.sections[section].rows.len() {
+            let length = row_ticks(n);
+            if left < length {
+                return Some(match (added, from_row) {
+                    (Some(added), Some((original, start))) if section == added => {
+                        (original, start + row)
+                    }
+                    _ => (section, row),
+                });
+            }
+            left -= length;
+            n += 1;
+        }
+        at += 1;
+        if at == out.play.len() {
+            at = out.loop_at.min(out.play.len() - 1);
+        }
+    }
+    None
+}
+
 /// The section and row `options` starts at, if not the top.
 fn start_row(song: &Song, options: PlayOptions) -> Option<(usize, usize)> {
     if let Some((section, row)) = options.from_row {

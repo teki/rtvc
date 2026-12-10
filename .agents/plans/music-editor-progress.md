@@ -37,6 +37,16 @@ All nine steps of the implementation order are done:
   (about 1 s for 1.7 KB), `EXT 0/1/3`. Emulator tests: Tier 0 plays beside a
   running BASIC loop, a second `RUN` skips loading, `NEW` keeps the player,
   `3ch_adsr` returns on a key.
+- Play in the editor (2026-12-10, user request: the edit loop through the
+  Screen's machine was slow): a hidden machine of the pane's own runs the
+  same play program from a prompt snapshot (starts in about 15 ms), its
+  sound mixed into the output; a play mark follows the heard row; placing
+  or moving a note plays it alone. **In machine** keeps the old way.
+  Stop keeps the mark and Play (or Space) goes on from it; the row
+  numbers under the grid move it, also while playing; ⏮ goes back to the
+  top.
+  Checked in the web build (mark moves and loops, the Screen's machine
+  stays at the prompt, 50 FPS).
 - Tier 0 channel choice (2026-12-10, user request): `voice=N` on the song
   line, **plays 1 2 3** in the editor; drums stay on the drum lane.
 - Importers (2026-12-10): `mus_import` reads MML (channels A-C, loops,
@@ -89,8 +99,7 @@ All nine steps of the implementation order are done:
 ## Next
 
 - Step 5 leftovers: a chord helper that fills channels 2-3 under a melody
-  note; show the playing row (the program could publish its row); copy and
-  paste of row ranges.
+  note; copy and paste of row ranges.
 - Importers: ABC notation, SID (through Szalontai's converter output),
   MIDI drums mapped to drum instruments, MIDI chords as arpeggios, and a
   MIDI import (track choice) in the IDE.

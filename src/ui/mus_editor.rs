@@ -38,8 +38,14 @@ const CHANNEL_COLORS: [Color32; CHANNELS] = [
 pub enum MusEditorAction {
     /// The text cannot be read as a song; show it as text.
     ShowText,
-    /// Play from this row of this section.
-    Play(usize, usize),
+    /// Start or stop play (Space): play goes on from the play mark.
+    TogglePlay,
+    /// Move the play mark to this row of this section (the row numbers
+    /// under the grid).
+    Seek(usize, usize),
+    /// A note was placed or moved: play it on its own (section, row,
+    /// channel).
+    Audition(usize, usize, usize),
 }
 
 /// The scale notes snap to, if any.
@@ -195,9 +201,15 @@ enum Drag {
         last: usize,
     },
     Drum,
+    /// Moving the play mark along the row numbers; the last row sent.
+    Seek(usize),
 }
 
 pub struct MusEditor {
+    /// The section and row heard now, when the song plays in the editor.
+    pub playing: Option<(usize, usize)>,
+    /// Where play goes on from, when it is stopped.
+    pub cue: Option<(usize, usize)>,
     song: Option<Song>,
     /// The text `song` was read from or last written as.
     text: String,
@@ -228,6 +240,8 @@ pub struct MusEditor {
 impl Default for MusEditor {
     fn default() -> Self {
         Self {
+            playing: None,
+            cue: None,
             song: None,
             text: String::new(),
             error: None,
@@ -1137,7 +1151,7 @@ impl MusEditor {
             [] => {
                 ui.weak(
                     "Click to place a note, drag right to hold it, right-click for a rest. \
-                     Arrows select and move notes (Shift: an octave); Delete erases; Space plays from the row.",
+                     Arrows select and move notes (Shift: an octave); Delete erases; Space plays and stops. Click the row numbers to move the play mark.",
                 );
             }
             [first, rest @ ..] => {
@@ -1186,6 +1200,10 @@ impl MusEditor {
                     while input.consume_key(modifiers, key) {
                         self.edit();
                         self.shift_note(self.row, ch, semitones * scale);
+                        let (section, row) = (self.section, self.row);
+                        if let Some((_, start)) = self.song().sounding(section, row, ch) {
+                            self.action = Some(MusEditorAction::Audition(self.section, start, ch));
+                        }
                     }
                 }
             }
@@ -1201,7 +1219,7 @@ impl MusEditor {
             }
         });
         if play {
-            self.action = Some(MusEditorAction::Play(self.section, self.row));
+            self.action = Some(MusEditorAction::TogglePlay);
         }
     }
 
@@ -1279,11 +1297,15 @@ impl MusEditor {
                         } else {
                             let note = self.scale.snap(self.key, note_at(pos));
                             self.set_note(row, ch, note);
+                            self.action = Some(MusEditorAction::Audition(section, row, ch));
                         }
                         self.drag = Some(Drag::Extend {
                             start: row,
                             last: row,
                         });
+                    } else if pos.y >= rect.bottom() - LABELS {
+                        self.action = Some(MusEditorAction::Seek(section, row));
+                        self.drag = Some(Drag::Seek(row));
                     } else if profile.drums && pos.y >= drum_rect.top() - GAP / 2.0 {
                         self.push_undo(before.clone());
                         self.toggle_drum(row);
@@ -1292,6 +1314,15 @@ impl MusEditor {
                 }
                 if !down {
                     self.drag = None;
+                }
+                if let Some(Drag::Seek(last)) = self.drag
+                    && let Some(pos) = pos
+                {
+                    let row = column_of(pos.x);
+                    if row != last {
+                        self.action = Some(MusEditorAction::Seek(section, row));
+                        self.drag = Some(Drag::Seek(row));
+                    }
                 }
                 if let Some(Drag::Extend { start, last }) = self.drag
                     && let Some(pos) = pos
@@ -1369,6 +1400,23 @@ impl MusEditor {
                     0.0,
                     visuals.selection.bg_fill.gamma_multiply(0.25),
                 );
+                // The play mark: where the music is, or where it goes on.
+                let mark = match (self.playing, self.cue) {
+                    (Some(at), _) => Some((at, 1.0)),
+                    (None, Some(at)) => Some((at, 0.5)),
+                    (None, None) => None,
+                };
+                if let Some(((at, row), alpha)) = mark
+                    && at == section
+                    && row < rows
+                {
+                    let x = rect.left() + (row as f32 + 0.5) * COLUMN;
+                    painter.vline(
+                        x,
+                        rect.y_range(),
+                        egui::Stroke::new(2.0_f32, visuals.warn_fg_color.gamma_multiply(alpha)),
+                    );
+                }
 
                 let x_of = |r: usize| rect.left() + r as f32 * COLUMN;
                 let order: Vec<usize> = (0..CHANNELS).filter(|&c| c != ch).chain([ch]).collect();
