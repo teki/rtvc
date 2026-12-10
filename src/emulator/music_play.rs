@@ -83,7 +83,10 @@ pub fn excerpt(song: &Song, options: PlayOptions) -> Song {
         for row in &mut section.rows {
             for (ch, cell) in row.cells.iter_mut().enumerate() {
                 if options.muted[ch] {
+                    // The drums are a lane of their own (on channel 1).
+                    let drums = std::mem::take(&mut cell.drums);
                     *cell = Cell::HOLD;
+                    cell.drums = drums;
                 }
             }
         }

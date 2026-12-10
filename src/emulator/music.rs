@@ -5,6 +5,7 @@
 //! ```text
 //! ; demo.mus
 //! song DEMO engine=tier0 speed=6 groove=5   ; ticks per row; groove alternates
+//!                                           ; voice=2: the channel Tier 0 plays
 //!
 //! instrument lead decay=9      ; instruments are numbered as defined (0-30)
 //! vol 15 13 11 10x4 | 9 8      ; one entry per tick; VxN = N ticks; | loops
@@ -258,10 +259,22 @@ pub struct Song {
     pub play: Vec<usize>,
     /// Index into `play` where play goes on after the end.
     pub loop_at: usize,
+    /// The channel a one-voice engine (Tier 0) plays, from 0.
+    pub voice: usize,
     pub line: usize,
 }
 
 impl Song {
+    /// Whether the engine plays channel `ch`'s notes.
+    pub fn plays_channel(&self, ch: usize) -> bool {
+        let channels = self.engine.profile().channels;
+        if channels == 1 {
+            ch == self.voice
+        } else {
+            ch < channels
+        }
+    }
+
     /// Rows of one pass through the play order.
     pub fn rows(&self) -> usize {
         self.play.iter().map(|&s| self.sections[s].rows.len()).sum()
@@ -430,6 +443,7 @@ pub fn parse(text: &str) -> Result<Song, MusicError> {
         sections: Vec::new(),
         play: Vec::new(),
         loop_at: 0,
+        voice: 0,
         line: 0,
     };
     let mut play_line = None;
@@ -455,7 +469,10 @@ pub fn parse(text: &str) -> Result<Song, MusicError> {
                     return err(line, "`song` needs a name");
                 };
                 song.name = name.to_string();
-                let opts = options(line, &tokens[2..], &["engine", "speed", "groove"])?;
+                let opts = options(line, &tokens[2..], &["engine", "speed", "groove", "voice"])?;
+                if let Some(v) = opts.get("voice") {
+                    song.voice = usize::from(number(line, v, "voice", 1u8, CHANNELS as u8)? - 1);
+                }
                 if let Some(v) = opts.get("engine") {
                     song.engine = Engine::from_name(v).ok_or_else(|| MusicError {
                         line,
@@ -773,6 +790,7 @@ impl Song {
             }],
             play: vec![0],
             loop_at: 0,
+            voice: 0,
             line: 1,
         }
     }
@@ -922,6 +940,7 @@ pub fn song_from_sfx(file: &crate::sfx::SfxFile) -> Song {
         sections: Vec::new(),
         play: Vec::new(),
         loop_at: 0,
+        voice: 0,
         line: 0,
     }
 }
@@ -1012,6 +1031,9 @@ pub fn to_text(song: &Song) -> String {
         );
         if song.groove != song.speed {
             let _ = write!(s, " groove={}", song.groove);
+        }
+        if song.voice != 0 {
+            let _ = write!(s, " voice={}", song.voice + 1);
         }
         s.push_str("\n\n");
     }
@@ -1140,7 +1162,8 @@ pub fn check(song: &Song) -> Vec<Warning> {
         let mut range = false;
         for row in &section.rows {
             for (ch, cell) in row.cells.iter().enumerate() {
-                if ch >= p.channels && !cell.is_empty() && !dropped.contains(&(ch + 1)) {
+                let notes = cell.kind != Kind::Hold || cell.instrument.is_some();
+                if !song.plays_channel(ch) && notes && !dropped.contains(&(ch + 1)) {
                     dropped.push(ch + 1);
                 }
                 if !p.drums && !cell.drums.is_empty() && !drums {
@@ -1151,7 +1174,7 @@ pub fn check(song: &Song) -> Vec<Warning> {
                     );
                 }
                 if let Kind::Note(n) = cell.kind
-                    && ch < p.channels
+                    && song.plays_channel(ch)
                     && !(p.lowest_note..=p.highest_note).contains(&n)
                     && !range
                 {
@@ -1172,17 +1195,21 @@ pub fn check(song: &Song) -> Vec<Warning> {
         if !dropped.is_empty() {
             dropped.sort_unstable();
             let list: Vec<String> = dropped.iter().map(usize::to_string).collect();
-            let line = section
-                .rows
-                .iter()
-                .find(|r| r.cells[p.channels..].iter().any(|c| !c.is_empty()));
+            let line = section.rows.iter().find(|r| {
+                r.cells.iter().enumerate().any(|(ch, c)| {
+                    !song.plays_channel(ch) && (c.kind != Kind::Hold || c.instrument.is_some())
+                })
+            });
             warn(
                 line.map_or(section.line, |r| r.line),
                 format!(
-                    "section {}: {engine} plays {} channel{}; channel{} {} {} dropped",
+                    "section {}: {engine} plays {}; channel{} {} {} dropped",
                     section.name,
-                    p.channels,
-                    if p.channels == 1 { "" } else { "s" },
+                    if p.channels == 1 {
+                        format!("channel {} (voice=)", song.voice + 1)
+                    } else {
+                        format!("{} channels", p.channels)
+                    },
                     if list.len() == 1 { "" } else { "s" },
                     list.join(" and "),
                     if list.len() == 1 { "is" } else { "are" }

@@ -84,11 +84,13 @@ pub fn pitch_table(instrument: &Instrument) -> Result<Vec<u8>, MusicError> {
     Ok(out)
 }
 
-/// The block codes for one section (channel 1). An instrument is selected
+/// The block codes for one section: the notes of the song's `voice=`
+/// channel and the drums (kept on channel 1). An instrument is selected
 /// before the first note of every section, since sections can play in any
 /// order.
 pub fn section_codes(song: &Song, section: usize) -> Vec<u8> {
-    let mut current = song.start_instruments(section)[0];
+    let voice = song.voice.min(crate::music::CHANNELS - 1);
+    let mut current = song.start_instruments(section)[voice];
     let mut selected = None;
     let mut out = Vec::new();
     let mut holds = 0usize;
@@ -100,16 +102,17 @@ pub fn section_codes(song: &Song, section: usize) -> Vec<u8> {
         }
     };
     for row in &song.sections[section].rows {
-        let cell = &row.cells[0];
+        let cell = &row.cells[voice];
+        let drums = &row.cells[0].drums;
         if let Some(index) = cell.instrument {
             current = index;
         }
-        if cell.kind == Kind::Hold && cell.drums.is_empty() {
+        if cell.kind == Kind::Hold && drums.is_empty() {
             holds += 1;
             continue;
         }
         flush(&mut out, &mut holds);
-        for &drum in &cell.drums {
+        for &drum in drums {
             out.push(DRUM + drum as u8);
         }
         match cell.kind {

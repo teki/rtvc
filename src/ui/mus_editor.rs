@@ -664,6 +664,19 @@ impl MusEditor {
             self.push_undo(snapshot.clone());
             self.song().engine = engine;
         }
+        if engine.profile().channels == 1 {
+            let mut voice = snapshot.voice;
+            ui.label("plays");
+            for (ch, color) in CHANNEL_COLORS.iter().enumerate() {
+                let text = egui::RichText::new(format!("{}", ch + 1)).color(*color);
+                ui.selectable_value(&mut voice, ch, text)
+                    .on_hover_text(format!("This player plays one channel: channel {}", ch + 1));
+            }
+            if voice != snapshot.voice {
+                self.push_undo(snapshot.clone());
+                self.song().voice = voice;
+            }
+        }
         let undo_once = |editor: &mut Self, response: &egui::Response| {
             if response.drag_started() || !response.dragged() {
                 editor.push_undo(snapshot.clone());
@@ -889,7 +902,9 @@ impl MusEditor {
         ui.label("Channel");
         for ch in 0..CHANNELS {
             let text = egui::RichText::new(format!("{}", ch + 1)).color(CHANNEL_COLORS[ch]);
-            let hint = if ch < profile.channels {
+            let hint = if profile.channels == 1 && snapshot.plays_channel(ch) {
+                "The channel this player plays"
+            } else if snapshot.plays_channel(ch) {
                 ["Melody", "Second voice (bass)", "Third voice (chords)"][ch]
             } else {
                 "Not played by this player (kept for others)"
@@ -1358,7 +1373,7 @@ impl MusEditor {
                 let x_of = |r: usize| rect.left() + r as f32 * COLUMN;
                 let order: Vec<usize> = (0..CHANNELS).filter(|&c| c != ch).chain([ch]).collect();
                 for c in order {
-                    let played = c < profile.channels;
+                    let played = song.plays_channel(c);
                     let alpha = match (c == ch, played) {
                         (true, true) => 1.0,
                         (true, false) => 0.6,

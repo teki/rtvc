@@ -96,7 +96,10 @@ fn engine_warnings() {
     let messages: Vec<&str> = tier0.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(tier0.len(), 2, "{messages:?}");
     assert!(messages[0].contains("lead: tier0 ignores decay="));
-    assert!(messages[1].contains("section b: tier0 plays 1 channel; channels 2 and 3 are dropped"));
+    assert!(
+        messages[1]
+            .contains("section b: tier0 plays channel 1 (voice=); channels 2 and 3 are dropped")
+    );
 
     let adsr = check(&parse(&DEMO.replace("groove=5", "groove=5 engine=3ch_adsr")).unwrap());
     let messages: Vec<&str> = adsr.iter().map(|w| w.message.as_str()).collect();
@@ -161,4 +164,25 @@ fn reports_mistakes_with_lines() {
         let e = parse(text).expect_err(text);
         assert_eq!(e.line, line, "{text}: {e}");
     }
+}
+
+#[test]
+fn tier0_plays_the_voice_channel() {
+    let text = "song S engine=tier0 voice=2\ninstrument a\ninstrument b\nsection s\nC4 a *a | E4 b\nD4 | F4\nplay s\n";
+    let song = parse(text).unwrap();
+    assert_eq!(song.voice, 1);
+    assert!(song.plays_channel(1) && !song.plays_channel(0));
+    assert_eq!(to_text(&parse(&to_text(&song)).unwrap()), to_text(&song));
+    assert!(to_text(&song).starts_with("song S engine=tier0 speed=6 voice=2\n"));
+    let warnings: Vec<String> = check(&song).iter().map(|w| w.message.clone()).collect();
+    assert_eq!(
+        warnings,
+        ["section s: tier0 plays channel 2 (voice=); channel 1 is dropped"]
+    );
+    // Channel 2's notes with b, and the drum from the drum lane.
+    let codes = crate::mus0::section_codes(&song, 0);
+    let mut one = song.clone();
+    one.voice = 0;
+    assert_ne!(codes, crate::mus0::section_codes(&one, 0));
+    assert!(parse("song S voice=4\n").is_err());
 }

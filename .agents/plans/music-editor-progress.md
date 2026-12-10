@@ -37,6 +37,8 @@ All nine steps of the implementation order are done:
   (about 1 s for 1.7 KB), `EXT 0/1/3`. Emulator tests: Tier 0 plays beside a
   running BASIC loop, a second `RUN` skips loading, `NEW` keeps the player,
   `3ch_adsr` returns on a key.
+- Tier 0 channel choice (2026-12-10, user request): `voice=N` on the song
+  line, **plays 1 2 3** in the editor; drums stay on the drum lane.
 - Importers (2026-12-10): `mus_import` reads MML (channels A-C, loops,
   ties, dots, triplets) and Standard MIDI Files (tracks chosen by role:
   highest, lowest, busiest) onto a sixteenth grid with repeated sections

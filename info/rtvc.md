@@ -1054,7 +1054,10 @@ TOML is written to standard output.
 `.mus` is one text format for every music engine
 ([src/emulator/music.rs](../src/emulator/music.rs); its module comment is
 the format reference). `song NAME engine=tier0|3ch_adsr speed= groove=`
-picks the engine. Instruments have a volume list (one entry per 20 ms tick,
+picks the engine; `voice=2` makes a one-voice engine (Tier 0) play channel
+2 (or 3) instead of 1, with the drums still from the drum lane (stored on
+channel 1). The music editor sets it with **plays 1 2 3** beside the
+engine. Instruments have a volume list (one entry per 20 ms tick,
 `VxN` for N ticks, `|` for the loop start), a pitch list (semitones and fine
 steps per tick, `n` for noise; chords are arpeggio pitch lists), `slide=`,
 `priority=`, `note=` and `decay=`. A section's rows have up to three
