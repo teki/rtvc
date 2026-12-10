@@ -1082,7 +1082,8 @@ Importers ([src/emulator/mus_import.rs](../src/emulator/mus_import.rs); its
 module comment is the MML reference) turn MML text and Standard MIDI Files
 (format 0 or 1) into songs: notes land on a grid of sixteenths (a note
 shorter than half a row is dropped), the tempo gives the speed (750 / BPM
-ticks a row), rows go into sections of 64 and a repeated section is played
+ticks a row; with MML tempo changes, the tempo played longest sets the
+grid and passages at other tempos stretch or shrink on it), rows go into sections of 64 and a repeated section is played
 again rather than copied. A channel plays one note at a time: the later
 note cuts the earlier, and in a MIDI chord the highest note stays (the
 lowest on channel 2, the bass). One channel gives a Tier 0 song, more give
@@ -1090,8 +1091,11 @@ lowest on channel 2, the bass). One channel gives a Tier 0 song, more give
 but not imported. `rtvc-mus --import tune.mml|tune.mid -o song.mus
 [--tracks 2,1,3]` lists a MIDI file's tracks (name, notes, range) and takes
 up to three in channel order; without `--tracks` it takes the highest, the
-lowest and then the busiest. The music editor's start screen imports pasted
-MML. Converted music by other people stays theirs.
+lowest and then the busiest. Mabinogi MML (`MML@melody,chord1,chord2;`,
+with `n` note numbers and any length) is recognised by its `MML@`: what it
+does not understand is skipped, and the long tied note many such songs
+open with to set up the tempo is dropped. The music editor's start screen
+imports pasted MML. Converted music by other people stays theirs.
 
 In the IDE a `.mus` file opens in the text editor with a play row
 ([src/ui/music_pane.rs](../src/ui/music_pane.rs)): Play, Play from cursor,

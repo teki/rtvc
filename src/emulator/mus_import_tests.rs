@@ -146,3 +146,38 @@ fn midi_tracks_become_channels() {
     );
     assert!(parse_midi(b"RIFF....").is_err());
 }
+
+#[test]
+fn mml_tempo_changes_stretch_on_the_main_tempo() {
+    // Two bars at 120 (the main tempo), then a quarter at 60: twice as long.
+    let song = import_mml("t120 l4 cdef gab>c< t60 c\n").unwrap();
+    assert_eq!(song.speed, 6);
+    let kinds = notes(&song, 0);
+    assert_eq!(kinds.len(), 32 + 8);
+    assert_eq!(kinds[32], Kind::Note(60));
+    assert!(kinds[33..].iter().all(|&k| k == Kind::Hold));
+    assert!(import_mml("c17\n").is_ok(), "any length 1-192");
+    assert!(import_mml("c0\n").is_err());
+}
+
+#[test]
+fn mabinogi_mml_reads_its_channels_and_drops_the_setup_note() {
+    // A tempo set-up note tied 16 times, a rest, then the song at t150;
+    // n note numbers, an odd length and a stray character.
+    let text = "MML@t200l16c&c&c&c&c&c&c&c&c&c&c&c&c&c&c&c r8 t150 l8 o4 cn52 g17 x e,\
+                r1r8 o2 l4 c,;";
+    let song = import_mml(text).unwrap();
+    assert_eq!(song.engine, Engine::Adsr3);
+    assert_eq!(song.speed, 5); // 750 / 150
+    use Kind::*;
+    assert_eq!(
+        notes(&song, 0)[..6],
+        [Note(60), Hold, Note(64), Hold, Note(67), Note(64)]
+    );
+    assert_eq!(notes(&song, 1)[..2], [Note(36), Hold]);
+    // Without the set-up note nothing is dropped.
+    let plain = import_mml("MML@l4 c d,e;").unwrap();
+    assert_eq!(notes(&plain, 0)[0], Note(60));
+    assert_eq!(notes(&plain, 1)[0], Note(64));
+    assert!(import_mml("MML@c,d,e,f;").is_err(), "four channels");
+}

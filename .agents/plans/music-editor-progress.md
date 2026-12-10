@@ -41,7 +41,10 @@ All nine steps of the implementation order are done:
   ties, dots, triplets) and Standard MIDI Files (tracks chosen by role:
   highest, lowest, busiest) onto a sixteenth grid with repeated sections
   shared. `rtvc-mus --import`; pasted MML on the editor's start screen
-  (checked in the web build: imported, played on `3ch_adsr`).
+  (checked in the web build: imported, played on `3ch_adsr`). Mabinogi
+  MML (`MML@a,b,c;`, `n` notes, any length, tempo changes, the tempo
+  set-up note dropped): all 12 songs of a public Mabinogi MML page import,
+  and one played in the web build.
 - Effects through the player (2026-12-10): `.sfx` effects convert to Tier 0
   instruments (`instrument_from_sfx`; `INCMUS "x.sfx"`; Copy for songs in
   the sound editor), checked on the bare-Z80 player against the `.sfx`

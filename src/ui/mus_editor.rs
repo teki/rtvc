@@ -340,7 +340,7 @@ impl MusEditor {
                 }
             }
             ui.add_space(16.0);
-            ui.label("or paste MML (t120 l8 o4 cdeg; A, B, C lines for channels)");
+            ui.label("or paste MML (t120 l8 o4 cdeg; A, B, C lines for channels; or MML@...;)");
             ui.add(
                 egui::TextEdit::multiline(&mut self.mml)
                     .code_editor()

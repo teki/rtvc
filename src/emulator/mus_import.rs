@@ -20,15 +20,23 @@
 //! ```
 //!
 //! Notes are `c d e f g a b` with `+` or `#` (sharp) or `-` (flat), a length
-//! (1 whole, 4 quarter, 8, 16, 32; 3, 6, 12, 24 for triplets) and dots. `r`
+//! (1 whole, 4 quarter, 8, 16, 32; 3, 6, 12 for triplets; any 1-192) and
+//! dots; `n48` is a note by number (`o4 c`) with the default length. `r`
 //! rests; `&` ties a note to the next of the same pitch; `^N` lengthens the
 //! last note by length N. `o` sets the octave (`o4 c` is middle C), `<` and
-//! `>` step it, `l` sets the default length. `v` and `q` are read and
-//! ignored; a second `t` is ignored. `;` starts a comment.
+//! `>` step it, `l` sets the default length. `t` changes the tempo for every
+//! channel from that point (120 before any); notes are placed by their time
+//! at the tempo played longest, which sets the speed: its sixteenths are
+//! rows, and passages at other tempos stretch or shrink. `v` and `q` are read
+//! and ignored. `;` starts a comment.
+//!
+//! Mabinogi MML (`MML@melody,chord1,chord2;`) is read too: the same
+//! commands, channels split by commas, and what is not understood skipped.
+//! Its songs often open with a long tied note that only sets up the tempo
+//! for playing together; a first note tied from 8 or more parts, with no
+//! other note before its end, is dropped.
 
-use crate::music::{
-    CHANNELS, DEFAULT_SPEED, Engine, Instrument, Kind, MusicError, Row, Section, Song,
-};
+use crate::music::{CHANNELS, Engine, Instrument, Kind, MusicError, Row, Section, Song};
 
 /// Rows a section gets.
 const SECTION_ROWS: usize = 64;
@@ -167,11 +175,21 @@ fn default_instruments(engine: Engine, channels: usize) -> Vec<Instrument> {
 // MML
 // ------------------------------------------------------------------
 
+/// A note (or rest) with times in whole notes from the start.
+#[derive(Debug, Clone, Copy)]
+struct MmlNote {
+    start: f64,
+    len: f64,
+    note: Option<u8>,
+    /// How many tied parts made it.
+    parts: u32,
+}
+
 struct MmlChannel {
-    track: Track,
-    time: u32,
+    notes: Vec<MmlNote>,
+    time: f64,
     octave: i32,
-    length: u32,
+    length: f64,
     /// A tie (`&`) waits for the next note.
     tie: bool,
 }
@@ -179,19 +197,48 @@ struct MmlChannel {
 impl MmlChannel {
     fn new() -> Self {
         Self {
-            track: Vec::new(),
-            time: 0,
+            notes: Vec::new(),
+            time: 0.0,
             octave: 4,
-            length: WHOLE / 8,
+            length: 1.0 / 8.0,
             tie: false,
         }
     }
+
+    fn note(&mut self, midi: Option<u8>, len: f64) {
+        let tied = self.tie
+            && midi.is_some()
+            && self
+                .notes
+                .last()
+                .is_some_and(|n| n.note == midi && (n.start + n.len - self.time).abs() < 1e-9);
+        match self.notes.last_mut() {
+            Some(last) if tied => {
+                last.len += len;
+                last.parts += 1;
+            }
+            _ => self.notes.push(MmlNote {
+                start: self.time,
+                len,
+                note: midi,
+                parts: 1,
+            }),
+        }
+        self.time += len;
+        self.tie = false;
+    }
 }
+
+/// Tempo changes as (time in whole notes, quarter notes a minute). Tempo
+/// is global: a `t` in any channel changes it for all.
+type Tempos = Vec<(f64, f64)>;
 
 struct Cursor {
     chars: Vec<char>,
     at: usize,
     line: usize,
+    /// Mabinogi text: skip what is not understood instead of stopping.
+    lenient: bool,
 }
 
 impl Cursor {
@@ -213,27 +260,35 @@ impl Cursor {
         })
     }
 
-    /// A length (`4`, `8.`) in 192nds, or `default` with its dots.
-    fn length(&mut self, default: u32) -> Result<u32, MusicError> {
-        let mut len = match self.number() {
-            Some(n) if n >= 1 && WHOLE.is_multiple_of(n) => WHOLE / n,
-            Some(n) => return err(self.line, format!("length {n} is not 1-192 dividing 192")),
-            None => default,
-        };
+    fn dots(&mut self, mut len: f64) -> f64 {
         let mut add = len;
         while self.peek() == Some('.') {
             self.at += 1;
-            add /= 2;
+            add /= 2.0;
             len += add;
         }
-        Ok(len)
+        len
+    }
+
+    /// A length (`4`, `8.`, `17`) in whole notes, or `default` with dots.
+    fn length(&mut self, default: f64) -> Result<f64, MusicError> {
+        let len = match self.number() {
+            Some(n) if (1..=192).contains(&n) => 1.0 / f64::from(n),
+            Some(_) if self.lenient => default,
+            Some(n) => return err(self.line, format!("length {n} is not 1-192")),
+            None => default,
+        };
+        Ok(self.dots(len))
     }
 }
 
 /// Reads MML text (see the module comment) into a song.
 pub fn import_mml(text: &str) -> Result<Song, MusicError> {
+    if let Some(body) = mabinogi_body(text) {
+        return import_mabinogi(body);
+    }
     let mut name = "IMPORT".to_string();
-    let mut bpm: Option<f64> = None;
+    let mut tempos = Tempos::new();
     let mut channels: Vec<MmlChannel> = (0..CHANNELS).map(|_| MmlChannel::new()).collect();
     let mut used = [false; CHANNELS];
     for (index, raw) in text.lines().enumerate() {
@@ -277,17 +332,155 @@ pub fn import_mml(text: &str) -> Result<Song, MusicError> {
                 chars: expanded.chars().collect(),
                 at: 0,
                 line,
+                lenient: false,
             };
-            read_mml(&mut cursor, &mut channels[ch], &mut bpm)?;
+            read_mml(&mut cursor, &mut channels[ch], &mut tempos)?;
         }
     }
     let count = used.iter().rposition(|&u| u).map_or(1, |i| i + 1);
-    let tracks: Vec<Track> = channels.into_iter().take(count).map(|c| c.track).collect();
-    if tracks.iter().all(|t| t.iter().all(|n| n.2.is_none())) {
+    channels.truncate(count);
+    finish_mml(&name, channels, tempos, false)
+}
+
+/// The text after `MML@` when `text` is Mabinogi MML.
+fn mabinogi_body(text: &str) -> Option<&str> {
+    let text = text.trim_start();
+    text.get(..4)
+        .filter(|head| head.eq_ignore_ascii_case("MML@"))
+        .map(|_| &text[4..])
+}
+
+/// Mabinogi MML: `MML@melody,chord1,chord2;` with `n` note numbers, any
+/// length 1-64 and tempo changes; a long tied note at the start that only
+/// sets up the tempo for playing together is dropped.
+fn import_mabinogi(body: &str) -> Result<Song, MusicError> {
+    let body = body.split(';').next().unwrap_or("");
+    let parts: Vec<&str> = body.split(',').collect();
+    if parts.len() > CHANNELS {
+        return err(1, format!("{} channels; at most three play", parts.len()));
+    }
+    let mut tempos = Tempos::new();
+    let mut channels = Vec::new();
+    for part in parts {
+        let mut channel = MmlChannel::new();
+        let mut cursor = Cursor {
+            chars: part.chars().filter(|c| !c.is_whitespace()).collect(),
+            at: 0,
+            line: 1,
+            lenient: true,
+        };
+        read_mml(&mut cursor, &mut channel, &mut tempos)?;
+        channels.push(channel);
+    }
+    finish_mml("IMPORT", channels, tempos, true)
+}
+
+/// Converts the channels' notes to time on the row grid and builds the song.
+fn finish_mml(
+    name: &str,
+    channels: Vec<MmlChannel>,
+    mut tempos: Tempos,
+    drop_intro: bool,
+) -> Result<Song, MusicError> {
+    let mut notes: Vec<Vec<MmlNote>> = channels.into_iter().map(|c| c.notes).collect();
+    if !notes.iter().flatten().any(|n| n.note.is_some()) {
         return err(1, "no notes found");
     }
-    let speed = bpm.map_or(DEFAULT_SPEED, speed_for_bpm);
-    Ok(song_from_tracks(&name, speed, &tracks))
+    // The tempo map, from 120 at the start.
+    tempos.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut map: Tempos = vec![(0.0, 120.0)];
+    for (at, bpm) in tempos {
+        match map.last_mut() {
+            Some(last) if (last.0 - at).abs() < 1e-9 => last.1 = bpm,
+            _ => map.push((at, bpm)),
+        }
+    }
+    let seconds = |at: f64| {
+        let mut out = 0.0;
+        for (i, &(from, bpm)) in map.iter().enumerate() {
+            let to = map.get(i + 1).map_or(f64::INFINITY, |next| next.0).min(at);
+            if to > from {
+                out += (to - from) * 240.0 / bpm;
+            }
+        }
+        out
+    };
+    let start = if drop_intro { intro_end(&notes) } else { 0.0 };
+    if start > 0.0 {
+        for channel in &mut notes {
+            channel.retain(|n| n.start >= start - 1e-9);
+        }
+    }
+    let end = notes
+        .iter()
+        .flatten()
+        .map(|n| n.start + n.len)
+        .fold(start, f64::max);
+    // The tempo played longest sets the speed.
+    let mut spans: Vec<(f64, f64)> = Vec::new();
+    for (i, &(from, bpm)) in map.iter().enumerate() {
+        let to = map.get(i + 1).map_or(end, |next| next.0).min(end);
+        let span = to - from.max(start);
+        if span > 0.0 {
+            match spans.iter_mut().find(|s| s.0 == bpm) {
+                Some(s) => s.1 += span,
+                None => spans.push((bpm, span)),
+            }
+        }
+    }
+    let bpm = spans
+        .iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(120.0, |s| s.0);
+    let speed = speed_for_bpm(bpm);
+    // Grid units per second: a sixteenth at the main tempo is a row, so
+    // that tempo stays on the grid and the others stretch.
+    let unit = bpm / 240.0 * f64::from(WHOLE);
+    let origin = seconds(start);
+    let at = |time: f64| ((seconds(time) - origin) * unit).round().max(0.0) as u32;
+    let tracks: Vec<Track> = notes
+        .iter()
+        .map(|channel| {
+            channel
+                .iter()
+                .map(|n| {
+                    let from = at(n.start);
+                    (from, at(n.start + n.len).saturating_sub(from), n.note)
+                })
+                .collect()
+        })
+        .collect();
+    Ok(song_from_tracks(name, speed, &tracks))
+}
+
+/// Where the music starts after a tempo set-up note: a first note tied from
+/// 8 or more parts, with no other note starting before its end. 0 when
+/// there is none.
+fn intro_end(notes: &[Vec<MmlNote>]) -> f64 {
+    let first = notes
+        .iter()
+        .filter_map(|c| c.iter().find(|n| n.note.is_some()))
+        .min_by(|a, b| a.start.total_cmp(&b.start));
+    let Some(first) = first.filter(|n| n.start < 1e-9 && n.parts >= 8) else {
+        return 0.0;
+    };
+    let end = first.start + first.len;
+    let others = notes
+        .iter()
+        .flatten()
+        .filter(|n| n.note.is_some() && n.start < end - 1e-9)
+        .count();
+    if others != 1 {
+        return 0.0;
+    }
+    // Up to the first real note: a rest after the set-up note goes too.
+    let next = notes
+        .iter()
+        .flatten()
+        .filter(|n| n.note.is_some() && n.start >= end - 1e-9)
+        .map(|n| n.start)
+        .fold(f64::INFINITY, f64::min);
+    if next.is_finite() { next } else { 0.0 }
 }
 
 /// Expands `[ ... ]N` loops (nested).
@@ -339,7 +532,7 @@ fn expand_loops(body: &str, line: usize) -> Result<String, MusicError> {
 fn read_mml(
     cursor: &mut Cursor,
     ch: &mut MmlChannel,
-    bpm: &mut Option<f64>,
+    tempos: &mut Tempos,
 ) -> Result<(), MusicError> {
     let line = cursor.line;
     while let Some(c) = cursor.peek() {
@@ -367,56 +560,54 @@ fn read_mml(
                 }
                 let len = cursor.length(ch.length)?;
                 let midi = 12 * (ch.octave + 1) + semis;
-                if !(0..=127).contains(&midi) {
+                if !(0..=127).contains(&midi) && !cursor.lenient {
                     return err(
                         line,
                         format!("note {c} in octave {} is out of range", ch.octave),
                     );
                 }
-                let midi = midi as u8;
-                let tied = ch.tie
-                    && ch
-                        .track
-                        .last()
-                        .is_some_and(|&(start, l, n)| n == Some(midi) && start + l == ch.time);
-                if tied && let Some(last) = ch.track.last_mut() {
-                    last.1 += len;
-                } else {
-                    ch.track.push((ch.time, len, Some(midi)));
-                }
-                ch.time += len;
-                ch.tie = false;
+                ch.note(u8::try_from(midi).ok().filter(|&m| m <= 127), len);
+            }
+            'n' => {
+                // A note number: n48 is o4 c; the default length.
+                let Some(n) = cursor.number() else {
+                    if cursor.lenient {
+                        continue;
+                    }
+                    return err(line, "`n` needs a note number");
+                };
+                let len = cursor.dots(ch.length);
+                ch.note(u8::try_from(n + 12).ok().filter(|&m| m <= 127), len);
             }
             'r' => {
                 let len = cursor.length(ch.length)?;
-                ch.track.push((ch.time, len, None));
-                ch.time += len;
-                ch.tie = false;
+                ch.note(None, len);
             }
             '&' => ch.tie = true,
             '^' => {
                 let len = cursor.length(ch.length)?;
-                if let Some(last) = ch.track.last_mut() {
-                    last.1 += len;
+                if let Some(last) = ch.notes.last_mut() {
+                    last.len += len;
                 }
                 ch.time += len;
             }
-            'o' => {
-                let Some(n) = cursor.number() else {
-                    return err(line, "`o` needs an octave");
-                };
-                ch.octave = n.min(9) as i32;
-            }
+            'o' => match cursor.number() {
+                Some(n) => ch.octave = n.min(9) as i32,
+                None if cursor.lenient => {}
+                None => return err(line, "`o` needs an octave"),
+            },
             '<' => ch.octave -= 1,
             '>' => ch.octave += 1,
             'l' => ch.length = cursor.length(ch.length)?,
-            't' => {
-                let Some(n) = cursor.number() else {
-                    return err(line, "`t` needs a tempo");
-                };
-                bpm.get_or_insert(f64::from(n));
-            }
+            't' => match cursor.number() {
+                Some(n) if n > 0 => tempos.push((ch.time, f64::from(n.min(999)))),
+                _ if cursor.lenient => {}
+                _ => return err(line, "`t` needs a tempo"),
+            },
             'v' | 'q' | '@' => {
+                cursor.number();
+            }
+            _ if cursor.lenient => {
                 cursor.number();
             }
             other => return err(line, format!("unknown MML command `{other}`")),
