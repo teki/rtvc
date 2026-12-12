@@ -4,39 +4,24 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+## v0.9.1 - 2026-12-12
+
+- Music editor for `.mus` songs: piano roll, sections and instruments, MML
+  and MIDI import. Songs play in the editor with a play mark and loop modes,
+  and edits are heard while they play.
+- Two music players for your programs: Tier 0 (one voice and drums, light
+  enough for games, with sound effects over it) and Béla Szalontai's
+  three-channel `3ch_adsr`. `INCMUS` brings songs into assembly, **Copy
+  BASIC** into BASIC (`EXT 0` plays, `EXT 1` stops); `rtvc-mus` builds them
+  on the command line.
 - `Ctrl+1`–`4` switch to the Play view, debugger, IDE and file manager
   (`Ctrl+Shift+1`–`4` in a browser).
-- IDE User Guide with pictures: [info/ide.md](info/ide.md), in Hungarian
-  [info.hu/ide.md](info.hu/ide.md).
-- Web on phones: an on-screen joystick (D-pad, Fire, Acc) and gamepad support
-  for both TVC joystick ports.
-- Web on phones: Fast frame video by default in the snapshot player too, and
-  snapshots no longer switch phones to Interleaved; Fast frame draws about a
-  quarter faster.
-- New Tier 0 music player (`coding/lib/tvcmus0.inc`) with sound effects,
-  playing beside BASIC.
-- New `.mus` song format and `rtvc-mus`: one song compiles for the Tier 0
-  player or the three-channel player, with warnings for what an engine
-  will not play. The IDE edits `.mus` files in a music editor (piano roll,
-  sections, instruments with presets, scale lock) and plays them in the
-  emulator (from a row, with channels muted).
-- New `INCMUS "song.mus"` assembler directive; the music players are built
-  in for `INCLUDE`.
-- Songs export to BASIC (Copy BASIC in the music editor, `rtvc-mus
-  --basic`): a loader block, then `EXT 0` plays and `EXT 1` stops.
-- `.sfx` effects play through the Tier 0 music player (`INCMUS "x.sfx"`,
-  Copy for songs), and the IDE plays effects over a playing song.
-- MML (including Mabinogi `MML@` songs) and MIDI import into `.mus` songs
-  (`rtvc-mus --import`; pasted MML in the music editor).
-- Songs play in the music editor itself, in a hidden machine that starts at
-  once, with a play mark and placed notes heard on their own; **In machine**
-  plays in the Screen's machine as before. Stop and Play (or Space) go on
-  where the music stopped; the row numbers under the grid move the mark, and
-  the view follows it from section to section. Play loops the song, loops
-  one section, or plays once. Edits are heard while the song plays.
-- Tier 0 songs choose the channel they play (`voice=`, **plays 1 2 3**).
-- New `rtvc-mus3` packs songs for Szalontai's three-channel player (ported
-  in `coding/lib/`), 3-15 times smaller.
+- IDE User Guide with pictures, in English ([info/ide.md](info/ide.md)) and
+  Hungarian ([info.hu/ide.md](info.hu/ide.md)).
+- Web on phones: an on-screen joystick and gamepad support, and Fast frame
+  video by default, drawn about a quarter faster.
+- Sound: each output sample averages the level over its period, with the
+  DAC's real resistor weights, so PWM and fast sample players alias less.
 
 ## v0.9.0 - 2026-12-05
 
