@@ -5,11 +5,21 @@ editor with projects, and editors for TVC graphics, sound effects and music.
 You write a program, press **Run**, and it runs on the emulated TVC a moment
 later. This guide explains where your files are and how to use each part.
 
-To open the IDE, turn on **View > Developer view** (``Ctrl+` ``), then pick
-**View > Layout > IDE**. The IDE pane is on the left, the TVC Screen and the
-IO Log on the right. **View > Panes** opens or closes single panes, and the
-Developer view toggle goes back to the plain Play view, which shows only the
-TVC screen.
+To open the IDE, press `Ctrl+3`, or turn on **View > Developer view** and
+pick **View > Layout > IDE**. The IDE pane is on the left, the TVC Screen and
+the IO Log on the right. **View > Panes** opens or closes single panes.
+
+Four keys switch between the views, with Ctrl on every system, macOS too:
+
+| Key | View |
+| --- | --- |
+| `Ctrl+1` | Play view: only the TVC screen |
+| `Ctrl+2` | the debugger: Screen, CPU, disassembly, memory and more |
+| `Ctrl+3` | the IDE |
+| `Ctrl+4` | opens or closes the file manager |
+
+In a browser on Windows or Linux, `Ctrl+1`–`4` switch browser tabs instead;
+use `Ctrl+Shift+1`–`4` there. They work in every build.
 
 ![The IDE: a BASIC program on the left, its output on the TVC Screen, the IO Log below](images/ide-overview.png)
 
@@ -125,7 +135,7 @@ starts with its defaults and writes a new one.
 
 ## The file manager
 
-**File > File Manager...** shows the root folder in two panels side by side,
+**File > File Manager...** (`Ctrl+4`) shows the root folder in two panels side by side,
 in the style of Norton Commander. Copying and moving go from one panel to the
 other. It is the place to organize projects, collect files, and get them onto
 and off floppy images.
@@ -585,11 +595,13 @@ are not kept.
 
 ## Keyboard shortcuts
 
-On macOS use Cmd in place of Ctrl, except for ``Ctrl+` ``.
+On macOS use Cmd in place of Ctrl, except for the view keys at the top,
+which use Ctrl everywhere.
 
 | Key | Where | Action |
 | --- | --- | --- |
-| ``Ctrl+` `` | anywhere | Developer view on or off |
+| `Ctrl+1` … `Ctrl+4` (browser: `Ctrl+Shift+1` … `4`) | anywhere | Play view, debugger, IDE, file manager |
+| ``Ctrl+` `` | anywhere | Developer view on or off (in a browser it may switch tabs) |
 | `Ctrl+S` | editor | save |
 | `Ctrl+R` (browser: `Ctrl+Enter`) | editor | Run |
 | `Ctrl+Shift+R` | editor | Run without reset |

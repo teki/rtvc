@@ -1,6 +1,8 @@
 use super::{
     GameEntry, framebuffer_image, game_web_run_url, gamebase_media_path, normalize_game_name,
+    take_view_shortcut,
 };
+use eframe::egui;
 use eframe::egui::Color32;
 
 #[test]
@@ -56,4 +58,42 @@ fn gamebase_media_goes_under_the_root_gamebase_folder() {
     let path = gamebase_media_path(&game);
     assert_eq!(path, "gamebase/Laser_Squad/LASER.DSK");
     assert_eq!(crate::files::normalize(&path).unwrap(), path);
+}
+
+fn key_event(key: egui::Key, physical: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: Some(physical),
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+#[test]
+fn view_shortcuts_match_the_physical_number_key() {
+    let ctrl = egui::Modifiers::CTRL;
+    let ctrl_shift = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
+    let ctrl_alt = egui::Modifiers::CTRL | egui::Modifiers::ALT;
+    let cases = [
+        (key_event(egui::Key::Num1, egui::Key::Num1, ctrl), Some(1)),
+        (key_event(egui::Key::Num3, egui::Key::Num3, ctrl), Some(3)),
+        // Ctrl+Shift+2 on the web: the logical key is `@` (or `"`).
+        (
+            key_event(egui::Key::Quote, egui::Key::Num2, ctrl_shift),
+            Some(2),
+        ),
+        (key_event(egui::Key::Num4, egui::Key::Num4, ctrl_alt), None),
+        (key_event(egui::Key::Num5, egui::Key::Num5, ctrl), None),
+        (
+            key_event(egui::Key::Num1, egui::Key::Num1, egui::Modifiers::NONE),
+            None,
+        ),
+    ];
+    for (event, want) in cases {
+        let mut input = egui::InputState::default();
+        input.events.push(event);
+        assert_eq!(take_view_shortcut(&mut input), want);
+        assert_eq!(input.events.is_empty(), want.is_some());
+    }
 }

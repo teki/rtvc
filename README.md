@@ -147,9 +147,12 @@ A natív alkalmazás menüket ad a géptípus kiválasztásához, kazetta- vagy
 lemezképek betöltéséhez, snapshotok mentéséhez és betöltéséhez,
 valamint képernyőmentések mentéséhez. Az alapértelmezett játéknézet (Play
 view) csak a TVC képernyőjét mutatja. A dokkolható panelek a **View >
-Developer view** menüponttal (``Ctrl+` ``) kapcsolhatók be; a **View > Panes**
-alatt egyenként nyithatók és zárhatók, a **View > Layout > IDE** vagy
-**Debug** pedig visszaállít egy kész elrendezést. A TVC billentyűzetének
+Developer view** menüponttal kapcsolhatók be; a **View > Panes** alatt
+egyenként nyithatók és zárhatók, a **View > Layout > IDE** vagy **Debug**
+pedig visszaállít egy kész elrendezést. A `Ctrl+1` a játéknézet, a `Ctrl+2` a
+debugger, a `Ctrl+3` az IDE, a `Ctrl+4` a fájlkezelő; böngészőben a
+`Ctrl+Shift+1`–`4` használható, mert a Windowsos és linuxos böngészők a
+`Ctrl+1`–`4` billentyűkkel lapot váltanak. A TVC billentyűzetének
 használatához kattints a Screen panelre, felengedéséhez nyomd meg az Escape
 billentyűt.
 

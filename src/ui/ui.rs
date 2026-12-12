@@ -271,6 +271,41 @@ const MAX_CATCH_UP_FRAMES: u32 = 5;
 /// Host time per repaint spent running extra frames while warping.
 const WARP_FRAME_BUDGET: Duration = Duration::from_millis(15);
 
+/// Takes a Ctrl+1..4 press (Shift allowed, Alt not) and returns the number.
+/// Matches the physical key, so Ctrl+Shift+1..4 works on the web, where
+/// browsers on Windows and Linux keep Ctrl+1..8 for their tabs, and on
+/// layouts where Shift+1 is not `!`.
+fn take_view_shortcut(input: &mut egui::InputState) -> Option<u8> {
+    let mut view = None;
+    input.events.retain(|event| {
+        if view.is_some() {
+            return true;
+        }
+        let egui::Event::Key {
+            key,
+            physical_key,
+            pressed: true,
+            repeat: false,
+            modifiers,
+            ..
+        } = event
+        else {
+            return true;
+        };
+        if !modifiers.ctrl || modifiers.alt || modifiers.mac_cmd {
+            return true;
+        }
+        view = match physical_key.unwrap_or(*key) {
+            egui::Key::Num1 => Some(1),
+            egui::Key::Num2 => Some(2),
+            egui::Key::Num3 => Some(3),
+            egui::Key::Num4 => Some(4),
+            _ => None,
+        };
+        view.is_none()
+    });
+    view
+}
 #[cfg(not(target_arch = "wasm32"))]
 fn egui_key_to_js_code(key: egui::Key) -> Option<u32> {
     Some(match key {
@@ -1537,7 +1572,10 @@ impl EmuApp {
                 self.open_game_library(ui.ctx().clone());
                 ui.close();
             }
-            if ui.button("File Manager...").clicked() {
+            if ui
+                .add(egui::Button::new("File Manager...").shortcut_text("Ctrl+4"))
+                .clicked()
+            {
                 self.open_file_manager();
                 ui.close();
             }
@@ -1713,7 +1751,7 @@ impl EmuApp {
             let mut developer = self.workspace.is_developer();
             if ui
                 .checkbox(&mut developer, "Developer view (Ctrl+`)")
-                .on_hover_text("The dock of IDE and debugger panes; off is the Play view")
+                .on_hover_text("The dock of IDE and debugger panes; off is the Play view (Ctrl+1)")
                 .changed()
             {
                 self.set_developer_tools(ui.ctx(), developer);
@@ -1749,7 +1787,7 @@ impl EmuApp {
 
                 ui.menu_button("Layout", |ui| {
                     if ui
-                        .button("Debug")
+                        .add(egui::Button::new("Debug").shortcut_text("Ctrl+2"))
                         .on_hover_text(
                             "Screen, CPU, disassembly, memory and the other debugger panes",
                         )
@@ -1761,7 +1799,7 @@ impl EmuApp {
                         ui.close();
                     }
                     if ui
-                        .button("IDE")
+                        .add(egui::Button::new("IDE").shortcut_text("Ctrl+3"))
                         .on_hover_text("The IDE beside the Screen and the IO Log")
                         .clicked()
                     {
@@ -2145,6 +2183,28 @@ PI                           — π (3.141592654)
         self.save_workspace();
     }
 
+    /// Ctrl+1..4: 1 the Play view, 2 the Debug layout, 3 the IDE layout,
+    /// 4 opens or closes the file manager.
+    fn switch_view(&mut self, ctx: &egui::Context, view: u8) {
+        if view == 4 {
+            if self.file_manager.open {
+                self.file_manager.open = false;
+            } else {
+                self.open_file_manager();
+            }
+            return;
+        }
+        self.file_manager.open = false;
+        self.release_screen_capture();
+        self.set_developer_tools(ctx, view != 1);
+        match view {
+            2 => self.workspace.debugger_layout(),
+            3 => self.workspace.ide_layout(),
+            _ => return,
+        }
+        self.save_workspace();
+    }
+
     fn open_file_manager(&mut self) {
         self.release_machine_keys();
         let start = self.emu.host_folder_root_path().unwrap_or_default();
@@ -2494,6 +2554,11 @@ PI                           — π (3.141592654)
                     // Ctrl+`: egui sees it too and flips the editor (see
                     // `update`); keep the key from the TVC.
                     if code == 192 && self.web_ctrl {
+                        continue;
+                    }
+                    // Ctrl+1..4 (and Ctrl+Shift+1..4) switch views; egui
+                    // sees them too.
+                    if (49..=52).contains(&code) && self.web_ctrl {
                         continue;
                     }
                     if self.file_manager.open {
@@ -3014,6 +3079,9 @@ impl eframe::App for EmuApp {
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Backtick))
         {
             self.set_developer_tools(ctx, !self.workspace.is_developer());
+        }
+        if let Some(view) = ctx.input_mut(take_view_shortcut) {
+            self.switch_view(ctx, view);
         }
 
         #[cfg(target_arch = "wasm32")]

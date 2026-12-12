@@ -4,6 +4,8 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+- `Ctrl+1`–`4` switch to the Play view, debugger, IDE and file manager
+  (`Ctrl+Shift+1`–`4` in a browser).
 - IDE User Guide with pictures: [info/ide.md](info/ide.md).
 - Web on phones: an on-screen joystick (D-pad, Fire, Acc) and gamepad support
   for both TVC joystick ports.

@@ -172,9 +172,11 @@ are harmless: the emulator falls back to software rendering.
 The native app provides menus for selecting the machine type, loading cassette
 or disk images, saving and loading snapshots, and saving screenshots. The
 default Play view stays focused on the TVC screen. Enable **View > Developer
-view** (``Ctrl+` ``) to use dockable panes; open or close them through
-**View > Panes**, or pick **View > Layout > IDE** or **Debug** to reset the
-arrangement.
+view** to use dockable panes; open or close them through **View > Panes**, or
+pick **View > Layout > IDE** or **Debug** to reset the arrangement. `Ctrl+1`
+is the Play view, `Ctrl+2` the debugger, `Ctrl+3` the IDE and `Ctrl+4` the
+file manager; in a browser use `Ctrl+Shift+1`–`4`, as Windows and Linux
+browsers keep `Ctrl+1`–`4` for their tabs.
 Click the Screen pane to capture TVC keyboard input and press Escape to release
 it.
 

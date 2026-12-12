@@ -757,7 +757,8 @@ Keys: Tab switches panels, arrows, Page Up/Down, Home and End move, Insert or
 Space marks, Backspace goes up, and F3 view (text or hex dump), F5 copy, F6
 move, Shift+F6 rename, F7 new folder, F8 or Delete delete, Escape closes; the same actions are
 buttons, with **New DSK**, **Upload**, and **Download**. Machine keyboard input
-is off while the window is open.
+is off while the window is open. It is a floating window rather than a dock
+pane on purpose: it is used from the Play view too, which has no dock.
 
 The operations are in [file_manager.rs](../src/ui/file_manager.rs) and work on
 `Location` values (a root folder, optionally a folder inside a DSK image)
@@ -955,6 +956,13 @@ the old `Ide(A)`/`Ide(B)` tabs load with one IDE tab
   the canvas key queue only keeps it from the TVC. Turning the tools off
   drops editor focus and `rtvcFocusScreen` refocuses the canvas, because the
   TVC's web keys are read from the canvas element.
+- `Ctrl+1`–`4` switch views: the Play view, the Debug layout, the IDE layout,
+  and the file manager open or closed (`switch_view`). `take_view_shortcut`
+  matches the physical number key with Ctrl, Shift allowed and Alt or Cmd
+  not, so `Ctrl+Shift+1`–`4` work too: browsers on Windows and Linux keep
+  `Ctrl+1`–`8` for tabs, and Shift changes the logical key (on a Hungarian
+  layout `Shift+1` is `'`). Both use the physical Ctrl on macOS. The web
+  canvas queue drops codes 49–52 while Ctrl is held, as for ``Ctrl+` ``.
 - `Ctrl+S`, `Ctrl+R`, `Ctrl+Shift+R`, `Ctrl+Enter` and `Ctrl+B` (Cmd on macOS)
   are taken while the pane's editor has focus, and run after the editor has
   drawn, so text typed in the same frame is included.
