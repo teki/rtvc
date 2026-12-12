@@ -219,7 +219,7 @@ tárolja a fájlokat, és ugyanebben a menüben **Upload file...** és
 
 ### IDE és projektek
 
-Részletesen az [IDE felhasználói útmutatója (angol)](info/ide.md) írja le.
+Részletesen az [IDE használati útmutatója](info.hu/ide.md) írja le.
 Röviden: fejlesztői nézetben a **View > Layout > IDE** (vagy **View > Panes > IDE**)
 nyitja meg a kódszerkesztőt. A programok **projektekben** élnek: a
 gyökérmappa egy mappájában, egy `project.toml` fájllal:
@@ -371,7 +371,7 @@ A teljes fejlesztési munkafolyamathoz lásd:
 
 ## Dokumentáció
 
-- [Az IDE használata (angol)](info/ide.md) — a gyökérmappa és a
+- [Az IDE használata](info.hu/ide.md) — a gyökérmappa és a
   beállításfájl, a fájlkezelő, a projektek, valamint BASIC, assembly, zene és
   grafika a beépített IDE-ben.
 - [C80 nyelvleírás (angol)](info/c80.md) — **fejlesztés alatt:** a C80
