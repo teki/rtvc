@@ -1464,6 +1464,14 @@ places Screen above IO Log. View > Panes opens or closes single panes, and
 View > Layout > Debug or IDE replaces the whole layout with a preset, which
 is also how to get back to a known arrangement.
 
+**Help > Help Contents** is a window of short references, one tab each:
+Keyboard, BASIC, Assembly and VT-DOS. The text is in
+[help.rs](../src/ui/help.rs) and summarizes [basic.md](basic.md),
+[assembler.md](assembler.md) and [tvc.md](tvc.md); keep it in step with them.
+A test checks that every keyword the BASIC tab names is in the ROM's token
+table or built-in function list, so commands from other BASICs cannot creep
+in. The Assembly tab's T-states were checked against the Z80 core.
+
 The status bar starts with the controls and speed so they stay visible on a
 portrait phone: Reset, a Run/Pause button, and `FPS: <emulated frames/s>
 (<repaints/s> Hz, <ms emulation per TVC frame>)`. Then come the device

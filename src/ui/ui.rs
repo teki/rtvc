@@ -480,6 +480,7 @@ pub struct EmuApp {
     #[cfg(target_arch = "wasm32")]
     web_unsaved: bool,
     show_help: bool,
+    help_section: help::Section,
 }
 
 impl EmuApp {
@@ -546,6 +547,7 @@ impl EmuApp {
             #[cfg(target_arch = "wasm32")]
             web_unsaved: false,
             show_help: false,
+            help_section: help::Section::default(),
         }
     }
 
@@ -1832,141 +1834,8 @@ impl EmuApp {
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
-            .default_size([560.0, 400.0])
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.heading("Keyboard");
-                    ui.separator();
-                    ui.label(
-                        "Host keys are mapped to the TVC keyboard by character, so
-shifted and AltGr symbols follow your host layout.  Special keys:
-
-  Backspace / Delete   TVC DEL
-  Enter                RETURN
-  Caps Lock            LOCK
-  Left Alt             ALT
-  Ctrl                 CTRL
-  F9 / Insert          INS
-  Arrow keys           cursor keys / keyboard joystick
-  Tab                  joystick fire
-
-Arrow keys and Tab act as the keyboard joystick (matrix row 8).
-The TVC has no Tab key of its own.
-",
-                    );
-
-                    ui.heading("VT-DOS Reference");
-                    ui.separator();
-                    ui.label(
-                        "The VT-DOS compatible floppy controller provides disk storage
-from BASIC without requiring a separate DOS cartridge.
-
-Use standard BASIC commands with drive prefixes for loading
-and saving (see TVC BASIC Reference below):
-
-  LOAD \"*\"       load first file from current drive
-  LOAD \"B:CYRUS\"       load CYRUS from drive B
-  SAVE \"PROG\"           save to PROG.CAS on current drive
-  LOAD \"B:\\BOOT\\GAME\"   load from \\BOOT directory on B
-",
-                    );
-                    ui.label(
-                        "Type EXT2 at the BASIC prompt to enter the BASIC CLI (Command
-Line Interpreter).  Your BASIC program and variables are
-preserved.  Press ESC to return to BASIC.
-
-  CLI commands (after EXT2):
-  DIR [d:] [path] [name] [/W] [/H] [/T] [/S]  list directory
-  COPY src [/H] [dest]                         copy files
-  DEL filespec [/H]                            delete files
-  REN filespec [/H] name                       rename files
-  FORMAT [d:] [volname] [/1] [/H] [/8]         format a disk
-  CD [d:] [path]               change/display current directory
-  MD [d:] path                 create subdirectory
-  RD [d:] path [/H]            remove empty subdirectory
-  MOVE filespec [/H] [path]    move files
-  RNDIR filespec [/H] name     rename subdirectory
-  TYPE filespec [/H]           display file contents on screen
-  DATE [date]                  display/set system date
-  TIME [time]                  display/set system time
-  VOL [d:] [label]             display/set volume label
-  VAR n [value]                display/set system variable
-  CLS                          clear screen
-  HELP                         list all CLI commands
-  DOS                          switch to VT-DOS cartridge
-",
-                    );
-
-                    ui.heading("TVC BASIC Reference");
-                    ui.separator();
-                    ui.label(
-                        "LET [var = expr]            — Assign value (LET is optional)
-PRINT [expr]                 — Output to screen
-INPUT [prompt;] var          — Read from keyboard
-READ var [,var...]           — Read from DATA
-DATA val [,val...]           — Store constants for READ
-RESTORE [line]               — Reset DATA pointer
-GOTO line                    — Jump to line
-GOSUB line                   — Call subroutine
-RETURN                       — Return from subroutine
-FOR var = start TO end [STEP s] ... NEXT var — Loop
-IF cond THEN line|stmt       — Conditional
-ON expr GOTO/GOSUB line,...  — Computed jump
-DIM var(d1[,d2])             — Dimension array
-REM text                     — Comment
-STOP                         — Stop execution
-END                          — End program
-RUN [\"name\"] [\"dev\"]        — Run program (load from disk if name given)
-LOAD \"name\" [\"dev\"]           — Load program from tape/disk
-SAVE \"name\" [\"dev\"]           — Save program to tape/disk
-VERIFY \"name\" [\"dev\"]         — Verify program on tape/disk
-OPEN \"name\" [FOR OUTPUT]       — Open data file for reading/writing
-CLOSE [#n]                     — Close data file(s)
-POKE addr, val               — Write memory byte
-OUT port, val                — Write I/O port
-PEEK(addr)                   — Read memory byte
-INP(port)                    — Read I/O port
-CALL addr                    — Call machine code
-USR(addr)                    — Call machine code, return value
-WAIT port, mask [,inv]       — Wait for I/O condition
-SOUND freq, dur              — Sound on PSG chip
-PLAY note$                   — Play note string
-CSIZE n                      — Character size (1-8)
-COLOR fg, bg                 — Set color attributes
-SET INK n                    — Set foreground palette
-SET PAPER n                  — Set background palette
-SET BORDER n                 — Set border palette
-SET MODE n                   — Set graphics write mode (0-3)
-SET STYLE n                  — Set PLOT line style (0-3)
-PLOT x, y                    — Plot point in graphics mode
-DRAW x, y                    — Draw line from last point
-CIRCLE x, y, r               — Draw circle
-FILL x, y                    — Flood fill from point
-TAB(n)                       — Tab to column in PRINT
-AT x, y                      — Position cursor in PRINT
-CHR$(n)                      — Character from code
-STR$(n)                      — String from number
-VAL(s)                       — Number from string
-LEN(s)                       — String length
-ASC(s)                       — ASCII code of first char
-LEFT$(s, n) / RIGHT$(s, n) / MID$(s, p, n) — Substring
-INKEY$                       — Read key without waiting
-HEX$(n)                      — Convert to hex string
-BIN$(n)                      — Convert to binary string
-FRE                          — Free memory bytes
-VERNUM                       — BASIC version number
-RND [n]                      — Random number
-INT(x)                       — Floor
-SGN(x)                       — Sign (-1, 0, 1)
-ABS(x)                       — Absolute value
-SQR(x)                       — Square root
-EXP(x) / LOG(x)              — Exponential / natural log
-SIN(x) / COS(x) / TAN(x) / ATN(x) — Trigonometry
-PI                           — π (3.141592654)
-",
-                    );
-                });
-            });
+            .default_size([640.0, 520.0])
+            .show(ctx, |ui| help::show(ui, &mut self.help_section));
         self.show_help = open;
     }
 
@@ -2889,6 +2758,9 @@ mod tests;
 
 #[path = "devices_menu.rs"]
 mod devices_menu;
+
+#[path = "help.rs"]
+mod help;
 
 fn draw_tape_led(ui: &mut egui::Ui, active: bool, level: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());

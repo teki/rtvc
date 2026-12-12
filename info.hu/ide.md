@@ -365,7 +365,8 @@ megjegyzéseket (`REM` vagy `!`). A magyar ékezetes betűket (`á é í ó ö �
 - A program akkora lehet, amekkora a BASIC memóriájába belefér: 64K-s TVC-n
   42 256 bájt.
 
-A parancsokat a [TVC BASIC referencia](basic.md) sorolja fel. Ha BASIC-ből
+A **Help > Help Contents** rövid BASIC-összefoglalót ad az rtvc-n belül; a
+parancsokat részletesen a [TVC BASIC referencia](basic.md) sorolja fel. Ha BASIC-ből
 szeretnél zenét lejátszani, lásd: [Zene a programban](#zene-a-programban); a
 hangeffektekhez a hangszerkesztő **Copy BASIC** gombja `SOUND` sorokat ír.
 
@@ -411,6 +412,11 @@ visszafejtett kód minden címkézett cím előtt egy `címke:` sort mutat, és 
 töréspontlista nevükön nevezi a címeket. Az egész nyelvet (direktívák,
 makrók, kifejezések és a parancssori `rtvc-asm`) az
 [assembler referencia](assembler.md) írja le.
+
+A **Help > Help Contents > Assembly** írás közben is kéznél tart egy rövid
+összefoglalót: a direktívákat, minden Z80 utasítást a T-ciklusaival, a TVC
+memóriatérképét és lapozását, a videómemória felépítését, a portokat, a
+billentyűzet sorait és a gyakori `RST 30H` rendszerhívásokat.
 
 ## Hangeffektek és zene
 

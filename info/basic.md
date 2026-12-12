@@ -823,7 +823,7 @@ raw program bytes without a header. See
 | 14 | 84 | Yellow |
 | 15 | 85 | White |
 
-Palette code bits: bit 7 = intensity, bit 4 = green, bit 2 = red, bit 0 = blue.
+Palette code bits: bit 6 = intensity, bit 4 = green, bit 2 = red, bit 0 = blue.
 
 ### Line styles
 

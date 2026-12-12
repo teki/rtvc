@@ -825,7 +825,7 @@ nyers programbájtokat ír. A parancssori opciókat az
 | 14 | 84 | Sárga |
 | 15 | 85 | Fehér |
 
-Palettakód bitek: 7. bit = intenzitás, 4. bit = zöld, 2. bit = vörös, 0. bit = kék.
+Palettakód bitek: 6. bit = intenzitás, 4. bit = zöld, 2. bit = vörös, 0. bit = kék.
 
 ### Vonaltípusok
 

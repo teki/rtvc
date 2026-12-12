@@ -350,7 +350,8 @@ stored as the TVC's own codes.
 - A program is limited to what fits in BASIC's memory, 42,256 bytes on a
   64K TVC.
 
-The [TVC BASIC Reference](basic.md) lists the commands. To play music from
+**Help > Help Contents** has a short BASIC reference inside rtvc; the
+[TVC BASIC Reference](basic.md) lists every command in detail. To play music from
 BASIC, see [Using music in a program](#using-music-in-a-program); for sound
 effects, **Copy BASIC** in the sound editor writes `SOUND` lines.
 
@@ -395,6 +396,11 @@ the disassembly shows a `label:` line before each labelled address, and the
 breakpoint list names the addresses. The
 [Assembler Reference](assembler.md) describes the whole language: directives,
 macros, expressions, and the command-line `rtvc-asm`.
+
+**Help > Help Contents > Assembly** keeps a quick reference at hand while you
+write: the directives, every Z80 instruction with its T-states, the TVC's
+memory map and paging, video memory layout, ports, keyboard rows, and the
+common `RST 30H` system calls.
 
 ## Sound effects and music
 

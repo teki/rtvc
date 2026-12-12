@@ -4,6 +4,10 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+- Help > Help Contents has tabs and a new Assembly quick reference (directives,
+  Z80 T-states, TVC memory, video, ports and system calls); the BASIC tab now
+  lists only real TVC BASIC commands.
+
 ## v0.9.1 - 2026-12-12
 
 - Music editor for `.mus` songs: piano roll, sections and instruments, MML
