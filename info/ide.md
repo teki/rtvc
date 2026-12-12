@@ -404,7 +404,7 @@ The TVC has one tone generator. rtvc offers three ways to use it:
 | --- | --- | --- | --- |
 | Sound effects | `.sfx` | sound editor | BASIC `SOUND`, or the ROM from assembly (`INCSFX`) |
 | Game music | `.mus`, engine Tier 0 | music editor | the Tier 0 player: one voice and drums, light enough to play beside a game, with effects over it |
-| Title music | `.mus`, engine 3ch_adsr | music editor | Szalontai's three-voice player: rich sound, but it takes most of the machine |
+| Title music | `.mus`, engine 3ch_adsr | music editor | Béla Szalontai's three-voice player: rich sound, but it takes most of the machine |
 
 ### The sound editor (.sfx)
 
@@ -439,7 +439,8 @@ A new or empty `.mus` file starts with a choice:
 - **Game music: 1 voice and drums (tier0)**
 - **Title music: 3 voices (3ch_adsr)**
 - or paste MML text (`t120 l8 o4 cdeg`, `A`, `B`, `C` lines for the
-  channels, or a Mabinogi `MML@...;` song) and press **Import MML**.
+  channels, or a Mabinogi `MML@...;` song) and press **Import MML**; see
+  [Importing MML and MIDI songs](#importing-mml-and-midi-songs).
 
 The editor shows one **section** at a time as a piano roll: time runs left to
 right, one column per row, pitch bottom to top.
@@ -511,6 +512,53 @@ While a Tier 0 song plays, the play row also lists the song's instruments,
 and **Play effect** fires one as a sound effect over the music, as a game
 would.
 
+### Importing MML and MIDI songs
+
+You do not have to start from an empty grid. **MML** (Music Macro Language)
+is a short text form of music, and a lot of it is shared online. Paste it on
+the start screen of an empty `.mus` file and press **Import MML**:
+
+```text
+#TITLE Tune
+t120 l8 o4            ; tempo, default note length, octave
+A cdeg >c4< r g&g     ; channel A: notes, a quarter note, a rest, a tie
+B o2 c2 g2            ; channel B
+A [cdeg]3             ; [ ... ]3 repeats three times
+```
+
+Notes are `c` to `b` with `+` (sharp) or `-` (flat) and a length (4 is a
+quarter, 8 an eighth, a dot lengthens); `r` is a rest, `o`, `<` and `>` set
+the octave, `l` the default length and `t` the tempo. Lines `A`, `B` and `C`
+are the three channels. Mabinogi songs, which start with `MML@` and split
+the channels with commas, paste as they are. One channel gives a Tier 0
+song, two or three give a 3ch_adsr song.
+
+What to expect:
+
+- Notes snap to a grid of sixteenths, and the tempo sets the song's speed.
+  Very short notes (under half a row) are dropped.
+- A channel plays one note at a time, so chords become their top note.
+- Volume (`v`) and note length (`q`) are ignored; the song gets default
+  instruments, which you can change afterwards.
+- The song is cut into sections of 64 rows, and a repeated passage becomes a
+  section played again.
+
+**MIDI files** (`.mid`) are imported on the command line:
+
+```bash
+rtvc-mus --import tune.mid -o tune.mus
+```
+
+It lists the file's tracks and takes up to three; `--tracks 2,1,3` picks
+which, in channel order. Drums are not imported. Copy the `.mus` into a
+project with the file manager and it opens in the music editor.
+
+A large collection of Mabinogi MML, much of it game and film music, is at
+[gunesmml.weebly.com](https://gunesmml.weebly.com/gunes-favorites.html).
+Those arrangements, and the music in them, belong to their authors: use them
+to learn and to try the editor, and check before you share a program with
+one.
+
 ### Using music in a program
 
 - **From BASIC:** **Copy BASIC** in the music editor copies a block of BASIC
@@ -536,8 +584,11 @@ would.
   The [Assembler Reference](assembler.md#files-include-incbin-and-import)
   shows the 3ch_adsr version.
 
-Music converted from MML or MIDI files made by other people remains their
-work; check its terms before you share a program with it.
+The 3ch_adsr player is Béla Szalontai's work (Fast & Force), under the MIT
+License: a program you share that plays 3ch_adsr music should credit him, as
+the notice in [tvc3ch_adsr.inc](../coding/lib/tvc3ch_adsr.inc) asks. Music
+converted from MML or MIDI files made by other people remains their work;
+check its terms before you share a program with it.
 
 ## Graphics
 

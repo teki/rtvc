@@ -420,7 +420,7 @@ A TVC-nek egy hanggenerátora van. Az rtvc háromféleképpen használja:
 | --- | --- | --- | --- |
 | Hangeffektek | `.sfx` | hangszerkesztő | a BASIC `SOUND` parancsa, vagy assemblyből a ROM (`INCSFX`) |
 | Játékzene | `.mus`, Tier 0 motor | zeneszerkesztő | a Tier 0 lejátszó: egy szólam és dobok, elég könnyű ahhoz, hogy egy játék mellett szóljon, és effektek is szólhatnak fölötte |
-| Címzene | `.mus`, 3ch_adsr motor | zeneszerkesztő | Szalontai háromszólamú lejátszója: gazdag hang, de a gép idejének nagy részét elveszi |
+| Címzene | `.mus`, 3ch_adsr motor | zeneszerkesztő | Szalontai Béla háromszólamú lejátszója: gazdag hang, de a gép idejének nagy részét elveszi |
 
 ### A hangszerkesztő (.sfx)
 
@@ -458,7 +458,7 @@ Egy új vagy üres `.mus` fájl választással indul:
 - **Title music: 3 voices (3ch_adsr)**: címzene, három szólam
 - vagy illessz be MML szöveget (`t120 l8 o4 cdeg`, `A`, `B`, `C` sorok a
   csatornákhoz, vagy egy Mabinogi `MML@...;` dal), és nyomd meg az **Import
-  MML** gombot.
+  MML** gombot; lásd [MML- és MIDI-dalok importálása](#mml--és-midi-dalok-importálása).
 
 A szerkesztő egyszerre egy **szakaszt** (section) mutat zongoratekercsként: az
 idő balról jobbra halad, soronként egy oszloppal, a hangmagasság lentről
@@ -538,6 +538,54 @@ Tier 0 dal lejátszása közben a lejátszósor a dal hangszereit is felsorolja,
 a **Play effect** egyet hangeffektként szólaltat meg a zene fölött, ahogy egy
 játék tenné.
 
+### MML- és MIDI-dalok importálása
+
+Nem kell üres rácsról indulnod. Az **MML** (Music Macro Language) a zene
+rövid szöveges formája, és rengeteg van belőle az interneten. Illeszd be egy
+üres `.mus` fájl kezdőképernyőjén, és nyomd meg az **Import MML** gombot:
+
+```text
+#TITLE Tune
+t120 l8 o4            ; tempó, alapértelmezett hanghossz, oktáv
+A cdeg >c4< r g&g     ; A csatorna: hangok, egy negyed, egy szünet, egy kötés
+B o2 c2 g2            ; B csatorna
+A [cdeg]3             ; a [ ... ]3 háromszor ismétel
+```
+
+A hangok `c`-től `b`-ig írhatók, `+` (kereszt) vagy `-` (bé) jellel és
+hosszal (4 negyed, 8 nyolcad, a pont nyújt); az `r` szünet, az `o`, `<` és `>`
+az oktávot, az `l` az alapértelmezett hosszt, a `t` a tempót állítja. Az `A`,
+`B` és `C` sorok a három csatorna. A `MML@` kezdetű, a csatornákat vesszővel
+elválasztó Mabinogi-dalok úgy illeszthetők be, ahogy vannak. Egy csatornából
+Tier 0 dal lesz, kettőből vagy háromból 3ch_adsr dal.
+
+Mire számíts:
+
+- A hangok tizenhatodos rácsra kerülnek, a tempó adja a dal sebességét. A
+  nagyon rövid hangok (fél sornál rövidebbek) kimaradnak.
+- Egy csatorna egyszerre egy hangot játszik, ezért az akkordokból a legfelső
+  hang marad.
+- A hangerő (`v`) és a hangkitartás (`q`) nem számít; a dal alapértelmezett
+  hangszereket kap, amelyeket utána lecserélhetsz.
+- A dal 64 soros szakaszokra oszlik, és egy ismétlődő rész újra lejátszott
+  szakasz lesz.
+
+A **MIDI fájlokat** (`.mid`) parancssorból lehet importálni:
+
+```bash
+rtvc-mus --import tune.mid -o tune.mus
+```
+
+Kilistázza a fájl sávjait, és legfeljebb hármat vesz át; a `--tracks 2,1,3`
+választja ki, melyeket, csatornasorrendben. A dobokat nem importálja. Másold a
+`.mus` fájlt a fájlkezelővel egy projektbe, és a zeneszerkesztőben nyílik meg.
+
+Nagy Mabinogi MML-gyűjtemény, sok játék- és filmzenével:
+[gunesmml.weebly.com](https://gunesmml.weebly.com/gunes-favorites.html). Ezek
+a feldolgozások és a bennük lévő zene a szerzőiké: tanuláshoz és a szerkesztő
+kipróbálásához használd őket, és mielőtt egy ilyet tartalmazó programot
+megosztasz, nézz utána, szabad-e.
+
 ### Zene a programban
 
 - **BASIC-ből:** a zeneszerkesztő **Copy BASIC** gombja egy BASIC
@@ -565,8 +613,10 @@ játék tenné.
   [assembler referencia](assembler.md#fájlok-include-incbin-és-import)
   mutatja.
 
-A mások által készített MML- vagy MIDI-fájlokból átalakított zene az ő
-munkájuk marad; mielőtt egy ilyet tartalmazó programot megosztasz, nézd meg a
+A 3ch_adsr lejátszó Szalontai Béla (Fast & Force) munkája, MIT licenc alatt:
+ha 3ch_adsr zenét játszó programot osztasz meg, tüntesd fel őt, ahogy a
+[tvc3ch_adsr.inc](../coding/lib/tvc3ch_adsr.inc) licencszövege kéri. A mások
+által készített MML- vagy MIDI-fájlokból átalakított zene az ő munkájuk marad; mielőtt egy ilyet tartalmazó programot megosztasz, nézd meg a
 felhasználási feltételeit.
 
 ## Grafika

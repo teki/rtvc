@@ -421,9 +421,16 @@ implementáció portolásából indult. A CPU-tesztelési folyamat nyilvános Z8
 validációs anyagokat használ, például FUSE és ZEX tesztprogramokat. A projekt
 történeti TVC hardverinformációkra és megőrzési anyagokra is támaszkodik.
 
+A zeneszerkesztő és az assembler háromcsatornás zenelejátszója (`3ch_adsr`)
+Szalontai Béla (Fast & Force) munkája, a 2024-es *Többcsatornás hanggeneráló
+programcsomag* része, rtvc-asm-re portolva a
+[coding/lib/tvc3ch_adsr.inc](coding/lib/tvc3ch_adsr.inc) fájlban.
+
 ## Licenc
 
-Az emulátor kódja az [MIT licenc](LICENSE) alatt érhető el.
+Az emulátor kódja az [MIT licenc](LICENSE) alatt érhető el. A `3ch_adsr`
+lejátszó © 2023-2024 Szalontai Béla, szintén MIT licenc alatt; a licencszöveg
+a [coding/lib/tvc3ch_adsr.inc](coding/lib/tvc3ch_adsr.inc) fájlban van.
 
 A ROM-ok, kazetta- és lemezképek, snapshotok, képernyőmentések, kézikönyvek és
 más történeti vagy harmadik féltől származó gépanyagok megőrzési,

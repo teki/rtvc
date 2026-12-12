@@ -406,9 +406,16 @@ workflows.
 validation material such as FUSE and ZEX test programs. The project also relies
 on historical TVC hardware information and preservation material.
 
+The three-channel music player (`3ch_adsr`) in the music editor and the
+assembler is Béla Szalontai's (Fast & Force), from his 2024 TVC sound package
+*Többcsatornás hanggeneráló programcsomag*, ported to rtvc-asm in
+[coding/lib/tvc3ch_adsr.inc](coding/lib/tvc3ch_adsr.inc).
+
 ## License
 
-The emulator code is licensed under the [MIT License](LICENSE).
+The emulator code is licensed under the [MIT License](LICENSE). The
+`3ch_adsr` player is © 2023-2024 Béla Szalontai, also under the MIT License;
+its notice is in [coding/lib/tvc3ch_adsr.inc](coding/lib/tvc3ch_adsr.inc).
 
 ROMs, cassette/disk images, snapshots, screenshots, manuals, and other
 historical or third-party machine materials are included for preservation,
