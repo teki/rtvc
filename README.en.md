@@ -43,6 +43,9 @@ built, based on the figures of the TVC hardware book.
 
 ## Documentation
 
+- [IDE User Guide](info/ide.md) — the root folder and settings file, the
+  file manager, projects, and writing BASIC, assembly, music and graphics in
+  the built-in IDE.
 - [TVC Technical Reference](info/tvc.md) — detailed machine specification for
   emulator authors and low-level developers.
 - [TVC BASIC Reference](info/basic.md) — TVC BASIC language commands,
@@ -235,7 +238,8 @@ setting applies after reset.
 
 ### IDE and projects
 
-With the Developer view on, **View > Layout > IDE** (or **View > Panes >
+The [IDE User Guide](info/ide.md) covers this in full. In short: with the
+Developer view on, **View > Layout > IDE** (or **View > Panes >
 IDE**) opens the code editor. Programs live in **projects**: a folder in the
 root folder with a `project.toml`:
 
@@ -249,9 +253,9 @@ run = "inject"                         # or "load": LOAD "MAIN" from the folder
 **Project > New project...** creates one with a starter `main.asm` or
 `main.bas`; **Make project from folder** turns an existing folder into one.
 Press **Run** (`Ctrl+R`, or `Ctrl+Enter` in the browser): it builds the entry
-file, writes `MAIN.cas` next to it as Build does, cold-boots the project's
+file, writes `main.cas` next to it as Build does, cold-boots the project's
 machine (inserted tapes and disks stay), loads the program and types `RUN`. **Run full screen** in the menu beside
-Run also hides the panes. **Build** (`Ctrl+B`) writes `MAIN.cas` next to the
+Run also hides the panes. **Build** (`Ctrl+B`) writes `main.cas` next to the
 entry, so `LOAD "MAIN"` loads it at the TVC prompt. **Machine > Use current
 machine for project** makes the machine you set up the one Run boots. The
 `...` menu sets the entry file, renumbers BASIC, and boots a `.dsk`; binary

@@ -9,6 +9,7 @@ Refer to the following resources for detailed documentation on the system:
 - [TVC Technical Reference](info/tvc.md) — Detailed, implementation-neutral TVC hardware reference for emulator authors: timing, memory, I/O, interrupts, video, keyboard, sound, cassette, and expansion devices.
 - [Zx82 Technical Reference](info/zx82.md) — Scoped ZX Spectrum 48K hardware reference and minimum agent-friendly emulation model, including limited instant-load options.
 - [Arnold Technical Reference](info/arnold.md) — Amstrad CPC 464 hardware reference (Gate Array, CRTC, interrupts, video, PPI, AY, keyboard, cassette, firmware conventions) and the scope of rtvc's experimental `Cpc` machine.
+- [IDE User Guide](info/ide.md) — User-facing guide to the root folder, `rtvc.toml`, the file manager, projects, and the BASIC, assembly, music and graphics editors. Keep it in step with IDE changes; implementation details stay in `info/rtvc.md`.
 - [rtvc Implementation and Usage Reference](info/rtvc.md) — Rust architecture, emulation choices, media handling, snapshots, debugger, UI, persistence, and build targets.
 - [C80 Language Reference](info/c80.md) — implemented C80 compiler syntax, diagnostics, and library entry (experimental, work in progress).
 - [C80 Tutorial](info/c80/tutorial.md) — walkthrough of implemented language features with compilable examples and `compile.sh` / `compile.bat`.

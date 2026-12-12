@@ -4,6 +4,7 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+- IDE User Guide with pictures: [info/ide.md](info/ide.md).
 - Web on phones: an on-screen joystick (D-pad, Fire, Acc) and gamepad support
   for both TVC joystick ports.
 - Web on phones: Fast frame video by default in the snapshot player too, and

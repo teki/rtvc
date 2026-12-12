@@ -779,6 +779,9 @@ page otherwise.
 
 ### IDE and projects
 
+The user-facing description is the [IDE User Guide](ide.md); this section
+covers the implementation.
+
 The IDE pane ([ide.rs](../src/ui/ide.rs)) edits the files of one **project**
 ([project.rs](../src/ui/project.rs)). In the Developer view it is one dock
 tab, `WorkspaceTab::Ide`, opened from View > Panes or arranged by **View >

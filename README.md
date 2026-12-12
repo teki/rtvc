@@ -216,7 +216,8 @@ tárolja a fájlokat, és ugyanebben a menüben **Upload file...** és
 
 ### IDE és projektek
 
-Fejlesztői nézetben a **View > Layout > IDE** (vagy **View > Panes > IDE**)
+Részletesen az [IDE felhasználói útmutatója (angol)](info/ide.md) írja le.
+Röviden: fejlesztői nézetben a **View > Layout > IDE** (vagy **View > Panes > IDE**)
 nyitja meg a kódszerkesztőt. A programok **projektekben** élnek: a
 gyökérmappa egy mappájában, egy `project.toml` fájllal:
 
@@ -230,11 +231,11 @@ run = "inject"                         # vagy "load": LOAD "MAIN" a mappából
 A **Project > New project...** kezdő `main.asm` vagy `main.bas` fájllal hoz
 létre projektet, a **Make project from folder** egy meglévő mappát tesz
 projektté. A **Run** (`Ctrl+R`, böngészőben `Ctrl+Enter`) lefordítja a
-belépési fájlt, a Buildhez hasonlóan mellé írja a `MAIN.cas` fájlt,
+belépési fájlt, a Buildhez hasonlóan mellé írja a `main.cas` fájlt,
 hidegindítja a projekt gépét (a behelyezett kazetta és lemezek maradnak),
 betölti a programot, és begépeli a `RUN` parancsot. A Run
 melletti menü **Run full screen** pontja a paneleket is elrejti. A **Build**
-(`Ctrl+B`) a belépési fájl mellé írja a `MAIN.cas` fájlt, így a TVC-n
+(`Ctrl+B`) a belépési fájl mellé írja a `main.cas` fájlt, így a TVC-n
 `LOAD "MAIN"` tölti be. A **Machine > Use current machine for project** a
 beállított gépet teszi a projekt gépévé. A `...` menüben választható a
 belépési fájl, átszámozható a BASIC, és indítható egy `.dsk`; a bináris
@@ -367,6 +368,9 @@ A teljes fejlesztési munkafolyamathoz lásd:
 
 ## Dokumentáció
 
+- [Az IDE használata (angol)](info/ide.md) — a gyökérmappa és a
+  beállításfájl, a fájlkezelő, a projektek, valamint BASIC, assembly, zene és
+  grafika a beépített IDE-ben.
 - [C80 nyelvleírás (angol)](info/c80.md) — **fejlesztés alatt:** a C80
   kísérleti, előzetes értesítés nélkül változhat.
 - [C80 tutorial (angol)](info/c80/tutorial.md) — fejlesztés alatt.
