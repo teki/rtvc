@@ -196,10 +196,41 @@ impl EmuApp {
         if tape_active {
             draw_tape_led(ui, self.tape_playing(), self.emu.get_current_tape_level());
         }
+        let now = ui.input(|i| i.time);
+        let active_disk = match active {
+            ActiveDevice::Single(Device::Card(slot)) => {
+                self.draw_disk_led(ui, slot, now).map(|_| slot)
+            }
+            _ => None,
+        };
         let hover = self.device_hover_text();
         ui.menu_button(text, |ui| self.draw_device_list(ui))
             .response
             .on_hover_text(hover);
+        // A running drive is shown even when another device is active: a
+        // program that loaded from disk with interrupts off leaves the
+        // motor on until VT-DOS gets its interrupt to stop it.
+        for slot in self
+            .emu
+            .tvc()
+            .map(|tvc| tvc.hbf_slots())
+            .unwrap_or_default()
+        {
+            if Some(slot) == active_disk {
+                continue;
+            }
+            let running = self
+                .emu
+                .tvc()
+                .and_then(|tvc| tvc.drive_activity(slot))
+                .is_some_and(|a| a.motor_on);
+            let flashing = self.disk_leds[slot].flash_until > now;
+            if running || flashing {
+                ui.separator();
+                self.draw_disk_led(ui, slot, now);
+                ui.label(Device::Card(slot).label(&machine));
+            }
+        }
         if !tape_active && self.tape_playing() {
             // A game's own loader reads the cassette port whatever the
             // selectors say, so a playing tape is always shown.
@@ -210,6 +241,42 @@ impl EmuApp {
         if tape_active || self.tape_playing() {
             self.draw_warp_checkbox(ui);
         }
+    }
+
+    /// The floppy LED of the HBF card in `slot`: green while the motor
+    /// bit is set, yellow for a moment after each controller command.
+    /// Returns `None`, drawing nothing, when the slot holds no HBF card.
+    fn draw_disk_led(&mut self, ui: &mut egui::Ui, slot: usize, now: f64) -> Option<()> {
+        let activity = self.emu.tvc()?.drive_activity(slot)?;
+        let led = &mut self.disk_leds[slot];
+        if activity.accesses != led.accesses {
+            led.accesses = activity.accesses;
+            led.flash_until = now + 0.12;
+        }
+        let flashing = led.flash_until > now;
+        if flashing {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(40));
+        }
+        let color = if flashing {
+            LED_BRIGHT
+        } else if activity.motor_on {
+            LED_ON
+        } else {
+            LED_OFF
+        };
+        let drive = match activity.selected {
+            Some(0) => "A: selected".to_string(),
+            Some(1) => "B: selected".to_string(),
+            Some(drive) => format!("DS{drive} selected"),
+            None => "no drive selected".to_string(),
+        };
+        let motor = if activity.motor_on { "on" } else { "off" };
+        draw_led(ui, color).on_hover_text(format!(
+            "Floppy: motor {motor}, {drive}\n\
+             Yellow: controller command, green: motor on"
+        ));
+        Some(())
     }
 
     fn draw_warp_checkbox(&mut self, ui: &mut egui::Ui) {

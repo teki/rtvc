@@ -322,6 +322,20 @@ pub struct FD1793 {
     command: u8,
     commandtr: u8,
     status: u8,
+    /// Commands issued so far, wrapping; the UI's activity LED watches it.
+    /// Not saved in snapshots.
+    accesses: u32,
+}
+
+/// What a drive activity LED shows for one controller.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DriveActivity {
+    /// The motor bit (bit 6) of the drive parameter register.
+    pub motor_on: bool,
+    /// The drive whose select bit is set, lowest first.
+    pub selected: Option<usize>,
+    /// Commands issued so far, wrapping: a change means disk access.
+    pub accesses: u32,
 }
 
 impl FD1793 {
@@ -340,6 +354,15 @@ impl FD1793 {
             command: 0,
             commandtr: 0,
             status: 0,
+            accesses: 0,
+        }
+    }
+
+    pub fn activity(&self) -> DriveActivity {
+        DriveActivity {
+            motor_on: (self.pr & 0x40) != 0,
+            selected: (0..4).find(|bit| (self.pr >> bit) & 1 != 0),
+            accesses: self.accesses,
         }
     }
 
@@ -505,6 +528,9 @@ impl FD1793 {
 
     fn command(&mut self, val: u8) {
         let cmd = val >> 4;
+        if cmd != 0x0D {
+            self.accesses = self.accesses.wrapping_add(1);
+        }
         self.intrq = 0;
         self.command = val;
         self.commandtr = 0;

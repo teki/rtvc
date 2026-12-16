@@ -7,6 +7,8 @@ Release notes start here. Older release history is intentionally not backfilled.
 - Help > Help Contents has tabs and a new Assembly quick reference (directives,
   Z80 T-states, TVC memory, video, ports and system calls); the BASIC tab now
   lists only real TVC BASIC commands.
+- The status bar has a floppy LED for VT-DOS cards: green while the motor
+  runs, yellow on disk access.
 
 ## v0.9.1 - 2026-12-12
 
