@@ -40,10 +40,11 @@ Open issues and planned improvements for the TVC emulator.
     global dock layout.
   - Recent projects.
 
-- [ ] Extend the IDE. See the
-  [Integrated Editors plan](.agents/plans/editors.md) and
-  [progress record](.agents/plans/editors-progress.md).
-  - Add a source-level debugger pane.
+- [ ] Extend the IDE.
+  - Add a source-level debugger: breakpoints in the editor gutter and the
+    current line marked. It shares the source-to-address mapping with phase 2
+    of the C80 plan below.
+  - A richer code editor component, once the web download can afford it.
 
 - [ ] Music editor leftovers: a three-channel chord helper, copy and paste
   of row ranges, ABC and SID import, and the remaining player effect
@@ -54,8 +55,12 @@ Open issues and planned improvements for the TVC emulator.
   - Add cycle counting (`CYCLES`, instruction T-states, listing column) and
     `DELAY` per the
     [repetition and timing plan](.agents/plans/rtvc-asm-repetition-and-timing.md).
-  - Address the known gaps in the
-    [workflow improvements progress record](.agents/plans/rtvc-asm-workflow-improvements-progress.md).
+  - Let `rtvc-tocas` read files, so `INCLUDE`, `INCBIN` and `IMPORT` work
+    there as in `rtvc-asm` (use `rtvc-asm --format cas` until then).
+  - Make the debugger's `asmfile` command send the source path, so the
+    debugger can resolve includes.
+  - Macro overloads by operand shape (`reg8`, `reg16`, `imm`, `mem`,
+    `index`), once plain macros have been used in real ports.
 
 - [ ] Mature the C80 compiler. See the
   [C80 Compiler and Integrated Source View plan](.agents/plans/c80-compiler.md).
@@ -109,6 +114,8 @@ Open issues and planned improvements for the TVC emulator.
     dock and TCP behavior remain consistent.
   - Extend the newline-delimited TCP protocol and Python client with event
     subscription and structured asynchronous notifications.
+  - Decide whether TCP step and continue commands truncate a rewound Frame
+    History timeline, as the integrated controls already do.
 
 - [ ] Improve breakpoint management.
   - Make breakpoint identity bank-aware rather than address-only.
@@ -159,6 +166,10 @@ Open issues and planned improvements for the TVC emulator.
 
 - [ ] Add UPM cartridge support.
 
+- [ ] Host file card: check where BASIC 2.2 keeps its card table, and test
+  the Machine > Expansion host file options and the web upload and download
+  by hand.
+
 - [ ] TVC tapes: import WAV recordings of real tapes, and resume the tape
   position when a snapshot is loaded and the same tape inserted again. See
   the [TVC TZX Tape plan](.agents/plans/tvc-tzx-tape.md) (steps 1-7 done).
@@ -190,7 +201,9 @@ Open issues and planned improvements for the TVC emulator.
 - [ ] Installable web app (manifest, offline service worker).
 - [ ] Verify on real iOS Safari and Android Chrome: soft keyboard, audio
   start, and Fast frame performance on mid-range phones (phones already
-  default to Fast frame).
+  default to Fast frame). The on-screen joystick works in iPhone Safari;
+  gamepads (over https) and Android are untested, and in landscape the
+  D-pad overlaps the picture by a few pixels on 19.5:9 phones.
 
 ## Help
 

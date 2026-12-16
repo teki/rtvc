@@ -2,8 +2,12 @@
 
 One music editor in the IDE that writes songs for more than one TVC player
 routine ("engine"), with export to assembly and to BASIC. It extends the
-`.sfx` sound editor of the [Integrated Editors plan](editors.md#sound-editor).
+`.sfx` sound editor ([IDE User Guide](../../info/ide.md)).
 Backlog entry: [TODO.md](../../TODO.md#developer-workspace).
+
+Status: **implemented**, 2026-12-10 (all nine steps). Leftovers are listed
+under Next in the [progress record](music-editor-progress.md#next); the
+reference docs are authoritative for the finished behavior.
 
 ## Background
 

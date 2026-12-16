@@ -189,7 +189,7 @@ never mix captures. No arbitrary server-side file destination is needed.
 6. Wire pane controls, native save, browser download, Python export.
 7. Document delivered behavior in [info/rtvc.md](../../info/rtvc.md), new workflows
    and benchmarks in the [development skill](../skills/development/SKILL.md), and
-   translations as required by [L10N.md](../../L10N.md). Complete backlog/progress
+   the Hungarian translations in [info.hu](../../info.hu/). Complete backlog/progress
    only after validation. Hardware docs need changes only for verified corrections.
 
 ## Validation and acceptance
