@@ -1456,6 +1456,15 @@ playing tape is shown after a card device as well, since a game's own loader
 reads the cassette port whatever the selectors say. The hover text gives the
 selector bytes and the boot default.
 
+A VT-DOS card has a floppy LED: green while bit 6 (motor on) of its drive
+parameter register is set, yellow for about 0.1 s after each FDC command
+(Force Interrupt excepted). It sits before the card when the card is the
+active device; any other card is shown, LED and label, while its motor runs
+or it flashes, so a motor left on (a program that loaded with interrupts off
+never lets VT-DOS time it out) is visible. `FD1793::activity` gives the motor
+bit, the selected drive and a wrapping command count; the count is not saved
+in snapshots.
+
 ### Views and panes
 
 The Play view shows the 4:3 TVC screen. View > Developer view (``Ctrl+` ``)

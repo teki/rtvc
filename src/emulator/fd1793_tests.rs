@@ -140,3 +140,21 @@ fn write_sector_latches_drive_at_command_start() {
     assert!(fdc.disk_dirty(0));
     assert!(!fdc.disk_dirty(1));
 }
+
+#[test]
+fn activity_reports_motor_select_and_commands() {
+    let mut fdc = FD1793::new();
+    assert_eq!(fdc.activity(), DriveActivity::default());
+    fdc.write(4, 0x40 | 0x02);
+    let activity = fdc.activity();
+    assert!(activity.motor_on);
+    assert_eq!(activity.selected, Some(1));
+    fdc.write(0, 0x00); // Restore
+    assert_eq!(fdc.activity().accesses, 1);
+    fdc.write(0, 0xD0); // Force Interrupt is not disk access
+    assert_eq!(fdc.activity().accesses, 1);
+    fdc.write(4, 0x00);
+    let activity = fdc.activity();
+    assert!(!activity.motor_on);
+    assert_eq!(activity.selected, None);
+}

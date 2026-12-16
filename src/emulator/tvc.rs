@@ -972,6 +972,11 @@ impl Tvc {
         self.bus.extensions.hbf_slots()
     }
 
+    /// Motor, drive select and access count of the HBF card in `slot`.
+    pub fn drive_activity(&self, slot: usize) -> Option<crate::fd1793::DriveActivity> {
+        self.bus.extensions.hbf_at(slot).map(HBF::drive_activity)
+    }
+
     pub fn host_file_cards_mut(&mut self) -> impl Iterator<Item = &mut HostFileCard> {
         self.bus.extensions.host_file_cards_mut()
     }

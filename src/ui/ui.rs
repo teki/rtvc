@@ -448,6 +448,8 @@ pub struct EmuApp {
     debugger_ui: DebuggerUi,
     screen_captured: bool,
     file_status: Option<String>,
+    /// Floppy activity LEDs, one per expansion slot.
+    disk_leds: [DiskLed; 4],
     machine_types: Vec<MachineType>,
     selected_machine: Option<usize>,
     audio: Option<NativeAudioSink>,
@@ -525,6 +527,7 @@ impl EmuApp {
             debugger_ui: DebuggerUi::default(),
             screen_captured: false,
             file_status: None,
+            disk_leds: Default::default(),
             machine_types,
             selected_machine,
             audio,
@@ -2763,22 +2766,35 @@ mod devices_menu;
 mod help;
 
 fn draw_tape_led(ui: &mut egui::Ui, active: bool, level: f32) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
     let color = if active {
-        if level > 0.5 {
-            egui::Color32::from_rgb(255, 218, 80)
-        } else {
-            egui::Color32::from_rgb(48, 180, 90)
-        }
+        if level > 0.5 { LED_BRIGHT } else { LED_ON }
     } else {
-        egui::Color32::from_rgb(55, 60, 58)
+        LED_OFF
     };
+    draw_led(ui, color);
+}
+
+const LED_OFF: egui::Color32 = egui::Color32::from_rgb(55, 60, 58);
+const LED_ON: egui::Color32 = egui::Color32::from_rgb(48, 180, 90);
+const LED_BRIGHT: egui::Color32 = egui::Color32::from_rgb(255, 218, 80);
+
+pub(crate) fn draw_led(ui: &mut egui::Ui, color: egui::Color32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
     ui.painter().circle_filled(rect.center(), 4.5, color);
     ui.painter().circle_stroke(
         rect.center(),
         4.5,
         egui::Stroke::new(1.0_f32, egui::Color32::from_gray(120)),
     );
+    response
+}
+
+/// One HBF card's activity LED: the access count last seen, and how long
+/// the access flash lasts.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct DiskLed {
+    accesses: u32,
+    flash_until: f64,
 }
 
 impl eframe::App for EmuApp {

@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use crate::expansion::SlotDevice;
-use crate::fd1793::FD1793;
+use crate::fd1793::{DriveActivity, FD1793};
 use crate::snapshot::{Reader, Result, Writer};
 
 struct MemBlock {
@@ -104,6 +104,10 @@ impl HBF {
 
     pub fn clear_disk_dirty(&mut self, drive: usize) {
         self.fdc.clear_disk_dirty(drive);
+    }
+
+    pub fn drive_activity(&self) -> DriveActivity {
+        self.fdc.activity()
     }
 
     pub fn get_fdc_mut(&mut self) -> &mut FD1793 {
