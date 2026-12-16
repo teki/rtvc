@@ -32,8 +32,8 @@ of option C (`CYCLES`, instruction T-states, listing column) and option D
 - Copies keep the original source line number in errors and in the TOML
   `[[lines]]` table, which therefore has one entry per copy.
 - Comparisons are parsed only by `ASSERT`. Full expressions (precedence,
-  `*`, `/`, parentheses) arrived with item 1 of the
-  [workflow improvements plan](rtvc-asm-workflow-improvements-progress.md).
+  `*`, `/`, parentheses) arrived later with the expression evaluator
+  (see [info/assembler.md](../../info/assembler.md)).
 
 ## Validation
 
