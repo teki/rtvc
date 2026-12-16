@@ -45,22 +45,23 @@ Open issues and planned improvements for the TVC emulator.
   [progress record](.agents/plans/editors-progress.md).
   - Add a source-level debugger pane.
 
-- [ ] Music editor: one song format over several player engines (a 50 Hz
-  hardware-oscillator player for in-game music, Szalontai's 3-channel ADSR
-  player for title music), export to assembly (`INCMUS`) and BASIC, then
-  sound effects through the player and MIDI/MML import. See the
-  [Music Editor plan](.agents/plans/music-editor.md).
+- [ ] Music editor leftovers: a three-channel chord helper, copy and paste
+  of row ranges, ABC and SID import, and the remaining player effect
+  features. See the
+  [Music Editor progress record](.agents/plans/music-editor-progress.md#next).
 
-- [ ] Finish remaining `rtvc-asm` timing and port build items.
+- [ ] Finish remaining `rtvc-asm` timing and workflow items.
   - Add cycle counting (`CYCLES`, instruction T-states, listing column) and
     `DELAY` per the
     [repetition and timing plan](.agents/plans/rtvc-asm-repetition-and-timing.md).
-  - Migrate `tvc-ports/ports/laser-squad/build.py` to
-    `PHASE`/`IMPORT`/`INCBIN` and address remaining items in the
+  - Address the known gaps in the
     [workflow improvements progress record](.agents/plans/rtvc-asm-workflow-improvements-progress.md).
 
 - [ ] Mature the C80 compiler. See the
   [C80 Compiler and Integrated Source View plan](.agents/plans/c80-compiler.md).
+  - Fix indexed evaluation order, definite assignment, constant checks and
+    the Pong interrupt test, then improve Z80 loop code. See the
+    [Terra execution plan](.agents/plans/c80-correctness-codegen.md).
   - Use C80 for real programs; it is still work in progress and untested
     outside its own test suite and tutorial examples.
   - Follow-ups from the [C80 Compiler Hardening plan](.agents/plans/c80-hardening.md):
@@ -171,7 +172,7 @@ Open issues and planned improvements for the TVC emulator.
   WAV export can pass the output through the 3.7 kHz output low-pass. Use it
   to check how far turbo loaders can be pushed.
 
-- [ ] Stay on egui 0.33 until a later release is worth its size. egui 0.34+
+- [ ] Upgrade egui past 0.33 once a later release is worth its size. egui 0.34+
   renders text with `skrifa`, `vello_cpu` and `harfrust`, adding about
   0.6 MB to the compressed full web download
   ([egui#8328](https://github.com/emilk/egui/issues/8328)). Upgrade when web
@@ -182,20 +183,19 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Web On Phones
 
-- [x] On-screen joystick (D-pad, Fire, Acc) and Gamepad API input for the
-  joystick rows 8 and 9 ([plan](.agents/plans/web-joystick.md)).
 - [ ] A configurable row of TVC key buttons for games that use keys instead of
   the joystick, settable per game from the URL beside `?run=`.
 - [ ] Full web on narrow screens: Simple mode, larger UI scale, a collapsible
   menu bar, and a fullscreen button with landscape lock where supported.
 - [ ] Installable web app (manifest, offline service worker).
 - [ ] Verify on real iOS Safari and Android Chrome: soft keyboard, audio
-  start, and Fast frame performance on mid-range phones.
+  start, and Fast frame performance on mid-range phones (phones already
+  default to Fast frame).
 
 ## Help
 
-- [ ] Extend the integrated help system with further topics beyond BASIC and
-  disk commands.
+- [ ] Extend the integrated help with topics beyond its Keyboard, BASIC,
+  Assembly and VT-DOS tabs.
 
 - [ ] Re-translate [info.hu/tvc.md](info.hu/tvc.md) from
   [info/tvc.md](info/tvc.md). It has fallen behind: for example it has no CAS

@@ -47,6 +47,8 @@ The C80 plans are a separate track: C80 is not part of the IDE yet.
 - [C80 Compiler Hardening](c80-hardening.md) — correctness, spills, shifts,
   code quality, tests, and documentation fixes from the 2026-11-12 review
   (done; [progress](c80-hardening-progress.md))
+- [C80 correctness and Z80 code generation](c80-correctness-codegen.md) —
+  Terra execution plan for the 2026-12-16 review, R0–R8 (planned)
 - [C80 Compile-Time Functions and Tables](c80-comptime-tables.md) —
   `@comptime` functions, `@table` initializers, `const` arrays, and `*`/`/`/`%`
   in constant expressions (design)

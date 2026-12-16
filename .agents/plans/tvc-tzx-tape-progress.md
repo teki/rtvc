@@ -2,7 +2,7 @@
 
 Plan: [tvc-tzx-tape.md](tvc-tzx-tape.md).
 
-Steps 1-7 are implemented (2026-12-05), not yet committed. Step 8 (WAV
+Steps 1-7 are implemented (2026-12-05, commit d93eead). Step 8 (WAV
 import) and the snapshot tape position are open.
 
 - **Step 1:** [info/tvc.md](../../info/tvc.md#files-and-blocks): files and

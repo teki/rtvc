@@ -7,9 +7,9 @@ Plan: [rtvc-asm-workflow-improvements.md](rtvc-asm-workflow-improvements.md)
 Items 1–10 are done: full expressions, file-aware errors, `PHASE`/`DEPHASE`,
 `INCLUDE`/`INCBIN`/`IMPORT`, `BREAK`, runnable CAS output for any `ORG`,
 table functions, local labels, `STRUCT`, and macros with `z80macros.inc`.
-Open from the plan: migrating `tvc-ports/ports/laser-squad/build.py` to
-`PHASE`/`IMPORT`/`INCBIN` (in that repo), the known gaps below, and the
-later operand-shape macro overloads. `CYCLES`/`DELAY` stay in the timing
+The Laser Squad port in `tvc-ports` now uses `PHASE`/`IMPORT`/`INCBIN` and
+macros (tvc-ports d730850). Open from the plan: the known gaps below and
+the later operand-shape macro overloads. `CYCLES`/`DELAY` stay in the timing
 plan.
 
 ## Completed

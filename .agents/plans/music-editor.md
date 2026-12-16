@@ -225,7 +225,8 @@ The user gives a start line number. The export writes a block there:
    Helpers for non-musicians: scale lock, chord/arpeggio helper, preset
    instruments per engine.
    Done 2026-12-10 ([progress](music-editor-progress.md)), except a chord
-   helper for three channels and showing the playing row.
+   helper for three channels. The play mark followed sections from
+   2026-12-11.
 6. `INCMUS` and the include files; document in
    [info/assembler.md](../../info/assembler.md).
    Done 2026-12-10 ([progress](music-editor-progress.md)).
