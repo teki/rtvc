@@ -1,0 +1,14 @@
+u8 tiles[8];
+u8 checksum;
+u8 done;
+pub u8 run() {
+    u8 i = 0;
+    while (i < 8) { tiles[i] = i; i++; }
+    i = 0;
+    while (i < 4) { tiles[i + 2] += 3; i++; }
+    i = 0;
+    checksum = 0;
+    while (i < 8) { checksum += tiles[i]; i++; }
+    done = 1;
+    return checksum;
+}

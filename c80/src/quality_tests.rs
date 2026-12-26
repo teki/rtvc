@@ -75,8 +75,8 @@ const BUDGET: &[(&str, u16, u64)] = &[
     ("fill_rows h=24", 45, 3829),
     ("hits", 28, 393),
     ("step", 49, 573),
-    ("bubble sort", 159, 8616),
-    ("shift-add multiply", 80, 9178),
+    ("bubble sort", 114, 5019),
+    ("shift-add multiply", 29, 2812),
     ("sum (registers.c80)", 35, 1464),
     ("t[i] u8", 11, 114),
     ("t[i] u16", 15, 170),
@@ -568,6 +568,33 @@ fn quality_table() {
             for m in &gf.mapped {
                 println!("    {}", m.text);
             }
+            let instructions: std::collections::HashMap<_, _> = gf
+                .mapped
+                .iter()
+                .filter(|m| m.kind == crate::MappedKind::Instruction)
+                .map(|m| (m.address, m.text.as_str()))
+                .collect();
+            let mut slot_ops = 0;
+            let mut pushes = 0;
+            let mut pops = 0;
+            let slot = format!("{}_S", gf.label);
+            for run in &f.runs {
+                for fetch in exec(&code, f.func, run)
+                    .accesses
+                    .iter()
+                    .filter(|a| a.kind == AccessKind::Fetch)
+                {
+                    if let Some(text) = instructions.get(&fetch.addr) {
+                        slot_ops += usize::from(text.contains(&slot));
+                        pushes += usize::from(text.starts_with("PUSH "));
+                        pops += usize::from(text.starts_with("POP "));
+                    }
+                }
+            }
+            println!(
+                "    {} slot bytes, {slot_ops} executed slot accesses, {pushes} pushes, {pops} pops",
+                gf.spill.slot_bytes
+            );
         }
     }
     if std::env::var_os("C80_QUALITY_DUMP").is_some() {
@@ -590,6 +617,34 @@ fn quality_table() {
         }
     }
     assert!(worse.is_empty(), "{}", worse.join("\n"));
+}
+
+#[test]
+fn bubble_sort_preserves_ordered_effects_on_varied_inputs() {
+    let (code, unoptimized) = (compile_fixture(BUBBLE), compile_fixture_opt(BUBBLE, false));
+    let (reference, _) = with_reference(&code, "sort", REF_BUBBLE);
+    for input in [
+        [1, 2, 3, 4, 5, 6],
+        [6, 5, 4, 3, 2, 1],
+        [7; 6],
+        [5, 3, 9, 1, 7, 2],
+    ] {
+        let run = run(&[]).with("a", 0, &input);
+        let expected = source_effects(&reference, &exec(&reference, "sort", &run));
+        for build in [&code, &unoptimized] {
+            let effects = source_effects(build, &exec(build, "sort", &run));
+            assert_eq!(effects, expected, "input {input:?}");
+            let mut actual = input;
+            for (kind, cell, value) in effects {
+                if kind == AccessKind::DataWrite {
+                    actual[cell.strip_prefix("a+").unwrap().parse::<usize>().unwrap()] = value;
+                }
+            }
+            let mut sorted = input;
+            sorted.sort();
+            assert_eq!(actual, sorted);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

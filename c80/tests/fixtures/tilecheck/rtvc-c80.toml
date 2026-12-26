@@ -1,0 +1,8 @@
+version = 1
+target = "tvc"
+[basic]
+path = "main.bas"
+[[unit]]
+name = "tilecheck"
+path = "tilecheck.c80"
+origin = 0x3000

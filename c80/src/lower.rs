@@ -6,8 +6,8 @@ use super::ast::{AsmClobber, AsmGpr, CallConv};
 use super::diagnostic::{DiagCode, Diagnostic};
 use super::inline_asm::{self, RES_GP, clobber_mask, gpr_mask};
 use super::ir::{
-    BlockId, FuncId, GlobalId, InlineFrame, InlineSite, IrAsmOutKind, IrAsmOutput, IrBinary, IrOp,
-    IrUnary, LocalId, TypedFunction, TypedGlobal, TypedProgram, VReg,
+    BlockId, FuncId, GlobalId, InlineFrame, InlineSite, IrAsmOutKind, IrAsmOutput, IrBinary,
+    IrBlock, IrOp, IrUnary, LocalId, TypedFunction, TypedGlobal, TypedProgram, VReg,
 };
 use super::shift::{self, ShiftKind};
 use super::source::{FileId, IdGen, NodeId, SourceSpan};
@@ -1380,6 +1380,17 @@ fn lower_function(
     let mut alternatives = Vec::new();
     if try_spread {
         alternatives.extend([HomeMode::Spread, HomeMode::Dense]);
+        if !func.strict_registers && func.preserves == 0 && pin_map(func).is_empty() {
+            let (_, local_last) = liveness_fn(func);
+            let addressed = addressed_locals(func);
+            let items: Vec<_> = stable_items(func, func.conv, &local_last)
+                .into_iter()
+                .filter(|(id, _)| !addressed.contains(id))
+                .collect();
+            if matches!(items.as_slice(), [(_, 2), (_, 2), (_, 2)]) {
+                alternatives.extend((0..3).map(HomeMode::ThreeWords));
+            }
+        }
     }
     if try_pairs {
         alternatives.push(HomeMode::PackedPairs);
@@ -1565,7 +1576,7 @@ fn lower_function_with(
             let items_before = lowerer.items.len();
             let strict_before = lowerer.strict_error.is_some();
             let guard_before = lowerer.guard_error.is_some();
-            let step = lowerer.lower_one(func, ops, i, callees, index);
+            let step = lowerer.lower_one(func, block, ops, i, callees, index);
             lowerer.tag_inline_items(items_before);
             if !strict_before {
                 if let Some(d) = lowerer.strict_error.take() {
@@ -2036,6 +2047,9 @@ enum HomeMode {
     /// `LD A,(DE)` and `INC rr` a byte pointer can live in BC or DE and
     /// leave HL to a word accumulator.
     PackedPairs,
+    /// Try one of three word homes in HL so a loop can accumulate in place.
+    /// Keep the other two in DE and BC in declaration order.
+    ThreeWords(usize),
 }
 
 /// Estimated cost of a lowering: approximate T-states, loop blocks 8x.
@@ -2378,11 +2392,142 @@ impl Lowerer<'_> {
     fn lower_one(
         &mut self,
         func: &TypedFunction,
+        block: &IrBlock,
         ops: &[IrOp],
         i: usize,
         _callees: &HashMap<FuncId, CalleeInfo>,
         index: usize,
     ) -> Result<usize, Diagnostic> {
+        // Keep the static base in HL and add the widened byte directly.
+        // H gets the carry from L, giving the same 16-bit wrapped sum as
+        // ADD HL,rr without taking another pair. IR condition values are
+        // materialized or consumed by their own branches, so this address
+        // expression has no incoming flags to preserve.
+        if self.stable
+            && !self.strict
+            && let [
+                IrOp::Cast {
+                    dst: wide,
+                    from: CType::U8,
+                    to: CType::U16,
+                    src,
+                    span,
+                },
+                IrOp::Binary {
+                    dst,
+                    ty: CType::U16,
+                    op: IrBinary::Add,
+                    lhs,
+                    rhs,
+                    ..
+                },
+                rest @ ..,
+            ] = &ops[i..]
+            && rhs == wide
+            && block.origin_of(i) == block.origin_of(i + 1)
+            && ops[i].span().file == ops[i + 1].span().file
+            && self.vreg_loc.get(lhs) == Some(&Loc::Word(Rr::Hl))
+            && self.pair_free(Rr::Hl, Some(Key::V(*lhs)))
+            && let Some(Loc::Byte(byte)) = self.vreg_loc.get(src).copied()
+            && !matches!(byte, R8::H | R8::L)
+            && self.reg_free(R8::A, Some(Key::V(*src)))
+            && (byte != R8::A || vreg_use_count(func, *src) == 1)
+            && vreg_use_count(func, *wide) == 1
+            && vreg_use_count(func, *lhs) == 1
+            && ops[..i].iter().enumerate().any(|(j, op)| {
+                block.origin_of(j) == block.origin_of(i)
+                    && matches!(op, IrOp::AddrGlobal { dst, .. } if dst == lhs)
+            })
+            && rest.iter().any(|op| {
+                matches!(op, IrOp::LoadIndirect { ptr, .. } | IrOp::StoreIndirect { ptr, .. } if ptr == dst)
+            })
+        {
+            let span = span.merge(ops[i + 1].span());
+            self.claim_r8(R8::A, Some(Key::V(*src)), span)?;
+            self.defining.push(Key::V(*lhs));
+            if byte == R8::A {
+                self.emit(Z80Op::AddA(AluSrc::Reg(R8::L)), span);
+            } else {
+                self.emit(Z80Op::Ld8 { dst: R8::A, src: R8::L }, span);
+                self.emit(Z80Op::AddA(AluSrc::Reg(byte)), span);
+            }
+            self.emit(Z80Op::Ld8 { dst: R8::L, src: R8::A }, span);
+            let done = self.aux_label();
+            self.emit(Z80Op::Jr { cc: Some(Cc::Nc), target: done.clone() }, span);
+            self.emit(Z80Op::Inc8(R8::H), span);
+            self.emit_label(&done, span, self.func.id.0);
+            self.bind_vreg(*dst, Loc::Word(Rr::Hl), CType::U16);
+            self.finish_op()?;
+            self.drop_dead_after(index + 1);
+            return Ok(2);
+        }
+        // A one-bit word mask compared with zero only needs the selected byte.
+        // The pair remains intact for any later uses, and restores preserve flags.
+        if !self.strict
+            && self.reg_free(R8::A, None)
+            && i + 3 < ops.len()
+            && (i..i + 4).all(|j| {
+                block.origin_of(j) == block.origin_of(i) && ops[j].span().file == ops[i].span().file
+            })
+            && let (
+                IrOp::Binary {
+                    dst: masked,
+                    ty,
+                    op: IrBinary::BitAnd,
+                    lhs,
+                    rhs,
+                    span,
+                },
+                IrOp::Const {
+                    dst: zero, bits: 0, ..
+                },
+                IrOp::Binary {
+                    dst: test,
+                    op: cmp @ (IrBinary::Eq | IrBinary::Ne),
+                    lhs: cl,
+                    rhs: cr,
+                    ..
+                },
+                IrOp::Branch {
+                    cond,
+                    true_blk,
+                    false_blk,
+                    ..
+                },
+            ) = (&ops[i], &ops[i + 1], &ops[i + 2], &ops[i + 3])
+            && ty.byte_width() == Some(2)
+            && ((*cl == *masked && *cr == *zero) || (*cr == *masked && *cl == *zero))
+            && cond == test
+            && vreg_use_count(func, *masked) == 1
+            && vreg_use_count(func, *zero) == 1
+            && vreg_use_count(func, *test) == 1
+        {
+            let pair_mask = match (self.loc_of(*lhs, *span)?, self.loc_of(*rhs, *span)?) {
+                (Loc::Word(rr), Loc::Imm16(mask)) | (Loc::Imm16(mask), Loc::Word(rr))
+                    if mask.is_power_of_two() =>
+                {
+                    Some((rr, mask))
+                }
+                _ => None,
+            };
+            if let Some((rr, mask)) = pair_mask {
+                let merged_span = (i..i + 4).fold(*span, |s, j| s.merge(ops[j].span()));
+                let span = &merged_span;
+                let (high, low) = rr.halves();
+                let (src, byte_mask) = if mask < 256 {
+                    (low, mask as u8)
+                } else {
+                    (high, (mask >> 8) as u8)
+                };
+                self.claim_r8(R8::A, None, *span)?;
+                self.emit(Z80Op::Ld8 { dst: R8::A, src }, *span);
+                self.emit(Z80Op::And(AluSrc::Imm(byte_mask)), *span);
+                self.restore_homes(*span)?;
+                self.emit_jp_condition(*cmp, *true_blk, *false_blk, *span);
+                self.finish_op()?;
+                return Ok(4);
+            }
+        }
         if i + 1 < ops.len() {
             if let (
                 IrOp::Binary {
@@ -5351,6 +5496,18 @@ impl Lowerer<'_> {
                         weighted_homes(self.func, &items, false, &pinned_regs)
                     }
                 }
+                HomeMode::ThreeWords(hl) => {
+                    let pairs = [
+                        [Rr::Hl, Rr::De, Rr::Bc],
+                        [Rr::De, Rr::Hl, Rr::Bc],
+                        [Rr::De, Rr::Bc, Rr::Hl],
+                    ];
+                    items
+                        .iter()
+                        .zip(pairs[hl])
+                        .map(|(&(id, _), pair)| (id, Loc::Word(pair)))
+                        .collect()
+                }
                 HomeMode::Spread => weighted_homes(self.func, &items, false, &pinned_regs),
                 HomeMode::Dense => weighted_homes_by(self.func, &items, false, true, &pinned_regs),
             }
@@ -6914,6 +7071,24 @@ impl Lowerer<'_> {
             .copied()
             .ok_or_else(|| self.error(span, "compare operand has no type"))?;
         let width = ty.byte_width().unwrap_or(1);
+        if width == 2 && equality && !self.strict && self.reg_free(R8::A, None) {
+            let value = match (self.loc_of(lhs, span)?, self.loc_of(rhs, span)?) {
+                (Loc::Word(rr), Loc::Imm16(0)) | (Loc::Imm16(0), Loc::Word(rr)) => Some(rr),
+                _ => None,
+            };
+            if let Some(rr) = value {
+                let (hi, lo) = rr.halves();
+                self.emit(
+                    Z80Op::Ld8 {
+                        dst: R8::A,
+                        src: hi,
+                    },
+                    span,
+                );
+                self.emit(Z80Op::Or(AluSrc::Reg(lo)), span);
+                return Ok(());
+            }
+        }
         // Equality does not depend on signedness, and it is symmetric: the
         // operand already in A or HL becomes the scratch side.
         let signed = ty.is_signed() && !equality;

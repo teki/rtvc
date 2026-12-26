@@ -640,3 +640,275 @@ void copy(ptr<u8> hl, ptr<u8> de, u16 bc) { cpu::ldir(hl, de, bc); }
         codes(&imp)
     );
 }
+
+#[test]
+fn short_circuit_and_break_do_not_assign_skipped_paths() {
+    for src in [
+        "u8 shorty(bool b) { u8 x; b && ((x = 7) == 7); return x; }",
+        "u8 early(bool b) { u8 x; do { if (b) break; x = 7; } while (false); return x; }",
+    ] {
+        let result = compile_src(src);
+        assert_eq!(
+            codes(&result),
+            ["ty-use-before-assign"],
+            "{src}: {:?}",
+            result.diagnostics
+        );
+        assert!(result.program.is_none());
+        assert!(result.code.is_none());
+    }
+}
+
+#[test]
+fn definite_assignment_follows_condition_edges() {
+    for src in [
+        "u8 f(bool b) { u8 x; if (b && ((x = 7) == 7)) return x; return 0; }",
+        "u8 f(bool b) { u8 x; if (!(b || ((x = 7) != 7))) return x; return 0; }",
+        "u8 f() { u8 x; while ((x = 7) == 0) {} return x; }",
+        "u8 f(bool b) { u8 x; for (;;) { x = 7; break; } return x; }",
+    ] {
+        ok(src);
+    }
+    for src in [
+        "u8 f(bool b) { u8 x; b || ((x = 7) == 7); return x; }",
+        "u8 f(bool b) { u8 x; do { if (b) continue; x = 7; } while (x == 0); return x; }",
+        "u8 f(bool b) { u8 x; for (; b; x = x + 1) { if (b) continue; x = 1; } return 0; }",
+    ] {
+        let result = compile_src(src);
+        assert!(
+            codes(&result).contains(&"ty-use-before-assign"),
+            "{src}: {:?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn definite_assignment_nested_loops_and_terminated_paths() {
+    for src in [
+        "u8 f(bool b) { u8 x; if (b) return 1; else x = 7; return x; }",
+        "u8 f(bool b) { u8 x; do { x = 7; if (b) break; } while (false); return x; }",
+        "u8 f() { u8 x = 7; { u8 x = 1; } return x; }",
+        "u8 f() { u8 x; do { return 7; } while (x == 0); }",
+        "u8 f() { u8 x; for (;; x = x + 1) { return 7; } }",
+    ] {
+        ok(src);
+    }
+    for src in [
+        "u8 f(bool b) { u8 x; if (b) x = 7; else { u8 x = 1; } return x; }",
+        "u8 f(bool b) { u8 x; do { if (b) { do { break; } while (false); break; } x = 7; } while (false); return x; }",
+    ] {
+        let result = compile_src(src);
+        assert_eq!(
+            codes(&result),
+            ["ty-use-before-assign"],
+            "{src}: {:?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn constants_and_typed_indexes_are_checked() {
+    for src in [
+        "u8 g; u8 a = (g = 7);",
+        "u8 f(u8 x) { const u8 k = x; return k; }",
+        "u8 a[2]; u8 f() { return a[1+1]; }",
+        "u8 a[2]; u8 f() { return a[u8(2)]; }",
+        "const u8 n = 2; u8 a[2]; u8 f() { return a[n]; }",
+    ] {
+        let result = compile_src(src);
+        assert!(result.has_errors(), "{src}");
+        assert!(result.program.is_none() && result.code.is_none());
+    }
+}
+
+#[test]
+fn typed_bounds_and_constant_scope() {
+    for src in [
+        "u8 a[2]; u8 f() { const u8 n = 2; return a[n]; }",
+        "u8 a[2]; u8 f() { a[u8(2)] = 1; return 0; }",
+        "u8 a[2]; ptr<u8> f() { return &a[1+1]; }",
+        "u8 a[2]; u8 f() { return a[-1]; }",
+        "u8 a[2]; u8 f() { return a[i8(255)]; }",
+        "struct S { u8 a[2]; }; S s; u8 f() { return s.a[u8(2)]; }",
+        "struct S { u8 a[2]; }; S s; void f() { s.a[u8(2)] = 1; }",
+        "struct S { u8 a[2]; }; S s; ptr<u8> p = &s.a[u8(2)];",
+        "str s = \"hi\"; u8 f() { const u8 n = 2; return s[n]; }",
+        "u8 f() { return \"hi\"[u8(2)]; }",
+    ] {
+        let result = compile_src(src);
+        assert!(
+            codes(&result) == ["ty-literal-range"],
+            "{src}: {:?}",
+            result.diagnostics
+        );
+        assert!(result.program.is_none() && result.code.is_none());
+        assert!(result.diagnostics.iter().all(|d| d.span.start < d.span.end));
+    }
+    for src in [
+        "u8 f() { const u8 a = 1; const u8 b = a + 1; return b; }",
+        "u8 a[2]; u8 f(u8 i) { return a[i]; }",
+        "u8 a[2]; u8 f() { return a[u8(255) + u8(1)]; }",
+        "u8 a[2]; u8 f() { return a[0] + a[1]; }",
+        "u8 f(ptr<u8> p) { return p[i8(-1)]; }",
+        "u8 g; ptr<u8> p = &g;",
+    ] {
+        let result = compile_src(src);
+        assert!(!result.has_errors(), "{src}: {:?}", result.diagnostics);
+    }
+}
+
+#[test]
+fn invalid_local_constants_are_diagnosed() {
+    for src in [
+        "u8 f() { const u8 a; return a; }",
+        "u8 f() { const u8 a = a; return a; }",
+        "u8 g; u8 f() { const u8 a = g; return a; }",
+        "u8 g() { return 1; } u8 f() { const u8 a = g(); return a; }",
+        "u8 f() { const u8 a = 1; a = 2; return a; }",
+        "u8 f() { const u8 a = 1; ptr<u8> p = &a; return 0; }",
+    ] {
+        let result = compile_src(src);
+        assert!(result.has_errors(), "{src}");
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|d| d.is_error() && d.span.end > d.span.start),
+            "{src}: {:?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn invalid_local_constants_report_the_primary_error() {
+    for (src, expected) in [
+        (
+            "u8 f(u8 n) { const u8 x = n; return x; }",
+            &[(DiagCode::TyMismatch, "n")][..],
+        ),
+        (
+            "u8 f() { u8 n = 1; const u8 x = n + 1; return x; }",
+            &[(DiagCode::TyMismatch, "n + 1")],
+        ),
+        (
+            "u8 g; u8 f() { const u8 x = g; return x; }",
+            &[(DiagCode::TyMismatch, "g")],
+        ),
+        (
+            "u8 g() { return 1; } u8 f() { const u8 x = g(); return x; }",
+            &[(DiagCode::TyMismatch, "g()")],
+        ),
+        (
+            "u8 f() { u8 n; const u8 x = n; return x; }",
+            &[(DiagCode::TyUseBeforeAssign, "n")],
+        ),
+        (
+            "u8 f() { const u8 x = missing; return x; }",
+            &[(DiagCode::TyUnresolvedName, "missing")],
+        ),
+        (
+            "u8 f() { const u8 x = x; return x; }",
+            &[(DiagCode::TyMismatch, "x")],
+        ),
+        (
+            "u8 f() { const u8 x; return x; }",
+            &[(DiagCode::TyMismatch, "const u8 x;")],
+        ),
+        (
+            "u8 f() { const u8 x = 1; x = 2; return x; }",
+            &[(DiagCode::TyAssignConst, "x")],
+        ),
+        (
+            "u8 f(u8 n) { const u8 x = n; u8 y = x; u8 z = x; return missing; }",
+            &[
+                (DiagCode::TyMismatch, "n"),
+                (DiagCode::TyUnresolvedName, "missing"),
+            ],
+        ),
+    ] {
+        for optimize in [false, true] {
+            let result = compile(CompileInput {
+                files: vec![SourceInput {
+                    name: "test.c80",
+                    text: src,
+                }],
+                origin: DEFAULT_CODE_ORIGIN,
+                optimize,
+                target: C80Target::GenericZ80,
+            });
+            let errors: Vec<_> = result
+                .diagnostics
+                .iter()
+                .filter(|d| d.is_error())
+                .map(|d| (d.code, &src[d.span.start as usize..d.span.end as usize]))
+                .collect();
+            assert_eq!(errors, expected, "{src}: {:?}", result.diagnostics);
+            assert!(result.program.is_none() && result.code.is_none());
+        }
+    }
+}
+
+#[test]
+fn unreachable_loop_expressions_still_check_names_and_types() {
+    for optimize in [false, true] {
+        for (src, code, at) in [
+            (
+                "u8 test() { do { break; } while (missing); return 0; }",
+                "ty-unresolved-name",
+                "missing",
+            ),
+            (
+                "u8 test() { do { return 0; } while (missing); }",
+                "ty-unresolved-name",
+                "missing",
+            ),
+            (
+                "u8 update() { for (;; missing()) { break; } return 0; }",
+                "ty-unresolved-name",
+                "missing",
+            ),
+            (
+                "u8 update() { for (;; missing()) { return 0; } }",
+                "ty-unresolved-name",
+                "missing",
+            ),
+            (
+                "u8 f() { do { break; } while (u8(1)); return 0; }",
+                "ty-mismatch",
+                "u8(1)",
+            ),
+            (
+                "u8 f() { for (u8 i = 0;; i = true) { break; } return 0; }",
+                "ty-mismatch",
+                "true",
+            ),
+            (
+                "u8 f() { u8 x; for (;; x = 1) { break; } return x; }",
+                "ty-use-before-assign",
+                "x",
+            ),
+        ] {
+            let result = compile(CompileInput {
+                files: vec![SourceInput {
+                    name: "test.c80",
+                    text: src,
+                }],
+                origin: DEFAULT_CODE_ORIGIN,
+                optimize,
+                target: C80Target::GenericZ80,
+            });
+            assert_eq!(codes(&result), [code], "{src}: {:?}", result.diagnostics);
+            let span = result
+                .diagnostics
+                .iter()
+                .find(|d| d.is_error())
+                .unwrap()
+                .span;
+            assert_eq!(&src[span.start as usize..span.end as usize], at, "{src}");
+            assert!(result.program.is_none() && result.code.is_none(), "{src}");
+        }
+    }
+}
