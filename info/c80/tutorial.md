@@ -72,8 +72,37 @@ next.
 - `+` and `-` wrap at width. `return 255 + 1` in a `u8` function is `0`.
 - Untyped literals take the assignment or return context if they fit.
   `-32768` is a valid `i16`. `bool b = 1` is not; use `bool(1)`.
-- Locals have no implicit init. File-scope `const` needs a compile-time
-  initializer and has no storage.
+- Locals have no implicit init.
+
+Both file-scope and local constants need a compile-time initializer and
+take no storage. A local constant can use an earlier constant. Here
+`next_column()` returns 13.
+
+```c80
+u8 next_column() {
+    const u8 column = 12;
+    const u8 next = column + 1;
+    return next;
+}
+```
+
+If the column comes from a parameter, use an ordinary local for the
+computed value. A read from a mutable global or a function call also
+requires a runtime initializer.
+
+```c80 error=ty-mismatch
+u8 next_column(u8 column) {
+    const u8 next = column + 1;
+    return next;
+}
+```
+
+```text output
+error ty-mismatch: const initializer must be a compile-time value
+```
+
+Change the declaration to `u8 next = column + 1;` to compute it on
+each call.
 
 ## 3. Shifts
 
@@ -128,6 +157,54 @@ does not run. In a condition, `&&`, `||`, `!` and comparisons compile to
 jumps: `if (a < 10 && b != 0)` is `CP 10 / JR NC,...` followed by the test of
 `b`, with no 0/1 built. A comparison or `&&` used as a value
 (`bool t = a < b;`) is built in `A` as 1 or 0.
+
+In `pick`, reaching `return value` inside the branch means the right-hand
+side ran and assigned `value`. `pick(true)` returns 7 and
+`pick(false)` returns 0.
+
+```c80
+u8 pick(bool ready) {
+    u8 value;
+    if (ready && ((value = 7) == 7)) {
+        return value;
+    }
+    return 0;
+}
+```
+
+Moving the read after the condition exposes the path where `ready` is
+false and `value` is unassigned.
+
+```c80 error=ty-use-before-assign
+u8 pick(bool ready) {
+    u8 value;
+    ready && ((value = 7) == 7);
+    return value;
+}
+```
+
+A condition known to the compiler can rule out a path. `ready` is always
+true below, so the short-circuit expression assigns `value` before the
+read. In `loop_exit`, the only path out of the loop goes through the
+assignment and the `break`. These functions return 3 and 7.
+
+```c80
+u8 always_pick() {
+    const bool ready = true;
+    u8 value;
+    ready && ((value = 3) == 3);
+    return value;
+}
+
+u8 loop_exit() {
+    u8 value;
+    while (true) {
+        value = 7;
+        break;
+    }
+    return value;
+}
+```
 
 Globals sit in source order with functions, not in a separate section. Each
 load or store of a mutable global is emitted; the compiler does not fold
@@ -190,6 +267,54 @@ pointer `ptr<u8> mid = &buf[4];` and a small address table; see
   Owned string payloads are immutable. Passing `"xy"` to a `str` parameter
   places an anonymous literal after the caller.
 
+A typed constant index uses its computed value. `read(1)` returns 22 and
+`read_wrapped()` returns 11 because the `u8` addition wraps to zero.
+The caller supplies an in-range index to `read` because variable indexes
+have no runtime bounds check.
+
+```c80
+u8 scores[2] = {11, 22};
+
+u8 read(u8 index) {
+    return scores[index];
+}
+
+u8 read_wrapped() {
+    return scores[u8(255) + u8(1)];
+}
+```
+
+Replacing the index with `u8(2)` gives a diagnostic at the index.
+The same check applies to writes and address-of on arrays, including
+array fields. String reads are checked when the payload length is known.
+
+```c80 error=ty-literal-range
+u8 scores[2] = {11, 22};
+
+u8 read_past_end() {
+    return scores[u8(2)];
+}
+```
+
+When the base and index both have effects, C80 evaluates the base first.
+Here `base()` sets `selected` before the subscript reads it, so
+`read_selected()` returns 22.
+
+```c80
+u8 scores[2] = {11, 22};
+u8 selected;
+
+ptr<u8> base() {
+    selected = 1;
+    return &scores[0];
+}
+
+u8 read_selected() {
+    selected = 0;
+    return base()[selected];
+}
+```
+
 ## 8. Packed structs, `for`, `do`, and compound assignment
 
 Source: [structs.c80](structs.c80). Listing: [expected/structs.asm](expected/structs.asm).
@@ -203,6 +328,30 @@ empty structs are rejected. `.` and `->` are ordinary lvalues.
 
 `for (init; cond; update)`: an empty condition is true; `continue` runs
 `update` then the condition. `do { } while (cond);` always runs the body once.
+
+A `break` skips the update. In `first()`, the update's `i++` is valid
+because `i` is in scope, and the final value of `count` is 1.
+
+```c80
+u8 first() {
+    u8 count = 0;
+    for (u8 i = 0; i < 2; i++) {
+        count++;
+        break;
+    }
+    return count;
+}
+```
+
+The compiler still checks names and types in a skipped expression. Here
+`missing` is an unresolved name in the `do` condition.
+
+```c80 error=ty-unresolved-name
+u8 first() {
+    do { break; } while (missing);
+    return 0;
+}
+```
 
 Compound assignment (`+= -= &= |= ^= <<= >>=`) evaluates the destination
 address once. Pointers allow only `+=`/`-=`, stepping one element. Prefix
@@ -228,6 +377,16 @@ fixed when the program is linked:
 | `&global.field` | `ptr<u16> score = &cfg.score;` | `DW G135_CFG+1` |
 | `&array[K].field` | `&sprites[1].frame` | `DW G84_SPRITES+6` |
 | `&unit::global` | `ptr<u8> p = &lib::tab[2];` | label from the other unit |
+
+An initializer can point forward to an array whose length is computed.
+In a standalone or project build, `read()` returns 22 and `second` holds
+the array's address plus one.
+
+```c80
+ptr<u8> second = &values[1];
+u8 values[1 + 1] = {11, 22};
+u8 read() { return *second; }
+```
 
 `K` is a constant inside the array. The result is typed exactly like the
 same `&` in code, so `ptr<T>(...)` reinterprets it and `u16(...)` stores it
@@ -567,6 +726,12 @@ symbols of an imported unit. `project` is a reserved builtin namespace:
 table is present. List a constants-only unit **before** units that import it
 so `pub const` values are available during checking.
 
+An exported array can be used before its provider in the manifest. Put
+`pub u8 tab[1 + 1] = {11, 22};` in `lib.c80`. In `main.c80`, write
+`import lib;` and `u8 read() { return lib::tab[1]; }`. Give the two units
+fixed origins such as `8100H` and `8000H`. The read returns 22 in either
+manifest order.
+
 ASM units have no C80 prologue. `@{unit::export}` and `@{project::…}` are
 replaced outside quotes and comments. `exports = ["start"]` marks the labels
 other units may reference. `stack_extra` is a trusted extra-stack bound for
@@ -758,6 +923,18 @@ in generated code with the compiler's proven stack bound for `run`. The
 same file plays Pong: it serves with Space, moves the paddle with the
 joystick, and checks every byte of video RAM against the game's paddle and
 ball positions.
+
+For a smaller end-to-end example, the
+[tile update workload](../../c80/tests/fixtures/tilecheck/README.md) fills
+eight tiles with 0 through 7 and adds three to tiles 2 through 5. The
+expected tiles are `0, 1, 5, 6, 7, 8, 6, 7`, which sum to 40. The test
+checks the ordered writes on the bare Z80 and the final tiles and checksum
+on the TVC. Run it from the repository root to see the code size, stack use
+and per-loop timings for both builds.
+
+```bash
+cargo test -p rtvc-c80 --test tvc tilecheck -- --nocapture
+```
 
 ## 22. When the compiler says no
 

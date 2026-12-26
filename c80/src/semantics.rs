@@ -36,6 +36,7 @@ pub struct ProjectBuiltins<'a> {
 #[derive(Debug, Clone, Default)]
 pub struct UnitExports {
     pub symbols: HashMap<String, ExportedSymbol>,
+    pub constants_visible: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -49,10 +50,12 @@ pub enum ExportedSymbol {
     },
     Value {
         id: GlobalId,
-        ty: CType,
+        /// Array types are published only after their lengths are checked.
+        ty: Option<CType>,
         is_pub: bool,
         is_const: bool,
         bits: Option<u16>,
+        str_len: Option<u8>,
     },
 }
 
@@ -65,17 +68,44 @@ impl ExportedSymbol {
 }
 
 pub fn analyze_unit(unit: &TranslationUnit, diagnostics: &mut Vec<Diagnostic>) -> TypedProgram {
-    analyze_unit_in_project(unit, "", None, None, diagnostics).0
+    let mut analyzer = new_analyzer("", None, None, diagnostics);
+    analyzer.collect(unit);
+    let prepared = analyzer.prepare_declarations(unit);
+    // A failed array has no type for its consumers. An invalid scalar
+    // constant can remain unavailable while independent items are checked.
+    if unit.items.iter().any(|item| {
+        matches!(item, Item::Decl(decl)
+            if decl.array_len.is_some() && !prepared.contains_key(&decl.id))
+    }) {
+        return TypedProgram {
+            structs: analyzer.structs,
+            globals: Vec::new(),
+            functions: Vec::new(),
+        };
+    }
+    // Preparation makes checked array types available immediately. Const
+    // values are installed as check_unit reaches their declarations.
+    for symbol in analyzer.symbols.values_mut() {
+        symbol.const_bits = None;
+    }
+    let program = analyzer.check_unit(unit, prepared);
+    analyzer.check_recursion();
+    program
 }
 
-pub fn analyze_unit_in_project(
-    unit: &TranslationUnit,
+pub enum PreparedGlobal {
+    Array(CType),
+    Const(TypedGlobal),
+    InvalidConst,
+}
+
+fn new_analyzer<'a>(
     unit_name: &str,
-    exports: Option<&HashMap<String, UnitExports>>,
-    builtins: Option<ProjectBuiltins<'_>>,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> (TypedProgram, Vec<(String, String, SourceSpan)>) {
-    let mut analyzer = Analyzer {
+    exports: Option<&'a HashMap<String, UnitExports>>,
+    builtins: Option<ProjectBuiltins<'a>>,
+    diagnostics: &'a mut Vec<Diagnostic>,
+) -> Analyzer<'a> {
+    Analyzer {
         diagnostics,
         symbols: HashMap::new(),
         func_ids: HashMap::new(),
@@ -95,39 +125,61 @@ pub fn analyze_unit_in_project(
         struct_ids: HashMap::new(),
         pending_structs: HashMap::new(),
         layouting: HashSet::new(),
-    };
-    analyzer.collect(unit);
-    let program = analyzer.check_unit(unit);
-    let calls = analyzer.calls.clone();
-    if exports.is_none() {
-        analyzer.check_recursion();
     }
-    (program, calls)
 }
 
-pub fn collect_exports(unit: &TranslationUnit, diagnostics: &mut Vec<Diagnostic>) -> UnitExports {
-    let mut analyzer = Analyzer {
-        diagnostics,
-        symbols: HashMap::new(),
-        func_ids: HashMap::new(),
-        calls: Vec::new(),
-        next_vreg: 1,
-        next_block: 1,
-        next_anon: 0,
-        anon_globals: Vec::new(),
-        static_scopes: None,
-        static_relocs: Vec::new(),
-        str_lens: HashMap::new(),
-        imports: HashSet::new(),
-        unit_name: String::new(),
-        exports: None,
-        builtins: None,
-        structs: Vec::new(),
-        struct_ids: HashMap::new(),
-        pending_structs: HashMap::new(),
-        layouting: HashSet::new(),
-    };
+pub fn prepare_project_declarations(
+    unit: &TranslationUnit,
+    unit_name: &str,
+    exports: &HashMap<String, UnitExports>,
+    builtins: ProjectBuiltins<'_>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> HashMap<NodeId, PreparedGlobal> {
+    let mut analyzer = new_analyzer(unit_name, Some(exports), Some(builtins), diagnostics);
     analyzer.collect(unit);
+    analyzer.prepare_declarations(unit)
+}
+
+pub fn analyze_unit_in_project(
+    unit: &TranslationUnit,
+    unit_name: &str,
+    exports: &HashMap<String, UnitExports>,
+    builtins: ProjectBuiltins<'_>,
+    prepared: HashMap<NodeId, PreparedGlobal>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> (TypedProgram, Vec<(String, String, SourceSpan)>) {
+    // Collection was diagnosed during declaration preparation. Reconstruct
+    // the local symbol table without duplicating those diagnostics.
+    let mut collection_diagnostics = Vec::new();
+    let mut analyzer = new_analyzer(
+        unit_name,
+        Some(exports),
+        Some(builtins),
+        &mut collection_diagnostics,
+    );
+    analyzer.collect(unit);
+    for sym in analyzer.symbols.values_mut() {
+        if let Some(PreparedGlobal::Array(ty)) = prepared.get(&sym.id) {
+            sym.ty = *ty;
+        }
+    }
+    analyzer.diagnostics = diagnostics;
+    let program = analyzer.check_unit(unit, prepared);
+    (program, analyzer.calls)
+}
+
+pub fn collect_exports(unit: &TranslationUnit) -> UnitExports {
+    let mut diagnostics = Vec::new();
+    let mut analyzer = new_analyzer("", None, None, &mut diagnostics);
+    analyzer.collect(unit);
+    let arrays: HashSet<_> = unit
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Decl(decl) if decl.array_len.is_some() => Some(decl.id),
+            _ => None,
+        })
+        .collect();
     let mut symbols = HashMap::new();
     for (name, sym) in &analyzer.symbols {
         match &sym.kind {
@@ -148,28 +200,38 @@ pub fn collect_exports(unit: &TranslationUnit, diagnostics: &mut Vec<Diagnostic>
                     name.clone(),
                     ExportedSymbol::Value {
                         id: GlobalId(sym.id),
-                        ty: sym.ty,
+                        ty: (!arrays.contains(&sym.id)).then_some(sym.ty),
                         is_pub: sym.is_pub,
                         is_const: sym.is_const,
                         bits: None,
+                        str_len: analyzer.str_lens.get(&sym.id).copied(),
                     },
                 );
             }
             SymbolKind::Struct => {}
         }
     }
-    UnitExports { symbols }
+    UnitExports {
+        symbols,
+        constants_visible: false,
+    }
 }
 
-pub fn apply_const_bits(exports: &mut UnitExports, program: &TypedProgram) {
-    for global in &program.globals {
-        if !global.is_const {
+pub fn apply_prepared_exports(
+    exports: &mut UnitExports,
+    prepared: &HashMap<NodeId, PreparedGlobal>,
+) {
+    for symbol in exports.symbols.values_mut() {
+        let ExportedSymbol::Value { id, ty, bits, .. } = symbol else {
             continue;
-        }
-        if let Some(ExportedSymbol::Value { bits, .. }) = exports.symbols.get_mut(&global.name) {
-            *bits = global.init;
+        };
+        match prepared.get(&id.0) {
+            Some(PreparedGlobal::Array(array_ty)) => *ty = Some(*array_ty),
+            Some(PreparedGlobal::Const(global)) => *bits = global.init,
+            Some(PreparedGlobal::InvalidConst) | None => {}
         }
     }
+    exports.constants_visible = true;
 }
 
 pub fn check_call_graph(calls: &[(String, String, SourceSpan)], diagnostics: &mut Vec<Diagnostic>) {
@@ -230,6 +292,7 @@ enum QSym {
         ty: CType,
         is_const: bool,
         bits: Option<u16>,
+        str_len: Option<u8>,
     },
 }
 
@@ -275,7 +338,10 @@ struct FnCtx {
     blocks: Vec<IrBlock>,
     current: BlockId,
     loop_stack: Vec<LoopCtx>,
+    /// Structural fallthrough for statement checking and IR construction.
     reachable: bool,
+    /// No execution reaches this block, given the known condition values.
+    impossible: bool,
     owner_span: SourceSpan,
     /// Pinned locals: (block, op count) where the scope starts and ends.
     pin_marks: HashMap<NodeId, PinMarks>,
@@ -303,6 +369,7 @@ struct LocalBind {
     #[allow(dead_code)]
     span: SourceSpan,
     is_const: bool,
+    const_bits: Option<u16>,
     #[allow(dead_code)]
     is_param: bool,
     /// Pinned register (`name @ reg`).
@@ -314,8 +381,50 @@ struct LocalBind {
 struct LoopCtx {
     break_blk: BlockId,
     continue_blk: BlockId,
-    #[allow(dead_code)]
-    assigned_at_entry: HashSet<NodeId>,
+    breaks: Vec<AssignmentEdge>,
+    continues: Vec<AssignmentEdge>,
+}
+
+type AssignmentEdge = Option<HashSet<NodeId>>;
+type ConditionEdges = (AssignmentEdge, AssignmentEdge);
+
+impl FnCtx {
+    fn assignment_edge(&self) -> AssignmentEdge {
+        (self.reachable && !self.impossible).then(|| self.assigned.clone())
+    }
+
+    fn enter_edge(&mut self, edge: AssignmentEdge, fallback: &HashSet<NodeId>) {
+        self.impossible = edge.is_none();
+        self.assigned = edge.unwrap_or_else(|| fallback.clone());
+    }
+
+    fn condition_edges(&self, bits: Option<u16>) -> ConditionEdges {
+        let edge = self.assignment_edge();
+        match bits {
+            Some(0) => (None, edge),
+            Some(_) => (edge, None),
+            None => (edge.clone(), edge),
+        }
+    }
+}
+
+fn merge_assigned(edges: impl IntoIterator<Item = HashSet<NodeId>>) -> Option<HashSet<NodeId>> {
+    edges.into_iter().reduce(|mut a, b| {
+        a.retain(|id| b.contains(id));
+        a
+    })
+}
+
+fn join_short_circuit(
+    op: BinaryOp,
+    skipped: AssignmentEdge,
+    (yes, no): ConditionEdges,
+) -> ConditionEdges {
+    if op == BinaryOp::And {
+        (yes, merge_assigned(skipped.into_iter().chain(no)))
+    } else {
+        (merge_assigned(skipped.into_iter().chain(yes)), no)
+    }
 }
 
 #[derive(Clone)]
@@ -718,6 +827,15 @@ impl<'a> Analyzer<'a> {
                     } else {
                         SymbolKind::Global
                     };
+                    if ty == CType::Str
+                        && let Some(Expr {
+                            kind: ExprKind::String(bytes),
+                            ..
+                        }) = &decl.init
+                        && let Ok(len) = u8::try_from(bytes.len())
+                    {
+                        self.str_lens.insert(decl.id, len);
+                    }
                     self.symbols.insert(
                         decl.name.name.clone(),
                         Symbol {
@@ -770,17 +888,68 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn check_unit(&mut self, unit: &TranslationUnit) -> TypedProgram {
+    fn prepare_declarations(&mut self, unit: &TranslationUnit) -> HashMap<NodeId, PreparedGlobal> {
+        let mut prepared = HashMap::new();
+        for item in &unit.items {
+            let Item::Decl(decl) = item else { continue };
+            let Some(sym) = self
+                .symbols
+                .get(&decl.name.name)
+                .filter(|sym| sym.id == decl.id && sym.ty != CType::Void)
+            else {
+                continue;
+            };
+            if let Some(len) = &decl.array_len {
+                let elem = match sym.ty {
+                    CType::Array(arr) => arr.elem.to_ctype(),
+                    ty => ty,
+                };
+                if let Some(ty) = self.resolve_array_type(decl, elem, len) {
+                    if let Some(sym) = self.symbols.get_mut(&decl.name.name) {
+                        sym.ty = ty;
+                    }
+                    prepared.insert(decl.id, PreparedGlobal::Array(ty));
+                }
+            } else if decl.is_const {
+                let value = self
+                    .check_global(decl, None)
+                    .map_or(PreparedGlobal::InvalidConst, PreparedGlobal::Const);
+                prepared.insert(decl.id, value);
+            }
+        }
+        prepared
+    }
+
+    fn check_unit(
+        &mut self,
+        unit: &TranslationUnit,
+        mut prepared: HashMap<NodeId, PreparedGlobal>,
+    ) -> TypedProgram {
         let mut globals = Vec::new();
         let mut functions = Vec::new();
         for item in &unit.items {
             match item {
                 Item::Struct(_) => {}
-                Item::Decl(decl) => {
-                    if let Some(g) = self.check_global(decl) {
-                        globals.push(g);
+                Item::Decl(decl) => match prepared.remove(&decl.id) {
+                    Some(PreparedGlobal::Const(global)) => {
+                        if let Some(sym) = self.symbols.get_mut(&decl.name.name) {
+                            sym.const_bits = global.init;
+                        }
+                        globals.push(global);
                     }
-                }
+                    Some(PreparedGlobal::InvalidConst) => {}
+                    array => {
+                        let array_ty = array.map(|entry| match entry {
+                            PreparedGlobal::Array(ty) => ty,
+                            PreparedGlobal::Const(_) | PreparedGlobal::InvalidConst => {
+                                unreachable!()
+                            }
+                        });
+                        if let Some(global) = self.check_global(decl, array_ty) {
+                            globals.push(global);
+                        }
+                    }
+                },
                 Item::Function(func) => {
                     functions.push(self.check_function(func));
                     globals.extend(self.anon_globals.drain(..));
@@ -795,53 +964,63 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn check_global(&mut self, decl: &VarDecl) -> Option<TypedGlobal> {
-        let mut ty = self.type_of(&decl.ty);
-        let mut extra = Vec::new();
-        if let Some(len_expr) = &decl.array_len {
-            let Some(len) = self.eval_const_expr(len_expr, Some(CType::U16)) else {
+    fn resolve_array_type(&mut self, decl: &VarDecl, ty: CType, len_expr: &Expr) -> Option<CType> {
+        let before = self.diagnostics.len();
+        let Some(len) = self.eval_const_expr(len_expr, Some(CType::U16)) else {
+            if !self.diagnostics[before..].iter().any(Diagnostic::is_error) {
                 self.emit(
                     DiagCode::TyMismatch,
                     len_expr.span,
                     "array length must be a compile-time integer",
                 );
-                return None;
-            };
-            if len == 0 {
-                self.emit(
-                    DiagCode::TyLiteralRange,
-                    len_expr.span,
-                    "array length must be at least 1",
-                );
-                return None;
             }
-            let Some(elem) = ArrayElem::from_ctype(ty) else {
-                self.emit(
-                    DiagCode::TyMismatch,
-                    decl.ty.span,
-                    "arrays of this element type are not supported",
-                );
-                return None;
+            return None;
+        };
+        if len == 0 {
+            self.emit(
+                DiagCode::TyLiteralRange,
+                len_expr.span,
+                "array length must be at least 1",
+            );
+            return None;
+        }
+        let Some(elem) = ArrayElem::from_ctype(ty) else {
+            self.emit(
+                DiagCode::TyMismatch,
+                decl.ty.span,
+                "arrays of this element type are not supported",
+            );
+            return None;
+        };
+        let Some(stride) = elem.stride(&self.structs) else {
+            self.emit(
+                DiagCode::TyMismatch,
+                decl.ty.span,
+                "array element type is incomplete",
+            );
+            return None;
+        };
+        let size = u32::from(stride) * u32::from(len);
+        if size > 65535 {
+            self.emit(
+                DiagCode::TyLiteralRange,
+                decl.span,
+                "array is larger than 65535 bytes",
+            );
+            return None;
+        }
+        Some(CType::Array(ArrayType { elem, len }))
+    }
+
+    fn check_global(&mut self, decl: &VarDecl, array_ty: Option<CType>) -> Option<TypedGlobal> {
+        let mut ty = self.type_of(&decl.ty);
+        let mut extra = Vec::new();
+        if let Some(len_expr) = &decl.array_len {
+            ty = match array_ty {
+                Some(ty) => ty,
+                None => self.resolve_array_type(decl, ty, len_expr)?,
             };
-            let Some(stride) = elem.stride(&self.structs) else {
-                self.emit(
-                    DiagCode::TyMismatch,
-                    decl.ty.span,
-                    "array element type is incomplete",
-                );
-                return None;
-            };
-            let size = u32::from(stride) * u32::from(len);
-            if size > 65535 {
-                self.emit(
-                    DiagCode::TyLiteralRange,
-                    decl.span,
-                    "array is larger than 65535 bytes",
-                );
-                return None;
-            }
-            ty = CType::Array(ArrayType { elem, len });
-            extra = vec![0; size as usize];
+            extra = vec![0; usize::from(ty.storage_size(&self.structs)?)];
         } else if let CType::Struct(id) = ty {
             let Some(def) = self.structs.iter().find(|s| s.id == id) else {
                 self.emit(
@@ -947,11 +1126,11 @@ impl<'a> Analyzer<'a> {
                     Some(0)
                 }
                 None => {
-                    if decl.is_const {
+                    if !mentions_addr_of(expr) {
                         self.emit(
                             DiagCode::TyMismatch,
                             expr.span,
-                            "const initializer must be a compile-time value",
+                            "static initializer must be a compile-time value",
                         );
                     }
                     None
@@ -1147,6 +1326,7 @@ impl<'a> Analyzer<'a> {
             current: entry,
             loop_stack: Vec::new(),
             reachable: true,
+            impossible: false,
             owner_span: func.span,
             pin_marks: HashMap::new(),
             preserves: 0,
@@ -1187,6 +1367,7 @@ impl<'a> Analyzer<'a> {
                 ty,
                 span: param.name.span,
                 is_const: false,
+                const_bits: None,
                 is_param: true,
                 pin,
                 static_key: None,
@@ -1207,7 +1388,7 @@ impl<'a> Analyzer<'a> {
         }
         self.check_block_stmts(&mut ctx, &func.body);
         if ctx.reachable {
-            if ret == CType::Void {
+            if ret == CType::Void || ctx.impossible {
                 self.emit_op(
                     &mut ctx,
                     IrOp::Return {
@@ -1409,7 +1590,9 @@ impl<'a> Analyzer<'a> {
             Stmt::DoWhile(stmt) => self.check_do_while(ctx, stmt),
             Stmt::Return(ret) => self.check_return(ctx, ret),
             Stmt::Break { span, .. } => {
-                if let Some(loop_ctx) = ctx.loop_stack.last() {
+                let edge = ctx.assignment_edge();
+                if let Some(loop_ctx) = ctx.loop_stack.last_mut() {
+                    loop_ctx.breaks.push(edge);
                     let target = loop_ctx.break_blk;
                     self.emit_op(
                         ctx,
@@ -1424,7 +1607,9 @@ impl<'a> Analyzer<'a> {
                 }
             }
             Stmt::Continue { span, .. } => {
-                if let Some(loop_ctx) = ctx.loop_stack.last() {
+                let edge = ctx.assignment_edge();
+                if let Some(loop_ctx) = ctx.loop_stack.last_mut() {
+                    loop_ctx.continues.push(edge);
                     let target = loop_ctx.continue_blk;
                     self.emit_op(
                         ctx,
@@ -1883,7 +2068,7 @@ impl<'a> Analyzer<'a> {
         let loaded = match &dest {
             AsmDest::Local(local) => {
                 if let Some(bind) = lookup_local_id(&ctx.scopes, *local) {
-                    if !bind.is_const && !ctx.assigned.contains(&local.0) {
+                    if !bind.is_const && !ctx.impossible && !ctx.assigned.contains(&local.0) {
                         self.unassigned(
                             ctx,
                             local.0,
@@ -1979,6 +2164,7 @@ impl<'a> Analyzer<'a> {
             ty,
             span: decl.name.span,
             is_const: decl.is_const,
+            const_bits: None,
             is_param: false,
             pin,
             static_key: None,
@@ -1987,6 +2173,54 @@ impl<'a> Analyzer<'a> {
             .last_mut()
             .unwrap()
             .insert(decl.name.name.clone(), bind);
+        if decl.is_const {
+            let bits = if let Some(init) = &decl.init {
+                let mut dummy = self.const_ctx(init.span);
+                dummy.scopes = ctx.scopes.clone();
+                dummy.assigned = ctx.assigned.clone();
+                dummy.impossible = ctx.impossible;
+                dummy.rejected = ctx.rejected.clone();
+                dummy.unassigned = std::mem::take(&mut ctx.unassigned);
+                dummy.unresolved = std::mem::take(&mut ctx.unresolved);
+                let before = self.diagnostics.len();
+                let calls_before = self.calls.len();
+                let result = self.check_expr(&mut dummy, init, Some(ty));
+                self.calls.truncate(calls_before);
+                ctx.unassigned = std::mem::take(&mut dummy.unassigned);
+                ctx.unresolved = std::mem::take(&mut dummy.unresolved);
+                result.and_then(|v| {
+                    if self.diagnostics[before..].iter().any(Diagnostic::is_error) {
+                        return None;
+                    }
+                    if let Some(bits) = v.bits.filter(|_| pure_constant_ops(&dummy)) {
+                        return Some(bits);
+                    }
+                    self.emit(
+                        DiagCode::TyMismatch,
+                        init.span,
+                        "const initializer must be a compile-time value",
+                    );
+                    None
+                })
+            } else {
+                self.emit(
+                    DiagCode::TyMismatch,
+                    decl.span,
+                    "const declaration requires an initializer",
+                );
+                None
+            };
+            ctx.scopes
+                .last_mut()
+                .unwrap()
+                .get_mut(&decl.name.name)
+                .unwrap()
+                .const_bits = bits;
+            if bits.is_none() {
+                ctx.rejected.insert(decl.id);
+            }
+            return;
+        }
         ctx.locals.push(TypedLocal {
             id: LocalId(decl.id),
             name: decl.name.name.clone(),
@@ -2042,14 +2276,17 @@ impl<'a> Analyzer<'a> {
             return;
         }
         let mut storage = decl.clone();
-        if let Some(init) = &decl.init {
+        if let Some(init) = &decl.init
+            && !matches!(init.kind, ExprKind::InitList { .. } | ExprKind::String(_))
+            && decl.array_len.is_none()
+            && !mentions_addr_of(init)
+        {
             let init_ty = self.type_of(&decl.ty);
             let before = self.diagnostics.len();
-            if !matches!(init.kind, ExprKind::InitList { .. } | ExprKind::String(_))
-                && decl.array_len.is_none()
-                && !mentions_addr_of(init)
-                && self.eval_const_expr(init, Some(init_ty)).is_none()
-            {
+            self.static_scopes = Some(ctx.scopes.clone());
+            let constant = self.eval_const_expr(init, Some(init_ty));
+            self.static_scopes = None;
+            if constant.is_none() {
                 // One error, not the constant evaluator's follow-ups (such as
                 // an unresolved local); the static is still declared, zeroed.
                 self.diagnostics.truncate(before);
@@ -2097,13 +2334,14 @@ impl<'a> Analyzer<'a> {
                 ty,
                 span: decl.name.span,
                 is_const: false,
+                const_bits: None,
                 is_param: false,
                 pin: None,
                 static_key: Some(key.clone()),
             },
         );
         self.static_scopes = Some(scopes);
-        let checked = self.check_global(&storage);
+        let checked = self.check_global(&storage, None);
         self.static_scopes = None;
         let Some(mut global) = checked else {
             self.symbols.remove(&key);
@@ -2119,6 +2357,7 @@ impl<'a> Analyzer<'a> {
                 ty,
                 span: decl.name.span,
                 is_const: false,
+                const_bits: None,
                 is_param: false,
                 pin: None,
                 static_key: Some(key),
@@ -2140,14 +2379,16 @@ impl<'a> Analyzer<'a> {
         let then_blk = self.block_id();
         let else_blk = self.block_id();
         let join_blk = self.block_id();
-        if !self.check_branch(ctx, &stmt.cond, then_blk, else_blk) {
-            return;
-        }
         let assigned_before = ctx.assigned.clone();
+        let Some((then_input, else_input)) = self.check_branch(ctx, &stmt.cond, then_blk, else_blk)
+        else {
+            return;
+        };
         self.start_block(ctx, then_blk);
+        ctx.enter_edge(then_input, &assigned_before);
         ctx.reachable = true;
         self.check_stmt(ctx, &stmt.then_branch);
-        let then_assigned = ctx.assigned.clone();
+        let then_assigned = ctx.assignment_edge();
         let then_reach = ctx.reachable;
         if then_reach {
             self.emit_op(
@@ -2159,12 +2400,12 @@ impl<'a> Analyzer<'a> {
             );
         }
         self.start_block(ctx, else_blk);
-        ctx.assigned = assigned_before.clone();
+        ctx.enter_edge(else_input, &assigned_before);
         ctx.reachable = true;
         if let Some(else_branch) = &stmt.else_branch {
             self.check_stmt(ctx, else_branch);
         }
-        let else_assigned = ctx.assigned.clone();
+        let else_assigned = ctx.assignment_edge();
         let else_reach = ctx.reachable;
         if else_reach {
             self.emit_op(
@@ -2175,22 +2416,12 @@ impl<'a> Analyzer<'a> {
                 },
             );
         }
-        ctx.assigned = match (then_reach, else_reach) {
-            (true, true) => then_assigned
-                .intersection(&else_assigned)
-                .copied()
-                .collect(),
-            (true, false) => then_assigned,
-            (false, true) => else_assigned,
-            (false, false) => assigned_before,
-        };
+        ctx.enter_edge(
+            merge_assigned(then_assigned.into_iter().chain(else_assigned)),
+            &assigned_before,
+        );
         ctx.reachable = then_reach || else_reach;
-        if ctx.reachable {
-            self.start_block(ctx, join_blk);
-        } else {
-            self.start_block(ctx, join_blk);
-            ctx.reachable = false;
-        }
+        self.start_block(ctx, join_blk);
     }
 
     fn check_while(&mut self, ctx: &mut FnCtx, stmt: &WhileStmt) {
@@ -2206,17 +2437,20 @@ impl<'a> Analyzer<'a> {
         );
         let assigned_entry = ctx.assigned.clone();
         self.start_block(ctx, cond_blk);
-        if !self.check_branch(ctx, &stmt.cond, body_blk, after_blk) {
+        let Some((body_input, after_input)) =
+            self.check_branch(ctx, &stmt.cond, body_blk, after_blk)
+        else {
             return;
-        }
+        };
         ctx.loop_stack.push(LoopCtx {
             break_blk: after_blk,
             continue_blk: cond_blk,
-            assigned_at_entry: assigned_entry.clone(),
+            breaks: Vec::new(),
+            continues: Vec::new(),
         });
         self.start_block(ctx, body_blk);
         ctx.reachable = true;
-        ctx.assigned = assigned_entry.clone();
+        ctx.enter_edge(body_input, &assigned_entry);
         self.check_stmt(ctx, &stmt.body);
         if ctx.reachable {
             self.emit_op(
@@ -2227,9 +2461,15 @@ impl<'a> Analyzer<'a> {
                 },
             );
         }
-        ctx.loop_stack.pop();
-        // Zero-trip: assignments only in the body do not hold afterward.
-        ctx.assigned = assigned_entry;
+        let loop_ctx = ctx.loop_stack.pop().unwrap();
+        ctx.enter_edge(
+            merge_assigned(
+                after_input
+                    .into_iter()
+                    .chain(loop_ctx.breaks.into_iter().flatten()),
+            ),
+            &assigned_entry,
+        );
         ctx.reachable = true;
         self.start_block(ctx, after_blk);
     }
@@ -2269,20 +2509,21 @@ impl<'a> Analyzer<'a> {
                     span: stmt.span,
                 },
             );
-            true
+            Some(ctx.condition_edges(Some(1)))
         };
-        if !ok {
+        let Some((body_input, after_input)) = ok else {
             ctx.scopes.pop();
             return;
-        }
+        };
         ctx.loop_stack.push(LoopCtx {
             break_blk: after_blk,
             continue_blk: update_blk,
-            assigned_at_entry: assigned_entry.clone(),
+            breaks: Vec::new(),
+            continues: Vec::new(),
         });
         self.start_block(ctx, body_blk);
         ctx.reachable = true;
-        ctx.assigned = assigned_entry.clone();
+        ctx.enter_edge(body_input, &assigned_entry);
         self.check_stmt(ctx, &stmt.body);
         if ctx.reachable {
             self.emit_op(
@@ -2293,10 +2534,22 @@ impl<'a> Analyzer<'a> {
                 },
             );
         }
+        let continues = &ctx.loop_stack.last().unwrap().continues;
+        let update_reachable = ctx.reachable || !continues.is_empty();
+        let update_assigned = merge_assigned(
+            ctx.assignment_edge()
+                .into_iter()
+                .chain(continues.iter().cloned().flatten()),
+        );
         self.start_block(ctx, update_blk);
-        ctx.reachable = true;
+        ctx.enter_edge(update_assigned, &assigned_entry);
+        ctx.reachable = update_reachable;
         if let Some(update) = &stmt.update {
-            let _ = self.check_expr(ctx, update, None);
+            if ctx.assignment_edge().is_some() {
+                let _ = self.check_expr(ctx, update, None);
+            } else {
+                self.check_unreachable_loop_expr(ctx, update, None);
+            }
         }
         self.emit_op(
             ctx,
@@ -2305,9 +2558,14 @@ impl<'a> Analyzer<'a> {
                 span: stmt.span,
             },
         );
-        ctx.loop_stack.pop();
-        ctx.assigned = assigned_entry;
-        ctx.reachable = true;
+        let loop_ctx = ctx.loop_stack.pop().unwrap();
+        ctx.reachable = stmt.cond.is_some() || !loop_ctx.breaks.is_empty();
+        let after = merge_assigned(
+            after_input
+                .into_iter()
+                .chain(loop_ctx.breaks.into_iter().flatten()),
+        );
+        ctx.enter_edge(after, &assigned_entry);
         self.start_block(ctx, after_blk);
         ctx.scopes.pop();
     }
@@ -2327,7 +2585,8 @@ impl<'a> Analyzer<'a> {
         ctx.loop_stack.push(LoopCtx {
             break_blk: after_blk,
             continue_blk: cond_blk,
-            assigned_at_entry: assigned_entry.clone(),
+            breaks: Vec::new(),
+            continues: Vec::new(),
         });
         self.start_block(ctx, body_blk);
         ctx.reachable = true;
@@ -2342,16 +2601,59 @@ impl<'a> Analyzer<'a> {
                 },
             );
         }
-        let assigned_after_body = ctx.assigned.clone();
-        ctx.loop_stack.pop();
+        let loop_ctx = ctx.loop_stack.pop().unwrap();
+        let condition_reachable = ctx.reachable || !loop_ctx.continues.is_empty();
+        let condition_assigned = merge_assigned(
+            ctx.assignment_edge()
+                .into_iter()
+                .chain(loop_ctx.continues.into_iter().flatten()),
+        );
+        ctx.enter_edge(condition_assigned, &assigned_entry);
         self.start_block(ctx, cond_blk);
-        ctx.reachable = true;
-        if !self.check_branch(ctx, &stmt.cond, body_blk, after_blk) {
-            return;
-        }
-        ctx.assigned = assigned_after_body;
-        ctx.reachable = true;
+        ctx.reachable = condition_reachable;
+        let normal_exit = if ctx.assignment_edge().is_some() {
+            let Some((_, after_input)) = self.check_branch(ctx, &stmt.cond, body_blk, after_blk)
+            else {
+                return;
+            };
+            after_input
+        } else {
+            self.check_unreachable_loop_expr(ctx, &stmt.cond, Some(CType::Bool));
+            None
+        };
+        ctx.reachable = condition_reachable || !loop_ctx.breaks.is_empty();
+        let after = merge_assigned(
+            normal_exit
+                .into_iter()
+                .chain(loop_ctx.breaks.into_iter().flatten()),
+        );
+        ctx.enter_edge(after, &assigned_entry);
         self.start_block(ctx, after_blk);
+    }
+
+    /// Check an impossible loop expression in its lexical scope. Keep only
+    /// its diagnostics and the source-level unresolved-name bookkeeping.
+    fn check_unreachable_loop_expr(
+        &mut self,
+        ctx: &mut FnCtx,
+        expr: &Expr,
+        expected: Option<CType>,
+    ) {
+        let mut dummy = self.const_ctx(ctx.owner_span);
+        dummy.scopes = ctx.scopes.clone();
+        dummy.rejected = ctx.rejected.clone();
+        dummy.impossible = true;
+        dummy.unresolved = std::mem::take(&mut ctx.unresolved);
+        let ids = (self.next_vreg, self.next_block, self.next_anon);
+        let calls_before = self.calls.len();
+        let globals_before = self.anon_globals.len();
+        let _ = self.check_expr(&mut dummy, expr, expected);
+        self.calls.truncate(calls_before);
+        for global in self.anon_globals.drain(globals_before..) {
+            self.str_lens.remove(&global.id.0);
+        }
+        (self.next_vreg, self.next_block, self.next_anon) = ids;
+        ctx.unresolved = dummy.unresolved;
     }
 
     fn check_return(&mut self, ctx: &mut FnCtx, stmt: &ReturnStmt) {
@@ -2622,7 +2924,20 @@ impl<'a> Analyzer<'a> {
             .filter(|b| b.static_key.is_none())
             .cloned()
         {
-            if !bind.is_const && !ctx.assigned.contains(&bind.id.0) {
+            if bind.is_const {
+                if let Some(bits) = bind.const_bits {
+                    return Some(self.const_val(ctx, bind.ty, bits, name.span));
+                }
+                if !ctx.rejected.contains(&bind.id.0) {
+                    self.emit(
+                        DiagCode::TyMismatch,
+                        name.span,
+                        "constant is not yet available",
+                    );
+                }
+                return None;
+            }
+            if !ctx.impossible && !ctx.assigned.contains(&bind.id.0) {
                 let message = format!("'{}' is used before assignment", name.name);
                 self.unassigned(ctx, bind.id.0, name.span, message);
                 return None;
@@ -2739,6 +3054,7 @@ impl<'a> Analyzer<'a> {
                 ty,
                 is_const,
                 bits,
+                ..
             } => {
                 if matches!(ty, CType::Array(_)) {
                     self.emit(
@@ -2862,16 +3178,26 @@ impl<'a> Analyzer<'a> {
             },
             ExportedSymbol::Value {
                 id,
-                ty,
+                ty: Some(ty),
                 is_const,
                 bits,
+                str_len,
                 ..
             } => QSym::Value {
                 id: *id,
                 ty: *ty,
                 is_const: *is_const,
-                bits: *bits,
+                bits: bits.filter(|_| unit_ex.constants_visible),
+                str_len: *str_len,
             },
+            ExportedSymbol::Value { ty: None, .. } => {
+                self.emit(
+                    DiagCode::TyMismatch,
+                    name.span,
+                    "array type is unavailable during declaration resolution",
+                );
+                return None;
+            }
         })
     }
 
@@ -2907,6 +3233,7 @@ impl<'a> Analyzer<'a> {
             ty: CType::U16,
             is_const: true,
             bits: Some(bits),
+            str_len: None,
         })
     }
 
@@ -2994,6 +3321,26 @@ impl<'a> Analyzer<'a> {
         None
     }
 
+    fn not_bool(&mut self, ctx: &mut FnCtx, inner: Value, span: SourceSpan) -> Value {
+        let dst = self.vreg();
+        let bits = inner.bits.map(|b| u16::from(b == 0));
+        self.emit_op(
+            ctx,
+            IrOp::Unary {
+                dst,
+                ty: CType::Bool,
+                op: IrUnary::Not,
+                src: inner.reg,
+                span,
+            },
+        );
+        Value {
+            ty: CType::Bool,
+            reg: dst,
+            bits,
+        }
+    }
+
     fn check_unary(
         &mut self,
         ctx: &mut FnCtx,
@@ -3010,23 +3357,7 @@ impl<'a> Analyzer<'a> {
         match op {
             UnaryOp::Not => {
                 let inner = self.check_expr(ctx, inner, Some(CType::Bool))?;
-                let dst = self.vreg();
-                let bits = inner.bits.map(|b| u16::from(b == 0));
-                self.emit_op(
-                    ctx,
-                    IrOp::Unary {
-                        dst,
-                        ty: CType::Bool,
-                        op: IrUnary::Not,
-                        src: inner.reg,
-                        span,
-                    },
-                );
-                Some(Value {
-                    ty: CType::Bool,
-                    reg: dst,
-                    bits,
-                })
+                Some(self.not_bool(ctx, inner, span))
             }
             UnaryOp::Plus | UnaryOp::Minus | UnaryOp::BitNot => {
                 let inner = self.check_expr(ctx, inner, expected.filter(|t| t.is_integer()))?;
@@ -3154,16 +3485,6 @@ impl<'a> Analyzer<'a> {
         span: SourceSpan,
         for_addr_of: bool,
     ) -> Option<(Value, bool)> {
-        let idx = self.check_expr(ctx, index, None)?;
-        if !idx.ty.is_integer() {
-            self.emit(
-                DiagCode::TyMismatch,
-                index.span,
-                "array and pointer indexes must be integers",
-            );
-            return None;
-        }
-        let const_idx = const_index_i32(index);
         let mut known_len: Option<u32> = None;
         let mut immutable = false;
         if let ExprKind::String(bytes) = &base.kind {
@@ -3197,6 +3518,12 @@ impl<'a> Analyzer<'a> {
                     bits: None,
                 })
             } else {
+                known_len = self
+                    .symbols
+                    .get(&gkey)
+                    .and_then(|sym| self.str_lens.get(&sym.id))
+                    .copied()
+                    .map(u32::from);
                 None
             }
         } else if let ExprKind::Qualified { unit, name } = &base.kind {
@@ -3224,6 +3551,14 @@ impl<'a> Analyzer<'a> {
                         reg: addr,
                         bits: None,
                     })
+                }
+                Some(QSym::Value {
+                    ty: CType::Str,
+                    str_len,
+                    ..
+                }) => {
+                    known_len = str_len.map(u32::from);
+                    None
                 }
                 Some(_) => None,
             }
@@ -3257,18 +3592,21 @@ impl<'a> Analyzer<'a> {
             Some(v) => v,
             None => self.check_expr(ctx, base, None)?,
         };
+        let before_index =
+            known_len.map(|_| ctx.blocks.iter().map(|b| b.ops.len()).collect::<Vec<_>>());
+        let idx = self.check_expr(ctx, index, None)?;
+        if !idx.ty.is_integer() {
+            self.emit(
+                DiagCode::TyMismatch,
+                index.span,
+                "array and pointer indexes must be integers",
+            );
+            return None;
+        }
         let elem = if let Some(elem) = base_val.ty.pointee() {
             elem
         } else if base_val.ty == CType::Str {
             immutable = true;
-            if let ExprKind::Name(name) = &base.kind {
-                let gkey = self.global_key(ctx, &name.name).unwrap_or_default();
-                if let Some(sym) = self.symbols.get(&gkey) {
-                    if let Some(&len) = self.str_lens.get(&sym.id) {
-                        known_len = Some(u32::from(len));
-                    }
-                }
-            }
             CType::U8
         } else {
             self.emit(
@@ -3278,16 +3616,26 @@ impl<'a> Analyzer<'a> {
             );
             return None;
         };
-        if let Some(len) = known_len {
-            if let Some(v) = const_idx {
-                if v < 0 || v as u32 >= len {
-                    self.emit(
-                        DiagCode::TyLiteralRange,
-                        index.span,
-                        "constant index is outside the array or string",
-                    );
-                    return None;
-                }
+        if let (Some(len), Some(before), Some(bits)) = (known_len, before_index, idx.bits)
+            && ctx
+                .blocks
+                .iter()
+                .enumerate()
+                .flat_map(|(n, b)| b.ops.iter().skip(before.get(n).copied().unwrap_or(0)))
+                .all(pure_constant_op)
+        {
+            let value = match idx.ty {
+                CType::I8 => i32::from(bits as u8 as i8),
+                CType::I16 => i32::from(bits as i16),
+                _ => i32::from(bits),
+            };
+            if value < 0 || value as u32 >= len {
+                self.emit(
+                    DiagCode::TyLiteralRange,
+                    index.span,
+                    "constant index is outside the array or string",
+                );
+                return None;
             }
         }
         if for_addr_of && immutable {
@@ -3833,7 +4181,9 @@ impl<'a> Analyzer<'a> {
         expected: Option<CType>,
     ) -> Option<Value> {
         if matches!(op, BinaryOp::And | BinaryOp::Or) {
-            return self.check_short_circuit(ctx, op, lhs, rhs, span);
+            return self
+                .check_short_circuit(ctx, op, lhs, rhs, span)
+                .map(|(value, _)| value);
         }
         let cmp = matches!(
             op,
@@ -4026,33 +4376,40 @@ impl<'a> Analyzer<'a> {
         expr: &Expr,
         true_blk: BlockId,
         false_blk: BlockId,
-    ) -> bool {
-        match &expr.kind {
+    ) -> Option<ConditionEdges> {
+        let was_impossible = ctx.impossible;
+        let result = (|| match &expr.kind {
             ExprKind::Binary {
                 op: op @ (BinaryOp::And | BinaryOp::Or),
                 lhs,
                 rhs,
             } => {
                 let mid = self.block_id();
-                let ok = if *op == BinaryOp::And {
-                    self.check_branch(ctx, lhs, mid, false_blk)
+                let (lt, lf) = if *op == BinaryOp::And {
+                    self.check_branch(ctx, lhs, mid, false_blk)?
                 } else {
-                    self.check_branch(ctx, lhs, true_blk, mid)
+                    self.check_branch(ctx, lhs, true_blk, mid)?
                 };
-                if !ok {
-                    return false;
-                }
                 self.start_block(ctx, mid);
-                self.check_branch(ctx, rhs, true_blk, false_blk)
+                let fallback = ctx.assigned.clone();
+                let (rhs_input, skipped) = if *op == BinaryOp::And {
+                    (lt, lf)
+                } else {
+                    (lf, lt)
+                };
+                ctx.enter_edge(rhs_input, &fallback);
+                let rhs_edges = self.check_branch(ctx, rhs, true_blk, false_blk)?;
+                Some(join_short_circuit(*op, skipped, rhs_edges))
             }
             ExprKind::Unary {
                 op: UnaryOp::Not,
                 expr: inner,
-            } => self.check_branch(ctx, inner, false_blk, true_blk),
+            } => {
+                let (t, f) = self.check_branch(ctx, inner, false_blk, true_blk)?;
+                Some((f, t))
+            }
             _ => {
-                let Some(cond) = self.check_expr(ctx, expr, Some(CType::Bool)) else {
-                    return false;
-                };
+                let cond = self.check_expr(ctx, expr, Some(CType::Bool))?;
                 self.emit_op(
                     ctx,
                     IrOp::Branch {
@@ -4062,7 +4419,39 @@ impl<'a> Analyzer<'a> {
                         span: expr.span,
                     },
                 );
-                true
+                Some(ctx.condition_edges(cond.bits))
+            }
+        })();
+        if result.is_none() {
+            ctx.impossible = was_impossible;
+        }
+        result
+    }
+
+    /// Keep outcome-specific assignment facts when a short-circuit
+    /// operand itself produces a boolean value.
+    fn check_condition_value(
+        &mut self,
+        ctx: &mut FnCtx,
+        expr: &Expr,
+    ) -> Option<(Value, ConditionEdges)> {
+        match &expr.kind {
+            ExprKind::Binary {
+                op: op @ (BinaryOp::And | BinaryOp::Or),
+                lhs,
+                rhs,
+            } => self.check_short_circuit(ctx, *op, lhs, rhs, expr.span),
+            ExprKind::Unary {
+                op: UnaryOp::Not,
+                expr: inner,
+            } => {
+                let (value, (yes, no)) = self.check_condition_value(ctx, inner)?;
+                Some((self.not_bool(ctx, value, expr.span), (no, yes)))
+            }
+            _ => {
+                let value = self.check_expr(ctx, expr, Some(CType::Bool))?;
+                let edges = ctx.condition_edges(value.bits);
+                Some((value, edges))
             }
         }
     }
@@ -4074,8 +4463,15 @@ impl<'a> Analyzer<'a> {
         lhs: &Expr,
         rhs: &Expr,
         span: SourceSpan,
-    ) -> Option<Value> {
-        let left = self.check_expr(ctx, lhs, Some(CType::Bool))?;
+    ) -> Option<(Value, ConditionEdges)> {
+        let (left, (lt, lf)) = self.check_condition_value(ctx, lhs)?;
+        let was_impossible = ctx.impossible;
+        let fallback = ctx.assigned.clone();
+        let (rhs_input, skipped) = if op == BinaryOp::And {
+            (lt, lf)
+        } else {
+            (lf, lt)
+        };
         let rhs_blk = self.block_id();
         let join_blk = self.block_id();
         let skip_blk = self.block_id();
@@ -4101,13 +4497,23 @@ impl<'a> Analyzer<'a> {
             );
         }
         self.start_block(ctx, rhs_blk);
-        let right = self.check_expr(ctx, rhs, Some(CType::Bool))?;
+        ctx.enter_edge(rhs_input, &fallback);
+        let Some((right, rhs_edges)) = self.check_condition_value(ctx, rhs) else {
+            ctx.impossible = was_impossible;
+            ctx.assigned = fallback;
+            return None;
+        };
         self.emit_op(
             ctx,
             IrOp::Jump {
                 blk: join_blk,
                 span,
             },
+        );
+        let edges = join_short_circuit(op, skipped, rhs_edges);
+        ctx.enter_edge(
+            merge_assigned(edges.0.iter().chain(&edges.1).cloned()),
+            &fallback,
         );
         let rhs_reg = right.reg;
         self.start_block(ctx, skip_blk);
@@ -4128,6 +4534,8 @@ impl<'a> Analyzer<'a> {
             }),
             (Some(0), _) if op == BinaryOp::And => Some(0),
             (Some(1), _) if op == BinaryOp::Or => Some(1),
+            (_, Some(0)) if op == BinaryOp::And => Some(0),
+            (_, Some(1)) if op == BinaryOp::Or => Some(1),
             _ => None,
         };
         self.emit_op(
@@ -4141,11 +4549,14 @@ impl<'a> Analyzer<'a> {
                 span,
             },
         );
-        Some(Value {
-            ty: CType::Bool,
-            reg: dst,
-            bits,
-        })
+        Some((
+            Value {
+                ty: CType::Bool,
+                reg: dst,
+                bits,
+            },
+            edges,
+        ))
     }
 
     fn scale_index(&mut self, ctx: &mut FnCtx, idx: Value, scale: u16, span: SourceSpan) -> VReg {
@@ -4223,7 +4634,7 @@ impl<'a> Analyzer<'a> {
         let ty = place_ty(place);
         match *place {
             Place::Local { id, is_const, .. } => {
-                if !is_const && !ctx.assigned.contains(&id.0) {
+                if !is_const && !ctx.impossible && !ctx.assigned.contains(&id.0) {
                     self.unassigned(ctx, id.0, span, "value is used before assignment".into());
                     return None;
                 }
@@ -5353,8 +5764,15 @@ impl<'a> Analyzer<'a> {
 
     fn eval_const_expr(&mut self, expr: &Expr, expected: Option<CType>) -> Option<u16> {
         let mut dummy = self.const_ctx(expr.span);
+        if let Some(scopes) = &self.static_scopes {
+            dummy.scopes = scopes.clone();
+        }
         let val = self.check_expr(&mut dummy, expr, expected)?;
-        val.bits
+        if pure_constant_ops(&dummy) {
+            val.bits
+        } else {
+            None
+        }
     }
 
     /// An empty function context for evaluating initializers.
@@ -5374,6 +5792,7 @@ impl<'a> Analyzer<'a> {
             current: BlockId(0),
             loop_stack: Vec::new(),
             reachable: true,
+            impossible: false,
             owner_span: span,
             pin_marks: HashMap::new(),
             preserves: 0,
@@ -5530,20 +5949,23 @@ fn mentions_addr_of(expr: &Expr) -> bool {
     }
 }
 
-fn const_index_i32(expr: &Expr) -> Option<i32> {
-    match &expr.kind {
-        ExprKind::Int(lit) => lit.value.and_then(|v| i32::try_from(v).ok()),
-        ExprKind::Char(b) => Some(i32::from(*b)),
-        ExprKind::Unary {
-            op: UnaryOp::Minus,
-            expr: inner,
-        } => const_index_i32(inner).map(i32::wrapping_neg),
-        ExprKind::Unary {
-            op: UnaryOp::Plus,
-            expr: inner,
-        } => const_index_i32(inner),
-        _ => None,
-    }
+fn pure_constant_op(op: &IrOp) -> bool {
+    matches!(
+        op,
+        IrOp::Const { .. }
+            | IrOp::Unary { .. }
+            | IrOp::Binary { .. }
+            | IrOp::Cast { .. }
+            | IrOp::Branch { .. }
+            | IrOp::Jump { .. }
+    )
+}
+
+fn pure_constant_ops(ctx: &FnCtx) -> bool {
+    ctx.blocks
+        .iter()
+        .flat_map(|block| &block.ops)
+        .all(pure_constant_op)
 }
 
 fn conversion_ok(from: CType, to: CType) -> bool {

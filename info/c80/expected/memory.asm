@@ -44,11 +44,11 @@ FN58_PAIR_SUM_B6:
         INC HL
         LD H,(HL)
         LD L,A
-        LD A,C
-        INC A
         LD D,H
         LD E,L
         LD HL,G9_WORDS
+        LD A,C
+        INC A
         LD B,H
         LD C,L
         LD L,A

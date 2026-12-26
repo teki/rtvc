@@ -434,6 +434,9 @@ The lightweight web dependency tree should contain `wasm-bindgen` but not cpal, 
     optimize modes): the [selfcheck](../../../info/c80/selfcheck/) battery under the ROM interrupt with
     stack-bound and `USR` return-SP checks, and a Pong play test (serve, joystick, autopilot, full VID0
     compare). About 7 s in debug; `-- --nocapture` prints interrupt counts, stack numbers and timings.
+    Pong checks interrupt recovery over a bounded instruction trace after restoring the vector.
+    A single IFF1 sample at a frame boundary can land inside the ROM interrupt handler.
+    The independent [tile update workload](../../../c80/tests/fixtures/tilecheck/README.md) checks a modeled checksum, writes and stack in both modes, and reports per-loop timing. Run `cargo test -p rtvc-c80 --test tvc tilecheck -- --nocapture`.
     Shared boot/CAS helpers are in [`c80/tests/support/mod.rs`](../../../c80/tests/support/mod.rs).
   - `rtvc-tocas` TOML tests flatten `rtvc-asm-v1` segments to a `19EFH` CAS.
   - [`c80/tests/examples.rs`](../../../c80/tests/examples.rs) runs the `//! expect...` directives in every
@@ -445,6 +448,16 @@ The lightweight web dependency tree should contain `wasm-bindgen` but not cpal, 
     C80_UPDATE_EXPECTED=1 cargo test -p rtvc-c80 --test examples golden
     git diff info/c80/expected/
     ```
+  - [`codegen_tests.rs`](../../../c80/src/codegen_tests.rs) checks indexed expressions on the
+    Z80 in both modes. When changing address formation, compare the ordered memory accesses too.
+    Run `cargo test -p rtvc-c80 --lib index` for focused coverage.
+  - For semantic changes, use the library filters `qualified_constant_indexes`,
+    `definite_assignment`, `short_circuit` and `invalid_local_constants`.
+    These cover manifest order, reachable assignment edges, ordered RHS
+    effects and exact diagnostic locations.
+    Use `forward_array` to compare standalone and one-unit project builds
+    and `unreachable_loop` to check loop diagnostics and ordered effects
+    after break, return and continue.
   - [`c80/src/conformance_tests.rs`](../../../c80/src/conformance_tests.rs) (in `--lib`) runs the
     operator matrix, program fixtures, and seeded random expressions in both optimize modes against
     a reference evaluator. `KNOWN_GAPS` and `RANDOM_GAPS` must match exactly (both are empty).
@@ -460,7 +473,8 @@ The lightweight web dependency tree should contain `wasm-bindgen` but not cpal, 
   - The code-quality table (compiler vs hand-written reference: bytes, T-states, ratios)
     is `cargo test -p rtvc-c80 --lib quality_table -- --nocapture`. It fails when a
     fixture exceeds its `BUDGET` row in [quality_tests.rs](../../../c80/src/quality_tests.rs);
-    `C80_QUALITY_LISTINGS=1` prints the listings, `C80_QUALITY_DUMP=1` prints fresh
+    `C80_QUALITY_LISTINGS=1` prints the listings and executed slot, push and pop counts.
+    `C80_QUALITY_DUMP=1` prints fresh
     budget rows (only lower them).
 
 - **Run FUSE tests (1334 tests):**

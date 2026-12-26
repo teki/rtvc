@@ -1796,6 +1796,12 @@ in-process listing; `--emit-map` is not a CLI flag. The compiler is the
 `rtvc-c80` workspace crate (`cargo run -p rtvc-c80`) and is absent from native
 desktop, `cli-tools`, `wasm-full`, and lightweight `wasm` builds of `rtvc`.
 
+Standalone and project builds resolve array declaration types before
+checking function bodies and data initializers that use them. Projects
+collect exported names first and publish the resolved array types for
+consumers. Imported constant values still follow manifest order. Analysis
+and emission preserve each unit's source order and origin.
+
 ## Testing and Validation
 
 The maintained commands and platform checklist live in

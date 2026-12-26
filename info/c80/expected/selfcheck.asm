@@ -78,26 +78,26 @@ FN95_MARK_C1:
         AND 31
         LD D,A
         LD HL,G6_SEEN
-        LD A,B ; spill
-        LD (FN95_MARK_S),A ; spill
-        LD B,H
-        LD C,L
-        LD L,D
-        LD H,0
-        ADD HL,BC
+        LD A,L
+        ADD A,D
+        LD L,A
+        JR NC,FN95_MARK_C2
+        INC H
+FN95_MARK_C2:
         LD A,(HL)
         OR E
         LD (HL),A
-        LD A,(FN95_MARK_S) ; spill
+        LD A,B
         OR A
         JR NZ,FN95_MARK_B4
 FN95_MARK_B2:
         LD HL,G8_FAILED
-        LD B,H
-        LD C,L
-        LD L,D
-        LD H,0
-        ADD HL,BC
+        LD A,L
+        ADD A,D
+        LD L,A
+        JR NC,FN95_MARK_C3
+        INC H
+FN95_MARK_C3:
         LD A,(HL)
         OR E
         LD (HL),A
@@ -110,9 +110,6 @@ FN95_MARK_B4:
         INC HL
         LD (G9_CHECKS),HL
         RET
-        ; spill report: 1 slot bytes, saves (bytes per site) none, 30 T-states of spill code
-FN95_MARK_S:
-        DB 0 ; static slots
 FN338_COMPARES:
 FN338_COMPARES_B7:
         LD A,(G14_UA)
@@ -477,22 +474,13 @@ FN701_LIST_SUM_B61:
         LD H,(HL)
         LD L,A
 FN701_LIST_SUM_B60:
-        LD D,H
-        LD E,L
-        LD A,C ; spill
-        LD (FN701_LIST_SUM_S),A ; spill
-        LD BC,0
-        OR A
-        SBC HL,BC
-        LD H,D
-        LD L,E
-        LD C,A ; spill
+        LD A,H
+        OR L
         JP NZ,FN701_LIST_SUM_B61
 FN701_LIST_SUM_B62:
+        LD A,C
         RET
-        ; spill report: 1 slot bytes, saves (bytes per site) none, 34 T-states of spill code
-FN701_LIST_SUM_S:
-        DB 0 ; static slots
+        ; preserves D E (inferred)
 G703_NAME:
         DB 3,84,86,67
 G710_SRC:
@@ -648,8 +636,8 @@ FN817_CALLS_C7:
 FN905_DATA:
 FN905_DATA_B67:
         LD C,40
-        LD A,(G58_I2)
         LD HL,G656_SPRITES
+        LD A,(G58_I2)
         LD D,H
         LD E,L
         LD L,A
@@ -667,8 +655,8 @@ FN905_DATA_C0:
         OR A
         JR Z,FN905_DATA_B70
 FN905_DATA_B68:
-        LD A,(G56_I1)
         LD HL,G656_SPRITES
+        LD A,(G56_I1)
         LD D,H
         LD E,L
         LD L,A
@@ -911,9 +899,8 @@ FN925_BATTERY_C7:
         LD E,L
         LD HL,(G27_WB)
         ADD HL,DE
-        LD DE,0
-        OR A
-        SBC HL,DE
+        LD A,H
+        OR L
         LD A,1
         JR Z,FN925_BATTERY_C8
         XOR A
@@ -1309,9 +1296,8 @@ FN925_BATTERY_C40:
         ADD HL,HL
         DJNZ FN925_BATTERY_C40
 FN925_BATTERY_C41:
-        LD DE,0
-        OR A
-        SBC HL,DE
+        LD A,H
+        OR L
         LD A,1
         JR Z,FN925_BATTERY_C42
         XOR A
@@ -1390,19 +1376,21 @@ FN981_RUN_B81:
         JR FN981_RUN_B82
 FN981_RUN_B83:
         LD HL,G6_SEEN
-        LD D,H
-        LD E,L
-        LD L,B
-        LD H,0
-        ADD HL,DE
+        LD A,L
+        ADD A,B
+        LD L,A
+        JR NC,FN981_RUN_C0
+        INC H
+FN981_RUN_C0:
         XOR A
         LD (HL),A
         LD HL,G8_FAILED
-        LD D,H
-        LD E,L
-        LD L,B
-        LD H,0
-        ADD HL,DE
+        LD A,L
+        ADD A,B
+        LD L,A
+        JR NC,FN981_RUN_C1
+        INC H
+FN981_RUN_C1:
         XOR A
         LD (HL),A
 FN981_RUN_B84:
@@ -1437,7 +1425,7 @@ ORG 0x19EF
         DB 0x38, 0x30, 0x20, 0x6C, 0x69, 0x73, 0x74, 0x73, 0x20, 0x77, 0x68, 0x61, 0x74, 0x20, 0x65, 0x61
         DB 0x63, 0x68, 0x20, 0x62, 0x69, 0x74, 0x20, 0x6F, 0x66, 0x20, 0x46, 0x41, 0x49, 0x4C, 0x45, 0x44
         DB 0x20, 0x63, 0x68, 0x65, 0x63, 0x6B, 0x73, 0x2E, 0xFF, 0x15, 0x14, 0x00, 0xEB, 0x20, 0x52, 0x9A
-        DB 0x55, 0x53, 0x52, 0x96, 0x31, 0x34, 0x32, 0x35, 0x38, 0xA4, 0x34, 0x30, 0x95, 0xFF, 0x27, 0x1E
+        DB 0x55, 0x53, 0x52, 0x96, 0x31, 0x34, 0x32, 0x33, 0x30, 0xA4, 0x34, 0x30, 0x95, 0xFF, 0x27, 0x1E
         DB 0x00, 0xDD, 0x20, 0x22, 0x66, 0x61, 0x69, 0x6C, 0x73, 0x3D, 0x22, 0xA0, 0x52, 0xA0, 0x22, 0x20
         DB 0x70, 0x61, 0x73, 0x73, 0x65, 0x73, 0x3D, 0x22, 0xA0, 0x50, 0x45, 0x45, 0x4B, 0x96, 0x31, 0x32
         DB 0x33, 0x30, 0x32, 0x95, 0xFF, 0x0D, 0x28, 0x00, 0xF2, 0x20, 0x49, 0x9A, 0x30, 0x20, 0xB4, 0x20

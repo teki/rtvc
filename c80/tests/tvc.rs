@@ -563,7 +563,25 @@ fn play_pong(optimize: bool) {
     for _ in 0..10 {
         p.tvc.run_for_a_frame();
     }
-    assert_ne!(p.tvc.z80.state.iff1, 0, "[{mode}] interrupts back on");
+    let mut recovery = InterruptRecovery::default();
+    let mut cycles = 0u64;
+    let mut steps = 0u64;
+    while !recovery.complete() && cycles < 3 * FRAME_T && steps < 100_000 {
+        let pc = p.tvc.z80.state.pc;
+        let iff = p.tvc.z80.state.iff1;
+        let opcode = p.tvc.bus.r8(pc);
+        cycles += u64::from(p.tvc.debug_step_instruction());
+        steps += 1;
+        recovery.observe(iff != 0, p.tvc.z80.state.iff1 != 0, opcode == 0xF3);
+    }
+    assert!(
+        recovery.complete(),
+        "[{mode}] interrupt recovery timed out: PC={:04X} IFF1={} cycles={cycles} vector={:02X} transition={:?}",
+        p.tvc.z80.state.pc,
+        p.tvc.z80.state.iff1,
+        p.tvc.bus.r8(0x38),
+        recovery
+    );
     eprintln!(
         "pong [{mode}]: {PONG_PASSES} autopilot passes, {points} points, score {}:{}, {:.2} s",
         score.0,
@@ -583,4 +601,161 @@ fn pong_plays_on_the_tvc_optimized() {
 #[test]
 fn pong_plays_on_the_tvc_unoptimized() {
     play_pong(false);
+}
+
+#[derive(Debug, Default)]
+struct InterruptRecovery {
+    enabled: bool,
+    accepted: bool,
+    recovered: bool,
+}
+
+impl InterruptRecovery {
+    fn observe(&mut self, before: bool, after: bool, di: bool) {
+        if self.accepted && after {
+            self.recovered = true;
+        }
+        if self.enabled && before && !after && !di {
+            self.accepted = true;
+        }
+        if before || after {
+            self.enabled = true;
+        }
+    }
+    fn complete(&self) -> bool {
+        self.recovered
+    }
+}
+
+#[test]
+fn interrupt_recovery_requires_service_and_reenable() {
+    let mut stuck = InterruptRecovery::default();
+    for _ in 0..100 {
+        stuck.observe(false, false, false);
+    }
+    assert!(!stuck.complete());
+    let mut active = InterruptRecovery::default();
+    active.observe(false, false, false);
+    active.observe(false, true, false);
+    active.observe(true, false, false);
+    assert!(!active.complete());
+    active.observe(false, true, false);
+    assert!(active.complete());
+}
+
+#[test]
+fn tilecheck_matches_independent_model_on_tvc_and_flat_bus() {
+    use rtvc_c80::harness::{AccessKind, execute_function};
+    use rtvc_c80::{MappedKind, StaticTiming};
+    use std::collections::HashMap;
+    let expected = [0u8, 1, 5, 6, 7, 8, 6, 7];
+    for optimize in [false, true] {
+        let (result, cas) = build_cas(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/tilecheck/rtvc-c80.toml"),
+            optimize,
+        );
+        let code = result.code.as_ref().unwrap();
+        let tiles = global(code, "tiles");
+        let checksum = global(code, "checksum");
+        let done = global(code, "done");
+        let flat = execute_function(code, "run", &[]).unwrap();
+        assert!(!flat.timed_out);
+        assert_eq!(flat.return_byte(), 40);
+        assert!(flat.sp_used < 64);
+        let writes: Vec<_> = flat
+            .accesses
+            .iter()
+            .filter(|a| a.kind == AccessKind::DataWrite && (tiles..tiles + 8).contains(&a.addr))
+            .map(|a| (a.addr - tiles, a.value))
+            .collect();
+        let mut model = [0u8; 8];
+        for &(i, value) in &writes {
+            model[i as usize] = value;
+        }
+        assert_eq!(writes.len(), 12);
+        assert_eq!(
+            writes,
+            vec![
+                (0, 0),
+                (1, 1),
+                (2, 2),
+                (3, 3),
+                (4, 4),
+                (5, 5),
+                (6, 6),
+                (7, 7),
+                (2, 5),
+                (3, 6),
+                (4, 7),
+                (5, 8)
+            ]
+        );
+        assert_eq!(model, expected);
+        let repeat = execute_function(code, "run", &[]).unwrap();
+        assert_eq!(flat.tstates, repeat.tstates);
+        assert_eq!(flat.accesses, repeat.accesses);
+        let function = code.function("run").unwrap();
+        assert!(flat.sp_used <= function.stack_bound);
+        let mapped: HashMap<_, _> = function
+            .mapped
+            .iter()
+            .filter(|m| m.kind == MappedKind::Instruction)
+            .map(|m| (m.address, m))
+            .collect();
+        let mut instructions = flat
+            .accesses
+            .iter()
+            .filter(|a| a.kind == AccessKind::Fetch)
+            .filter_map(|a| mapped.get(&a.addr).copied())
+            .peekable();
+        let mut loop_tstates = [0; 3];
+        let mut total = 0;
+        let source = &result.sources.get(function.span.file).text;
+        let loop_lines: Vec<_> = source
+            .lines()
+            .enumerate()
+            .filter_map(|(n, line)| line.trim_start().starts_with("while ").then_some(n))
+            .collect();
+        assert_eq!(loop_lines.len(), loop_tstates.len());
+        while let Some(m) = instructions.next() {
+            let elapsed = u64::from(match m.timing {
+                StaticTiming::Exact(t) => t,
+                StaticTiming::Branch { taken, not_taken } => {
+                    let next = instructions.peek().expect("tilecheck branches within run");
+                    if next.address == m.address + m.bytes.len() as u16 {
+                        not_taken
+                    } else {
+                        taken
+                    }
+                }
+                timing => panic!("unexpected tilecheck timing {timing:?} for {}", m.text),
+            });
+            total += elapsed;
+            let line = source[..m.span.start as usize]
+                .bytes()
+                .filter(|&b| b == b'\n')
+                .count();
+            if let Some(n) = loop_lines.iter().position(|&l| l == line) {
+                loop_tstates[n] += elapsed;
+            }
+        }
+        assert_eq!(
+            total, flat.tstates,
+            "mapped instruction trace must cover the full workload"
+        );
+        eprintln!(
+            "tilecheck optimize={optimize} bytes={} tstates={} stack={} loop T-states (initialize, update, sum)={loop_tstates:?}",
+            code.function_bytes("run").unwrap().len(),
+            flat.tstates,
+            flat.sp_used
+        );
+        let mut tvc = boot_with_cas(&cas);
+        type_line(&mut tvc, "RUN");
+        wait_until(&mut tvc, 100, |t| t.bus.r8(done) == 1);
+        for (i, &value) in expected.iter().enumerate() {
+            assert_eq!(tvc.bus.r8(tiles + i as u16), value);
+        }
+        assert_eq!(tvc.bus.r8(checksum), 40);
+    }
 }

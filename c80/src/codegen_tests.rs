@@ -1774,6 +1774,148 @@ fn compile_opt(src: &str, optimize: bool) -> CompilationResult {
     })
 }
 
+#[test]
+fn word_zero_equality_preserves_values() {
+    let src = "u8 f(u16 x) { if (x == 0) return 1; return 0; } bool g(u16 x) { return 0 != x; } i16 h(i16 x) { if (x == 0) return 7; return x; }";
+    for optimize in [false, true] {
+        let result = compile_opt(src, optimize);
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+        let code = result.code.as_ref().unwrap();
+        let branch = code.function("f").unwrap();
+        assert_eq!(branch.spill, crate::SpillReport::default());
+        assert!(
+            branch
+                .mapped
+                .iter()
+                .any(|m| matches!(m.text.as_str(), "OR C" | "OR E" | "OR L"))
+        );
+        for x in [0, 1, 0xff, 0x100, 0x8000, 0xffff] {
+            assert_eq!(
+                execute_function(code, "f", &[x]).unwrap().return_byte(),
+                u8::from(x == 0)
+            );
+            assert_eq!(
+                execute_function(code, "g", &[x]).unwrap().return_byte(),
+                u8::from(x != 0)
+            );
+            assert_eq!(
+                execute_function(code, "h", &[x]).unwrap().return_word(),
+                if x == 0 { 7 } else { x }
+            );
+        }
+    }
+}
+
+#[test]
+fn one_bit_mask_zero_branches_preserve_input() {
+    let src = r#"
+u16 word;
+u16 f(u16 x @ de) { if ((x & 1) != 0) return x + 3; return x; }
+u16 g(u16 x) { if (0 == (x & 32768)) return x + 5; return x; }
+bool value(u16 x) { return (x & 32768) != 0; }
+u16 multiple(u16 x) { u16 masked = x & 32769; if (masked != 0) return masked; return x; }
+u8 memory() { if ((word & 32768) != 0) return 1; return 0; }
+"#;
+    for optimize in [false, true] {
+        let result = compile_opt(src, optimize);
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+        let code = result.code.as_ref().unwrap();
+        for x in [0, 1, 255, 256, 32768, 32769, 65535] {
+            assert_eq!(
+                execute_function(code, "f", &[x]).unwrap().return_word(),
+                if x & 1 != 0 { x.wrapping_add(3) } else { x }
+            );
+            assert_eq!(
+                execute_function(code, "g", &[x]).unwrap().return_word(),
+                if x & 32768 == 0 { x.wrapping_add(5) } else { x }
+            );
+            assert_eq!(
+                exec_ok(code, "value", &[x]).return_byte(),
+                u8::from(x & 32768 != 0)
+            );
+            let masked = x & 32769;
+            assert_eq!(
+                exec_ok(code, "multiple", &[x]).return_word(),
+                if masked != 0 { masked } else { x }
+            );
+        }
+        let addr = code.global("word").unwrap().addr;
+        let config = ExecConfig {
+            initial_mem: vec![(addr, 7), (addr + 1, 128)],
+            ..ExecConfig::default()
+        };
+        let run = execute_function_with(code, "memory", &[], &config).unwrap();
+        assert_eq!(run.return_byte(), 1);
+        assert_eq!(
+            source_effects(&run)
+                .into_iter()
+                .filter(|(_, a, _)| *a == addr || *a == addr + 1)
+                .collect::<Vec<_>>(),
+            [
+                (AccessKind::DataRead, addr, 7),
+                (AccessKind::DataRead, addr + 1, 128)
+            ]
+        );
+    }
+}
+
+#[test]
+fn local_constants_execute_without_storage() {
+    let src = "u8 f() { const u8 a = 1; const u8 b = a + 2; { const u8 a = b + 1; return a; } }";
+    for optimize in [false, true] {
+        let result = compile_opt(src, optimize);
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+        let function = result
+            .program
+            .as_ref()
+            .unwrap()
+            .functions
+            .iter()
+            .find(|f| f.name == "f")
+            .unwrap();
+        assert!(function.locals.is_empty(), "{:?}", function.locals);
+        assert_eq!(
+            execute_function(result.code.as_ref().unwrap(), "f", &[])
+                .unwrap()
+                .return_byte(),
+            4
+        );
+    }
+}
+
+#[test]
+fn typed_indexes_preserve_address_relocations_and_live_index_effects() {
+    let src = r#"
+struct S { u8 tag; u8 cells[2]; };
+S s = {99, {11, 22}};
+const u8 last = 1;
+ptr<u8> p = &s.cells[last];
+u8 index;
+u8 read() { return *p + s.cells[u8(255) + u8(1)]; }
+u8 effects() { return s.cells[(index = 1)]; }
+"#;
+    for optimize in [false, true] {
+        let result = compile_opt(src, optimize);
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+        let code = result.code.as_ref().unwrap();
+        assert_eq!(exec_ok(code, "read", &[]).return_byte(), 33);
+        let index = code.global("index").unwrap().addr;
+        let cell = code.global("s").unwrap().addr + 2;
+        let run = exec_ok(code, "effects", &[]);
+        assert_eq!(run.return_byte(), 22);
+        assert_eq!(
+            source_effects(&run)
+                .into_iter()
+                .filter(|(_, a, _)| *a == index || *a == cell)
+                .collect::<Vec<_>>(),
+            [
+                (AccessKind::DataWrite, index, 1),
+                (AccessKind::DataRead, cell, 22)
+            ]
+        );
+    }
+}
+
 fn exec_ok(
     code: &crate::z80::GeneratedProgram,
     name: &str,
@@ -3437,5 +3579,416 @@ fn a_parallel_move_scratch_never_holds_a_live_carried_value() {
     }
     for exec in run_both(src, "f", &[4, 4]) {
         assert_eq!(exec.return_byte(), 0);
+    }
+}
+
+#[test]
+fn index_base_effects_precede_index_effects() {
+    for optimize in [false, true] {
+        let result = compile_opt(
+            r#"
+u8 a[2] = {11, 22};
+u8 i;
+@noinline ptr<u8> base() { i = 1; return &a[0]; }
+@noinline u8 index() { return i; }
+u8 f() { i = 0; return base()[index()]; }
+"#,
+            optimize,
+        );
+        let code = result.code.as_ref().unwrap();
+        let i = code.global("i").unwrap().addr;
+        let a = code.global("a").unwrap().addr;
+        let run = exec_ok(code, "f", &[]);
+        let effects: Vec<_> = source_effects(&run)
+            .into_iter()
+            .filter(|(_, addr, _)| *addr == i || *addr == a + 1)
+            .collect();
+        assert_eq!(
+            run.return_byte(),
+            22,
+            "optimize={optimize} effects={effects:?}"
+        );
+        assert_eq!(
+            effects,
+            vec![
+                (AccessKind::DataWrite, i, 0),
+                (AccessKind::DataWrite, i, 1),
+                (AccessKind::DataRead, i, 1),
+                (AccessKind::DataRead, a + 1, 22)
+            ]
+        );
+    }
+}
+
+#[test]
+fn index_order_covers_stores_and_inline_calls() {
+    for optimize in [false, true] {
+        let result = compile_opt(
+            r#"
+u16 a[2] = {100, 200};
+u8 i;
+@inline ptr<u16> base() { i = 1; return &a[0]; }
+@inline u8 index() { return i; }
+@noinline u16 rhs() { i = 2; return 3; }
+u16 f() { i = 0; base()[index()] += rhs(); return a[1]; }
+"#,
+            optimize,
+        );
+        let code = result.code.as_ref().unwrap();
+        let i = code.global("i").unwrap().addr;
+        let a = code.global("a").unwrap().addr + 2;
+        let run = exec_ok(code, "f", &[]);
+        assert_eq!(run.return_word(), 203);
+        let effects: Vec<_> = source_effects(&run)
+            .into_iter()
+            .filter(|(_, addr, _)| *addr == i || *addr == a)
+            .collect();
+        assert_eq!(
+            effects[..6],
+            [
+                (AccessKind::DataWrite, i, 0),
+                (AccessKind::DataWrite, i, 1),
+                (AccessKind::DataRead, i, 1),
+                (AccessKind::DataRead, a, 200),
+                (AccessKind::DataWrite, i, 2),
+                (AccessKind::DataWrite, a, 203)
+            ]
+        );
+    }
+}
+
+#[test]
+fn indexed_address_store_update_and_shadow() {
+    for optimize in [false, true] {
+        let result = compile_opt(
+            r#"
+u8 a[2] = {11, 22};
+ptr<u8> p;
+@noinline u8 index() { p = &a[1]; return 0; }
+u8 f() { p = &a[0]; return p[index()]; }
+u8 g() { p = &a[1]; ptr<u8> a = p; return a[0]; }
+void set() { p = &a[0]; p[index()] = 8; }
+u8 post() { p = &a[0]; return p[index()]++; }
+ptr<u8> addr() { p = &a[0]; return &p[index()]; }
+"#,
+            optimize,
+        );
+        let code = result.code.as_ref().unwrap();
+        let a = code.global("a").unwrap().addr;
+        assert_eq!(exec_ok(code, "f", &[]).return_byte(), 11);
+        assert_eq!(exec_ok(code, "g", &[]).return_byte(), 22);
+        assert_eq!(exec_ok(code, "addr", &[]).return_word(), a);
+        let set = exec_ok(code, "set", &[]);
+        assert!(source_effects(&set).contains(&(AccessKind::DataWrite, a, 8)));
+        let post = exec_ok(code, "post", &[]);
+        assert_eq!(post.return_byte(), 11);
+        assert!(source_effects(&post).contains(&(AccessKind::DataWrite, a, 12)));
+    }
+}
+
+#[test]
+fn counted_indexing_preserves_page_crossing_wrap_and_effects() {
+    use AccessKind::{DataRead, DataWrite};
+    let src = r#"
+u8 bytes[256];
+u16 words[256];
+u8 bump(u8 i, u8 end) {
+    while (i != end) {
+        u8 old = bytes[i];
+        bytes[i] = old + 1;
+        if (bytes[i] == 0) return i;
+        i++;
+    }
+    return end;
+}
+u16 sum_words(u8 i, u8 end) {
+    u16 sum = 0;
+    while (i != end) { sum += words[i]; i++; }
+    return sum;
+}
+"#;
+    for optimize in [false, true] {
+        let result = compile(CompileInput {
+            files: vec![SourceInput {
+                name: "index.c80",
+                text: src,
+            }],
+            origin: 0x80fe,
+            optimize,
+            target: C80Target::GenericZ80,
+        });
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+        let code = result.code.as_ref().unwrap();
+        let bytes = code.global("bytes").unwrap().addr;
+        let words = code.global("words").unwrap().addr;
+        assert_eq!(bytes, 0x80fe);
+        let config = ExecConfig {
+            initial_mem: vec![
+                (bytes + 255, 7),
+                (bytes, 255),
+                (words + 510, 0x34),
+                (words + 511, 0x12),
+                (words, 0x78),
+                (words + 1, 0x56),
+            ],
+            ..ExecConfig::default()
+        };
+        for (args, expected, offsets) in [
+            ([255, 255], 255, &[][..]),
+            ([255, 0], 0, &[255][..]),
+            ([255, 2], 0, &[255, 0][..]),
+        ] {
+            let run = execute_function_with(code, "bump", &args, &config).unwrap();
+            assert_eq!(run.return_byte(), expected);
+            let effects: Vec<_> = source_effects(&run)
+                .into_iter()
+                .filter(|(_, a, _)| (bytes..words).contains(a))
+                .collect();
+            let expected: Vec<_> = offsets
+                .iter()
+                .flat_map(|&i| {
+                    let addr = bytes + i;
+                    let old: u8 = if i == 255 { 7 } else { 255 };
+                    let new = old.wrapping_add(1);
+                    [
+                        (DataRead, addr, old),
+                        (DataWrite, addr, new),
+                        (DataRead, addr, new),
+                    ]
+                })
+                .collect();
+            assert_eq!(effects, expected);
+        }
+        let run = execute_function_with(code, "sum_words", &[255, 1], &config).unwrap();
+        assert_eq!(run.return_word(), 0x68ac);
+        assert_eq!(
+            source_effects(&run)
+                .into_iter()
+                .filter(|(_, a, _)| (words..words + 512).contains(a))
+                .collect::<Vec<_>>(),
+            [
+                (DataRead, words + 510, 0x34),
+                (DataRead, words + 511, 0x12),
+                (DataRead, words, 0x78),
+                (DataRead, words + 1, 0x56),
+            ]
+        );
+    }
+}
+
+#[test]
+fn loop_carried_words_survive_edges_calls_and_register_contracts() {
+    let src = r#"
+@noinline u16 add_one(u16 x) { return x + 1; }
+u16 accumulate(u16 factor, u16 remaining) {
+    u16 total = 2;
+    while (remaining != 0) {
+        remaining--;
+        if ((remaining & 1) == 0) { total += factor; continue; }
+        total += factor + 1;
+    }
+    return total + factor;
+}
+u16 nested(u16 n) {
+    u16 total = 0;
+    u8 limit @ b = 2;
+    while (n != 0) {
+        u8 i = 0;
+        while (i < limit) {
+            total = add_one(total);
+            asm (clobber: c) { LD C,17 }
+            i++;
+        }
+        n--;
+    }
+    return total + u16(limit);
+}
+@preserves(de) u8 preserved(u8 count) {
+    u8 result @ b = 2;
+    while (count != 0) { result++; count--; }
+    return result;
+}
+"#;
+    for optimize in [false, true] {
+        let result = compile_opt(src, optimize);
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+        let code = result.code.as_ref().unwrap();
+        assert_eq!(
+            code.assembly,
+            compile_opt(src, optimize).code.unwrap().assembly
+        );
+        for n in [0, 1, 2, 5, 15] {
+            assert_eq!(
+                exec_ok(code, "accumulate", &[13, n]).return_word(),
+                15 + 13 * n + n / 2
+            );
+            let run = exec_ok(code, "nested", &[n]);
+            assert_eq!(run.return_word(), 2 + 2 * n);
+            assert!(run.sp_used <= code.function("nested").unwrap().stack_bound);
+            assert_eq!(exec_ok(code, "preserved", &[n]).return_byte(), 2 + n as u8);
+        }
+    }
+}
+
+#[test]
+fn definite_assignment_branches_execute_in_both_modes() {
+    let src = r#"
+u8 choose(bool b) { u8 x; if (b && ((x = 7) == 7)) return x; return 0; }
+u8 once(bool b) { u8 x; do { x = 9; if (b) break; } while (false); return x; }
+"#;
+    for optimize in [false, true] {
+        let result = compile_opt(src, optimize);
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+        let code = result.code.as_ref().unwrap();
+        assert_eq!(exec_ok(code, "choose", &[0]).return_byte(), 0);
+        assert_eq!(exec_ok(code, "choose", &[1]).return_byte(), 7);
+        assert_eq!(exec_ok(code, "once", &[0]).return_byte(), 9);
+        assert_eq!(exec_ok(code, "once", &[1]).return_byte(), 9);
+        for invalid in [
+            "u8 f(bool b) { u8 x; b && ((x = 7) == 7); return x; }",
+            "u8 f(bool b) { u8 x; do { if (b) break; x = 7; } while (false); return x; }",
+        ] {
+            let result = compile_opt(invalid, optimize);
+            assert!(
+                result
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.code.as_str() == "ty-use-before-assign")
+            );
+            assert!(result.code.is_none() && result.program.is_none());
+        }
+    }
+}
+
+#[test]
+fn definite_assignment_excludes_impossible_edges() {
+    let src = r#"
+u8 and_value() { u8 x; true && ((x = 3) == 3); return x; }
+u8 or_value()  { u8 x; false || ((x = 3) == 3); return x; }
+u8 loop_exit() { u8 x; while (true) { x = 7; break; } return x; }
+u8 do_exit()   { u8 x; do { if (false) break; x = 3; } while (false); return x; }
+u8 named() { const bool run = true; u8 x; run && ((x = 4) == 4); return x; }
+u8 folded() { u8 x; !(1 != 1) && ((x = 5) == 5); return x; }
+u8 for_exit() { u8 x; for (; true;) { x = 8; break; } return x; }
+u8 tick_count;
+@noinline bool tick() { tick_count++; return true; }
+u8 observed() {
+    u8 value;
+    false && tick();
+    true || tick();
+    false || (tick() && ((value = 10) == 10) || ((value = 10) == 10));
+    return value;
+}
+"#;
+    for optimize in [false, true] {
+        let result = compile_opt(src, optimize);
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+        let code = result.code.as_ref().unwrap();
+        for (name, expected) in [
+            ("and_value", 3),
+            ("or_value", 3),
+            ("loop_exit", 7),
+            ("do_exit", 3),
+            ("named", 4),
+            ("folded", 5),
+            ("for_exit", 8),
+        ] {
+            assert_eq!(exec_ok(code, name, &[]).return_byte(), expected, "{name}");
+        }
+        let count = code.global("tick_count").unwrap().addr;
+        let run = exec_ok(code, "observed", &[]);
+        assert_eq!(run.return_byte(), 10);
+        assert_eq!(
+            source_effects(&run)
+                .into_iter()
+                .filter(|&(_, addr, _)| addr == count)
+                .collect::<Vec<_>>(),
+            [
+                (AccessKind::DataRead, count, 0),
+                (AccessKind::DataWrite, count, 1)
+            ]
+        );
+        for body in [
+            "false && ((x = 3) == 3); return x;",
+            "true || ((x = 3) == 3); return x;",
+            "ready && ((x = 3) == 3); return x;",
+            "while (false) x = 7; return x;",
+            "while (true) { if (ready) break; x = 7; break; } return x;",
+            "do { if (ready) break; x = 3; } while (false); return x;",
+            "do { do { if (ready) continue; x = 3; } while (false); } while (false); return x;",
+        ] {
+            let src = format!("u8 f(bool ready) {{ u8 x; {body} }}");
+            let invalid = compile_opt(&src, optimize);
+            let errors: Vec<_> = invalid
+                .diagnostics
+                .iter()
+                .filter(|d| d.is_error())
+                .collect();
+            assert_eq!(errors.len(), 1, "{src}: {errors:?}");
+            assert_eq!(errors[0].code, DiagCode::TyUseBeforeAssign);
+            assert_eq!(
+                &src[errors[0].span.start as usize..errors[0].span.end as usize],
+                "x"
+            );
+            assert!(invalid.code.is_none() && invalid.program.is_none());
+        }
+    }
+}
+
+#[test]
+fn unreachable_loop_expressions_do_not_emit_effects_or_data() {
+    let src = r#"
+u8 counter;
+@noinline bool increment() { counter++; return false; }
+@noinline void probe(ptr<u8> p, str label) { counter += *p + label.len; }
+u8 break_for() { for (u8 i = 0;; probe(&i, "dead")) { if (false) continue; break; } return 7; }
+u8 return_for() { for (;; increment()) { return 8; } }
+u8 break_do() { do { if (false) continue; break; } while (increment()); return 9; }
+u8 return_do() { do { return 10; } while (increment()); }
+u8 next_for() { for (u8 i = 0; i == 0; counter = i) { i++; continue; } return 11; }
+u8 next_do() { do { continue; } while (increment()); return 12; }
+u8 dead_self_call() { for (;; dead_self_call()) { break; } return 13; }
+"#;
+    for optimize in [false, true] {
+        let result = compile_opt(src, optimize);
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+        let code = result.code.as_ref().unwrap();
+        assert!(
+            result
+                .program
+                .as_ref()
+                .unwrap()
+                .globals
+                .iter()
+                .all(|global| global.ty != CType::Str),
+            "the impossible update must not allocate a string"
+        );
+        let counter = code.global("counter").unwrap().addr;
+        for (name, value, expected) in [
+            ("break_for", 7, &[][..]),
+            ("return_for", 8, &[][..]),
+            ("break_do", 9, &[][..]),
+            ("return_do", 10, &[][..]),
+            ("next_for", 11, &[(AccessKind::DataWrite, counter, 1)][..]),
+            (
+                "next_do",
+                12,
+                &[
+                    (AccessKind::DataRead, counter, 0),
+                    (AccessKind::DataWrite, counter, 1),
+                ][..],
+            ),
+            ("dead_self_call", 13, &[][..]),
+        ] {
+            let run = exec_ok(code, name, &[]);
+            assert_eq!(run.return_byte(), value, "{name}");
+            assert_eq!(run.sp, ExecConfig::default().sp, "{name}");
+            let effects: Vec<_> = source_effects(&run)
+                .into_iter()
+                .filter(|effect| effect.1 == counter)
+                .collect();
+            assert_eq!(effects, expected, "{name}");
+        }
+        assert_eq!(code.function("break_for").unwrap().spill.slot_bytes, 0);
     }
 }

@@ -334,7 +334,8 @@ fn compile_project_impl(
     use super::parser::parse_file;
     use super::semantics::{
         BasicLayout, ProjectBuiltins, ReserveLayout, StackLayout, UnitExports,
-        analyze_unit_in_project, apply_const_bits, check_call_graph, collect_exports,
+        analyze_unit_in_project, apply_prepared_exports, check_call_graph, collect_exports,
+        prepare_project_declarations,
     };
     use super::source::{FileId, IdGen, SourceMap};
     use super::z80::{GeneratedFunction, asm_global_label, asm_label};
@@ -380,7 +381,30 @@ fn compile_project_impl(
 
     let mut exports: HashMap<String, UnitExports> = HashMap::new();
     for (name, _, ast) in &ast_units {
-        exports.insert(name.clone(), collect_exports(ast, &mut diagnostics));
+        exports.insert(name.clone(), collect_exports(ast));
+    }
+
+    let mut prepared_units = Vec::with_capacity(ast_units.len());
+    for (name, _, ast) in &ast_units {
+        let prepared =
+            prepare_project_declarations(ast, name, &exports, builtins, &mut diagnostics);
+        apply_prepared_exports(exports.get_mut(name).unwrap(), &prepared);
+        prepared_units.push(prepared);
+    }
+    if diagnostics.iter().any(Diagnostic::is_error) {
+        return CompilationResult {
+            sources,
+            diagnostics,
+            units: ast_units.into_iter().map(|(_, _, ast)| ast).collect(),
+            program: None,
+            code: None,
+            basic: None,
+        };
+    }
+    // Checked array types are now visible to every consumer. Constant values
+    // keep their prior declaration-order visibility.
+    for unit in exports.values_mut() {
+        unit.constants_visible = false;
     }
 
     let mut program = TypedProgram {
@@ -390,24 +414,15 @@ fn compile_project_impl(
     };
     let mut all_calls = Vec::new();
     let mut parsed_asts = Vec::new();
-    for (name, file, ast) in ast_units {
-        let (part, calls) = analyze_unit_in_project(
-            &ast,
-            &name,
-            Some(&exports),
-            Some(builtins),
-            &mut diagnostics,
-        );
-        if let Some(slot) = exports.get_mut(&name) {
-            apply_const_bits(slot, &part);
-        }
+    for ((name, _, ast), prepared) in ast_units.into_iter().zip(prepared_units) {
+        let (part, calls) =
+            analyze_unit_in_project(&ast, &name, &exports, builtins, prepared, &mut diagnostics);
+        exports.get_mut(&name).unwrap().constants_visible = true;
         program.structs.extend(part.structs);
         program.globals.extend(part.globals);
         program.functions.extend(part.functions);
         all_calls.extend(calls);
         parsed_asts.push(ast);
-        let _ = file;
-        let _ = name;
     }
     check_call_graph(&all_calls, &mut diagnostics);
 
@@ -1566,6 +1581,15 @@ mod tests {
         stack: Option<StackSpec>,
         reserves: Vec<ReserveSpec>,
     ) -> crate::CompilationResult {
+        compile_units_opt(units, stack, reserves, true)
+    }
+
+    fn compile_units_opt(
+        units: &[ProjectUnitInput<'_>],
+        stack: Option<StackSpec>,
+        reserves: Vec<ReserveSpec>,
+        optimize: bool,
+    ) -> crate::CompilationResult {
         let specs = units
             .iter()
             .map(|u| UnitSpec {
@@ -1577,7 +1601,7 @@ mod tests {
                 stack_extra: u.stack_extra,
             })
             .collect();
-        compile_project(
+        compile_project_opt(
             &Manifest {
                 version: 1,
                 target: ProjectTarget::GenericZ80,
@@ -1589,6 +1613,7 @@ mod tests {
             },
             units,
             None,
+            optimize,
         )
     }
 
@@ -1785,6 +1810,307 @@ mod tests {
             let exec = execute_function(code, "start", &[]).unwrap();
             assert_eq!(exec.return_byte(), 8);
         }
+    }
+
+    #[test]
+    fn qualified_constant_indexes_check_array_and_string_bounds() {
+        let lib = ProjectUnitInput {
+            name: "lib",
+            kind: UnitKind::C80,
+            origin: Some(0x8100),
+            text: "pub const u8 end = 2; pub u8 tab[u16(end)] = {1, 2}; pub str msg = \"hi\";",
+            source_name: "lib.c80",
+            exports: &[],
+            stack_extra: None,
+        };
+        for body in [
+            "return lib::tab[lib::end];",
+            "lib::tab[lib::end] = 0; return 0;",
+            "return *(&lib::tab[lib::end]);",
+            "return lib::msg[lib::end];",
+        ] {
+            let text = format!("import lib; u8 read() {{ {body} }}");
+            let main = ProjectUnitInput {
+                name: "main",
+                kind: UnitKind::C80,
+                origin: Some(0x8000),
+                text: &text,
+                source_name: "main.c80",
+                exports: &[],
+                stack_extra: None,
+            };
+            let result = compile_units(&[ProjectUnitInput { ..lib }, main], None, Vec::new());
+            let errors: Vec<_> = result.diagnostics.iter().filter(|d| d.is_error()).collect();
+            assert_eq!(errors.len(), 1, "{body}: {errors:?}");
+            assert_eq!(
+                errors[0].code,
+                crate::DiagCode::TyLiteralRange,
+                "{body}: {errors:?}"
+            );
+            assert_eq!(
+                &text[errors[0].span.start as usize..errors[0].span.end as usize],
+                "lib::end"
+            );
+            assert!(result.program.is_none() && result.code.is_none());
+        }
+    }
+
+    #[test]
+    fn qualified_constant_indexes_are_independent_of_array_unit_order() {
+        for optimize in [false, true] {
+            for provider_first in [false, true] {
+                for lib in [
+                    "pub u8 tab[2] = {11, 22};",
+                    "pub u8 tab[1 + 1] = {11, 22};",
+                    "const u8 n = 2; pub u8 tab[u16(n)] = {11, 22};",
+                ] {
+                    let main = "import lib; ptr<u8> cell = &lib::tab[1];
+                        u8 read() { return lib::tab[1]; }
+                        u8 write() { lib::tab[1] = 33; return *cell; }";
+                    let result = compile_array_import(lib, main, provider_first, optimize);
+                    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+                    let code = result.code.as_ref().unwrap();
+                    let tab = code.global("tab").unwrap().addr;
+                    let cell = code.global("cell").unwrap().addr;
+                    assert_eq!(tab, 0x8100);
+                    assert_eq!(
+                        crate::z80::bytes_in_segments(&code.assembled, cell, 2).unwrap(),
+                        (tab + 1).to_le_bytes()
+                    );
+                    assert_eq!(
+                        execute_function(code, "read", &[]).unwrap().return_byte(),
+                        22
+                    );
+                    let run = execute_function(code, "write", &[]).unwrap();
+                    assert_eq!(run.return_byte(), 33);
+                    use crate::harness::AccessKind::{DataRead, DataWrite};
+                    let effects: Vec<_> = run
+                        .accesses
+                        .iter()
+                        .filter(|a| a.addr == tab + 1)
+                        .map(|a| (a.kind, a.value))
+                        .collect();
+                    assert_eq!(effects, [(DataWrite, 33), (DataRead, 33)]);
+                }
+                let lib = "pub u8 tab[1 + 1] = {11, 22}; pub str msg = \"hi\";";
+                for (main, code, unit, at) in [
+                    (
+                        "import lib; u8 f() { return lib::tab[2]; }",
+                        "ty-literal-range",
+                        "main.c80",
+                        "2",
+                    ),
+                    (
+                        "import lib; void f() { lib::tab[2] = 33; }",
+                        "ty-literal-range",
+                        "main.c80",
+                        "2",
+                    ),
+                    (
+                        "import lib; ptr<u8> p = &lib::tab[2];",
+                        "ty-literal-range",
+                        "main.c80",
+                        "2",
+                    ),
+                    (
+                        "import lib; u8 f() { return lib::msg[2]; }",
+                        "ty-literal-range",
+                        "main.c80",
+                        "2",
+                    ),
+                    (
+                        "import lib; u8 f() { return lib::tab; }",
+                        "ty-mismatch",
+                        "main.c80",
+                        "tab",
+                    ),
+                    (
+                        "u8 f() { return lib::tab[0]; }",
+                        "ty-unresolved-name",
+                        "main.c80",
+                        "lib",
+                    ),
+                ] {
+                    assert_array_import_error(
+                        compile_array_import(lib, main, provider_first, optimize),
+                        code,
+                        unit,
+                        at,
+                    );
+                }
+                for (lib, code, at) in [
+                    ("pub u8 tab[0];", "ty-literal-range", "0"),
+                    ("pub u8 tab[65536];", "ty-literal-range", "65536"),
+                    (
+                        "pub u16 tab[32768];",
+                        "ty-literal-range",
+                        "pub u16 tab[32768];",
+                    ),
+                ] {
+                    let main = "import lib; u8 f() { return lib::tab[0]; }";
+                    assert_array_import_error(
+                        compile_array_import(lib, main, provider_first, optimize),
+                        code,
+                        "lib.c80",
+                        at,
+                    );
+                }
+                let private = compile_array_import(
+                    "u8 tab[1 + 1];",
+                    "import lib; u8 f() { return lib::tab[0]; }",
+                    provider_first,
+                    optimize,
+                );
+                assert_array_import_error(private, "ty-unresolved-name", "main.c80", "tab");
+            }
+        }
+    }
+
+    #[test]
+    fn forward_array_types_agree_in_standalone_and_project_builds() {
+        for optimize in [false, true] {
+            let build = |src: &str| {
+                let standalone = crate::compile(crate::CompileInput {
+                    files: vec![crate::SourceInput {
+                        name: "main.c80",
+                        text: src,
+                    }],
+                    origin: 0x8000,
+                    optimize,
+                    target: crate::C80Target::GenericZ80,
+                });
+                let project = compile_units_opt(
+                    &[ProjectUnitInput {
+                        name: "main",
+                        source_name: "main.c80",
+                        text: src,
+                        kind: UnitKind::C80,
+                        origin: Some(0x8000),
+                        exports: &[],
+                        stack_extra: None,
+                    }],
+                    None,
+                    Vec::new(),
+                    optimize,
+                );
+                [standalone, project]
+            };
+            for (source, width, value, has_pointer) in [
+                (
+                    "ptr<u8> p = &a[1]; u8 a[1 + 1] = {11, 22}; u8 read() { return *p; }",
+                    1,
+                    22,
+                    true,
+                ),
+                (
+                    "ptr<u8> p = &a[1]; u8 a[2] = {11, 22}; u8 read() { return *p; }",
+                    1,
+                    22,
+                    true,
+                ),
+                (
+                    "const u16 n = 2; u8 read() { return a[1]; } u8 a[n] = {11, 22};",
+                    1,
+                    22,
+                    false,
+                ),
+                (
+                    "ptr<u16> p = &a[1]; u16 a[1 + 1] = {11, 4567}; u16 read() { return *p; }",
+                    2,
+                    4567,
+                    true,
+                ),
+            ] {
+                for result in build(source) {
+                    assert!(!result.has_errors(), "{source}: {:?}", result.diagnostics);
+                    let code = result.code.as_ref().unwrap();
+                    let a = code.global("a").unwrap().addr;
+                    if has_pointer {
+                        let p = code.global("p").unwrap().addr;
+                        assert_eq!(
+                            crate::z80::bytes_in_segments(&code.assembled, p, 2).unwrap(),
+                            (a + width).to_le_bytes()
+                        );
+                    }
+                    let run = execute_function(code, "read", &[]).unwrap();
+                    let seen = if width == 1 {
+                        u16::from(run.return_byte())
+                    } else {
+                        run.return_word()
+                    };
+                    assert_eq!(seen, value);
+                }
+            }
+            for (source, code, at) in [
+                (
+                    "u8 f() { return a[2]; } u8 a[1 + 1];",
+                    "ty-literal-range",
+                    "2",
+                ),
+                (
+                    "void f() { a[2] = 3; } u8 a[1 + 1];",
+                    "ty-literal-range",
+                    "2",
+                ),
+                ("ptr<u8> p = &a[2]; u8 a[1 + 1];", "ty-literal-range", "2"),
+                ("u8 f() { return a[1]; } u8 a[0];", "ty-literal-range", "0"),
+                (
+                    "u16 f() { return a[1]; } u16 a[32768];",
+                    "ty-literal-range",
+                    "u16 a[32768];",
+                ),
+                (
+                    "u8 f() { return later; } const u8 later = 2;",
+                    "ty-mismatch",
+                    "later",
+                ),
+            ] {
+                for result in build(source) {
+                    assert_array_import_error(result, code, "main.c80", at);
+                }
+            }
+        }
+    }
+
+    fn assert_array_import_error(
+        result: crate::CompilationResult,
+        code: &str,
+        unit: &str,
+        at: &str,
+    ) {
+        let errors: Vec<_> = result.diagnostics.iter().filter(|d| d.is_error()).collect();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code.as_str(), code, "{errors:?}");
+        let span = errors[0].span;
+        let source = result.sources.get(span.file);
+        assert_eq!(source.name, unit);
+        assert_eq!(&source.text[span.start as usize..span.end as usize], at);
+        assert!(result.program.is_none() && result.code.is_none());
+    }
+
+    fn compile_array_import(
+        lib: &str,
+        main: &str,
+        provider_first: bool,
+        optimize: bool,
+    ) -> crate::CompilationResult {
+        let unit = |name, text, origin, source_name| ProjectUnitInput {
+            name,
+            text,
+            origin: Some(origin),
+            source_name,
+            kind: UnitKind::C80,
+            exports: &[],
+            stack_extra: None,
+        };
+        let mut units = [
+            unit("main", main, 0x8000, "main.c80"),
+            unit("lib", lib, 0x8100, "lib.c80"),
+        ];
+        if provider_first {
+            units.reverse();
+        }
+        compile_units_opt(&units, None, Vec::new(), optimize)
     }
 
     /// H3a: a static initializer may hold another unit's public global

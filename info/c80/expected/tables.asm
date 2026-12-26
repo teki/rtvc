@@ -23,22 +23,12 @@ FN45_LIST_SUM_B3:
         LD H,(HL)
         LD L,A
 FN45_LIST_SUM_B2:
-        LD D,H
-        LD E,L
-        LD A,C ; spill
-        LD (FN45_LIST_SUM_S),A ; spill
-        LD BC,0
-        OR A
-        SBC HL,BC
-        LD H,D
-        LD L,E
-        LD C,A ; spill
+        LD A,H
+        OR L
         JP NZ,FN45_LIST_SUM_B3
 FN45_LIST_SUM_B4:
+        LD A,C
         RET
-        ; spill report: 1 slot bytes, saves (bytes per site) none, 34 T-states of spill code
-FN45_LIST_SUM_S:
-        DB 0 ; static slots
 G60_FRAMES:
         DB 24,60,126,255,129,66,36,24
 G84_SPRITES:
