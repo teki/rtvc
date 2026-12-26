@@ -16,7 +16,8 @@ Plan: [tvc-video-signal-pipeline.md](tvc-video-signal-pipeline.md)
   generation, bounded signal transport, and receiver-only sync lock.
 - Audited all callers of the current video facade.
 - Added explicit CRTC, TVC generator, signal ring, and television receiver
-  components in `vid.rs`.
+  components. The current interleaved implementation is in
+  [tvc_vid.rs](../../src/emulator/tvc_vid.rs).
 - Changed the interleaved transport to carry packed final IGRB pixels plus
   shaped sync and blanking state.
 - Wired the signal pipeline as the only Interleaved implementation.
@@ -49,7 +50,8 @@ port test, whose socket bind was denied by the execution sandbox.
 ## Remaining verification
 
 1. Measure or derive the board-variant SN74LS123 RC pulse widths and replace the
-   isolated 8-character/4-line approximations.
+   isolated 8-character/4-line approximations. Derived from the schematic on
+   2026-12-22; the [timing plan](tvc-video-timing.md) replaces the constants.
 2. Perform visual boot, VT-DOS, and Laser Squad comparison captures on a host
    with the required ROM/media fixtures.
 3. Add a video-specific throughput benchmark if profiling shows the packed

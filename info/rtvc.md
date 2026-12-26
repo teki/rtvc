@@ -298,17 +298,19 @@ line or frame limits. Stable reprogrammed CRTC timing within the receiver's PAL
 tolerances can therefore display without matching the firmware's normal
 register values.
 
-The external SN74LS123 sync widths are currently isolated approximations (eight
-character clocks for horizontal sync and four lines for vertical sync) because
-the available textual hardware description establishes the shaping circuit but
-does not provide verified board-variant RC durations. Edge timing, receiver
-lock, NVRCL vertical blanking set by VS, and MA9 video re-enable are modeled.
+The external SN74LS123 sync widths are currently isolated approximations: eight
+character clocks for horizontal sync, which also serves as horizontal blanking,
+and four lines for vertical sync. The schematic gives different triggers and
+shorter sync pulses (see [tvc.md](tvc.md#output-pipeline-blanking-and-sync));
+the [timing plan](../.agents/plans/tvc-video-timing.md) covers the change.
+Receiver lock, NVRCL vertical blanking set by VS, and MA9 video re-enable are modeled.
 The blanking latch is set on the rising edge of raw VS and cleared whenever
 MA9 is high. That follows the R-S latch on page 73 of the hardware book. The
 start-address-dependent blanking length that results is described in
-[tvc.md](tvc.md#output-pipeline-blanking-and-sync). Whether the latch is set by
-the VS level or by a pulse is unverified. The pulse-width constants should be replaced after schematic-component or
-oscilloscope verification. If valid sync is absent for several host ticks,
+[tvc.md](tvc.md#output-pipeline-blanking-and-sync). On the board the shaped VSYNC
+level sets the latch, which rtvc does not model yet.
+
+If valid sync is absent for several host ticks,
 rtvc displays its lost-sync surface while continuing emulation.
 
 Native `Tvc::new()` defaults to Interleaved.
