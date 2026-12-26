@@ -51,10 +51,14 @@ Open issues and planned improvements for the TVC emulator.
     of the C80 plan below.
   - A richer code editor component, once the web download can afford it.
 
-- [ ] Music editor leftovers: a three-channel chord helper, copy and paste
-  of row ranges, ABC and SID import, and the remaining player effect
-  features. See the
-  [Music Editor progress record](.agents/plans/music-editor-progress.md#next).
+- [ ] Extend the music editor and player tooling.
+  - Add a three-channel chord helper and copy and paste of row ranges.
+  - Add ABC and SID import, MIDI drum mapping and chord arpeggiation,
+    and MIDI track selection in the IDE.
+  - Add random pitch beyond noise and an effect repeat count.
+  - Surface player engine warnings from `INCMUS`.
+  - Evaluate other TVC player engines and the proposed second voice over
+    the hardware oscillator before adding a song format or player option.
 
 - [ ] Finish remaining `rtvc-asm` timing and workflow items.
   - Add cycle counting (`CYCLES`, instruction T-states, listing column) and
@@ -69,20 +73,18 @@ Open issues and planned improvements for the TVC emulator.
 
 - [ ] Mature the C80 compiler. See the
   [C80 Compiler and Integrated Source View plan](.agents/plans/c80-compiler.md).
-  - Fix indexed evaluation order, definite assignment, constant checks and
-    the Pong interrupt test, then improve Z80 loop code. See the
-    [Terra execution plan](.agents/plans/c80-correctness-codegen.md).
+  - Improve address reuse and register allocation in hot loops. Test
+    pointer induction against index wrap, writes and live-out counters.
+    Bubble sort takes 3.75× the cycles of hand-written Z80.
+    See the [code quality measurements](info/developer.md#c80-validation-and-code-quality).
   - Use C80 for real programs; it is still work in progress and untested
     outside its own test suite and tutorial examples.
-  - Follow-ups from the [C80 Compiler Hardening plan](.agents/plans/c80-hardening.md):
+  - Language, ABI and tooling follow-ups:
     - `*` by a compile-time constant (shift-add, no runtime helper).
     - Arrays of pointers.
     - Calling ASM exports from C80, with a declared contract and stack bound
       (F-029).
     - Interrupt handlers and a re-entrancy policy for static slots.
-    - Register allocation for loop-heavy code: bubble sort and the shift-add
-      multiply in the quality table are 3.6–6.4 times slower than
-      hand-written Z80.
     - Explicit `save` blocks and a `repeat` loop.
     - Cycle budgets in the source and profiling against emulator timing.
     - A Hungarian C80 reference in `info.hu/`.

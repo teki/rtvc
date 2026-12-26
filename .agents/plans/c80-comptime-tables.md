@@ -12,10 +12,8 @@ into a brace list.
 Corresponding backlog entry: [TODO.md](../../TODO.md), "Mature the C80
 compiler". Language reference: [info/c80.md](../../info/c80.md).
 
-The yardstick is the same as in [c80-hardening.md](c80-hardening.md): the
-feature is judged by how simple and explicit the source stays, not by
-resemblance to C or Zig. Nothing in this plan changes generated code for
-existing programs.
+Judge the feature by how simple and explicit the source stays. Preserve
+the generated code of existing programs.
 
 ## Design
 
