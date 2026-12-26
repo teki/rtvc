@@ -15,13 +15,15 @@ Plan: [tvc-video-timing.md](tvc-video-timing.md)
 
 - With firmware registers the CRTC output is as before, except that MA
   continues at `0x1380` in the adjust lines instead of repeating row 77.
-- VSYNC starts once per visit to a row. A row longer than 16 lines does not
-  start a second pulse.
-- HSYNC counts as covering C0=0 also when R2+R3 = R0+1.
-- R6=0 blanks the frame's first line. The compendium has DE alternating within
-  each character there; which half is high was not available, because the
-  compendium's chapter 18 could not be read. Check it and correct
-  `r6_match_turns_display_off_for_the_frame` if needed.
+- The rules were checked against the compendium v1.8 (chapters 10-13, 15-18 and
+  20). Where this plan's section 1 or 2 differs, the code follows the
+  compendium: HSYNC must be active at C0=0 to affect DE and the frame end
+  (R2+R3 > R0+1, or R2=0), and R9 written on the last line before adjust still
+  counts.
+- Added from the compendium: one-line frames, R1=0 ANDing the start address,
+  one VSYNC while C4 stays on R7, and R6=0 on the first line.
+- The compendium says an R1 write during C0=R1 comes too late, but accepts an
+  R12 write there. rtvc uses one rule for all writes: character *n* sees them.
 
 ## Next
 

@@ -166,6 +166,8 @@ fn cursor_interrupts_on_every_raster_from_r10_to_r11() {
     let mut video = vid_with_regs(&[
         (0, 99),
         (1, 64),
+        (2, 75),
+        (3, 0x32),
         (4, 77),
         (6, 60),
         (9, 3),
@@ -189,7 +191,8 @@ fn cursor_interrupts_on_every_raster_from_r10_to_r11() {
 
 #[test]
 fn cursor_compare_wraps_mid_row() {
-    let mut video = Vid::new();
+    // HSYNC away from C0=0, where it would keep the display off.
+    let mut video = vid_with_regs(&[(2, 75), (3, 0x32)]);
     video.set_reg_idx(12);
     video.set_reg(0x3f);
     video.set_reg_idx(13);

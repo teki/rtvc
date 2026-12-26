@@ -113,8 +113,8 @@ fn hd6845s_output_is_frozen() {
 
 // MC6845 pin-level tests. "Datasheet" is Motorola's MC6845 data sheet.
 // "Compendium" is the Amstrad CPC CRTC Compendium's account of the MC6845
-// ("CRTC type 2"), as summarized in info/tvc.md; it fills in what the
-// datasheet leaves open and has not been confirmed on a TVC.
+// ("CRTC 2"); it fills in what the datasheet leaves open and has not been confirmed on a TVC. Section numbers
+// are those of v1.8.
 
 /// R0..R15 as the TVC firmware sets them.
 const TVC: [u8; 16] = [
@@ -324,8 +324,9 @@ fn r1_beyond_r0_repeats_the_row_and_borders_the_last_character() {
     }
 }
 
-/// Datasheet: R1 is the number of displayed characters. The row address is
-/// taken at C0=0, so it never moves on.
+/// Datasheet: R1 is the number of displayed characters. Compendium 17.4.3:
+/// the saved address is then due at C0=0 and never moves on, and at the start
+/// of a frame R12-R13 are only ANDed into it.
 #[test]
 fn r1_zero_blanks_the_line_and_holds_the_address() {
     let mut crtc = tvc_crtc(&[(1, 0)]);
@@ -336,7 +337,16 @@ fn r1_zero_blanks_the_line_and_holds_the_address() {
     }
     set(&mut crtc, 12, 0x02);
     run_to(&mut crtc, (0, 0, 0));
-    assert_eq!(crtc.tick().ma, 0x0200);
+    assert_eq!(crtc.tick().ma, 0, "no bit can be set");
+
+    let mut crtc = tvc_crtc(&[(12, 0x03)]);
+    line(&mut crtc);
+    set(&mut crtc, 1, 0);
+    set(&mut crtc, 12, 0x02);
+    run_to(&mut crtc, (77, 3, 0));
+    assert_eq!(crtc.tick().ma, 0x0300);
+    run_to(&mut crtc, (0, 0, 0));
+    assert_eq!(crtc.tick().ma, 0x0200, "bits can be cleared");
 }
 
 /// Compendium: R1 is compared on every character.
@@ -354,14 +364,9 @@ fn r1_written_within_a_line() {
 }
 
 /// Datasheet: R6 is the number of displayed rows. Compendium: a match turns
-/// the display off until the next frame. What R6=0 shows on the frame's first
-/// line is open (info/tvc.md); rtvc shows border.
+/// the display off until the next frame.
 #[test]
 fn r6_match_turns_display_off_for_the_frame() {
-    let mut crtc = tvc_crtc(&[(6, 0)]);
-    assert_eq!(displayed(&line(&mut crtc)), 0);
-    assert_eq!(displayed(&line(&mut crtc)), 0);
-
     let mut crtc = tvc_crtc(&[]);
     run_to(&mut crtc, (10, 1, 30));
     set(&mut crtc, 6, 10);
@@ -374,16 +379,72 @@ fn r6_match_turns_display_off_for_the_frame() {
     assert_eq!(displayed(&line(&mut crtc)), 64);
 }
 
-/// Compendium: the end of the frame is decided at C0=0 and then kept.
+/// Compendium 18.3.2: with R6=0, DE on the frame's first line is high in the
+/// first half of each character and low in the second. The TVC samples the
+/// second, so the line is border. Raising R6 brings the paper back on that
+/// line, but once C0 meets R1 the display is off for the frame.
+#[test]
+fn r6_zero_on_the_first_line() {
+    let mut crtc = tvc_crtc(&[(6, 0)]);
+    assert_eq!(displayed(&line(&mut crtc)), 0);
+    assert_eq!(displayed(&line(&mut crtc)), 0);
+
+    let mut crtc = tvc_crtc(&[(6, 0)]);
+    run_to(&mut crtc, (0, 0, 20));
+    set(&mut crtc, 6, 60);
+    assert_eq!(displayed(&line(&mut crtc)), 64 - 20);
+    assert_eq!(displayed(&line(&mut crtc)), 0);
+
+    let mut crtc = tvc_crtc(&[(1, 100), (6, 0)]);
+    run_to(&mut crtc, (0, 0, 20));
+    set(&mut crtc, 6, 60);
+    line(&mut crtc);
+    assert_eq!(displayed(&line(&mut crtc)), 99, "C0 did not meet R1");
+}
+
+/// Compendium 12.4.1: the end of the frame is decided at C0=0 and then kept.
 #[test]
 fn frame_end_survives_r4_and_r9_writes() {
     for (index, value) in [(4, 100), (9, 7)] {
+        let mut crtc = tvc_crtc(&[(5, 0)]);
+        run_to(&mut crtc, (77, 3, 1));
+        set(&mut crtc, index, value);
+        line(&mut crtc);
+        assert_eq!(crtc.position(), (0, 0, 0));
+
+        // 11.2.5: with adjust lines to come, C9 still follows the new R9.
         let mut crtc = tvc_crtc(&[]);
         run_to(&mut crtc, (77, 3, 1));
         set(&mut crtc, index, value);
         line(&mut crtc);
         assert!(crtc.in_adjust());
-        assert_eq!(crtc.position(), (78, 0, 0));
+        let next = if index == 9 { (77, 4, 0) } else { (78, 0, 0) };
+        assert_eq!(crtc.position(), next);
+        assert_eq!(lines_to_frame_end(&mut crtc), 2);
+    }
+}
+
+/// Compendium 12.4.1: a line cannot end the frame if the previous one did, so
+/// frames of one line fail and C4 runs on. R9 changed during the end of HSYNC
+/// and restored after it gets around that (12.4.2).
+#[test]
+fn one_line_frames_do_not_repeat() {
+    let one_line = [(4, 0), (5, 0), (9, 0)];
+    let mut crtc = tvc_crtc(&one_line);
+    line(&mut crtc);
+    assert_eq!(crtc.position(), (0, 0, 0));
+    line(&mut crtc);
+    assert_eq!(crtc.position(), (1, 0, 0));
+
+    let mut crtc = tvc_crtc(&one_line);
+    line(&mut crtc);
+    for _ in 0..3 {
+        run_to(&mut crtc, (0, 0, 76));
+        set(&mut crtc, 9, 1);
+        crtc.tick();
+        set(&mut crtc, 9, 0);
+        line(&mut crtc);
+        assert_eq!(crtc.position(), (0, 0, 0));
     }
 }
 
@@ -393,7 +454,7 @@ fn frame_end_survives_r4_and_r9_writes() {
 fn r4_and_r9_writes_can_end_the_frame() {
     // (register, value, row, raster) with R5=0
     for (index, value, row, raster) in [(4, 20, 20, 3), (9, 1, 77, 1)] {
-        for (c0, arms) in [(30, true), (75, false), (77, false), (78, true)] {
+        for (c0, arms) in [(30, true), (75, false), (76, false), (77, true)] {
             let mut crtc = tvc_crtc(&[(5, 0)]);
             run_to(&mut crtc, (row, raster, c0));
             set(&mut crtc, index, value);
@@ -459,23 +520,27 @@ fn lowered_r0_ends_the_line_at_once() {
     assert_eq!(line(&mut crtc).len(), 81);
 }
 
-/// Outside the datasheet's R2+R3 < R0. Compendium: with HSYNC across C0=0,
-/// DE stays off, C4 runs past R4, and VSYNC never reaches the pin.
+/// Outside the datasheet's R2+R3 < R0. Compendium 15.6: with HSYNC on C0=0,
+/// DE stays off and C4 runs past R4. VSYNC is lost one character earlier, when
+/// HSYNC ends just before C0=0, but appears with R2=0.
 #[test]
-fn hsync_across_the_line_start() {
-    // R3=2 ends HSYNC exactly at the line end; it still covers C0=0.
-    for r3 in [2, 8] {
-        let mut crtc = tvc_crtc(&[(2, 98), (3, r3)]);
+fn hsync_at_the_line_start() {
+    // (R2, R3, HSYNC on C0=0, VSYNC)
+    for (r2, r3, covers, vsync) in [
+        (97, 2, false, true),
+        (98, 2, false, false),
+        (98, 3, true, false),
+        (0, 6, true, true),
+    ] {
+        let mut crtc = tvc_crtc(&[(2, r2), (3, r3)]);
         line(&mut crtc);
-        assert_eq!(displayed(&line(&mut crtc)), 0);
-        assert_eq!(vsync_edges(&mut crtc, 26_400 + 3_200), []);
+        let expected = if covers { 0 } else { 64 };
+        assert_eq!(displayed(&line(&mut crtc)), expected, "R2={r2} R3={r3}");
+        run_to(&mut crtc, (66, 0, 0));
+        assert_eq!(!vsync_edges(&mut crtc, 1_700).is_empty(), vsync);
         run_to(&mut crtc, (78, 0, 0));
-        assert!(!crtc.in_adjust());
-        run_to(&mut crtc, (127, 3, 0));
+        assert_eq!(crtc.in_adjust(), !covers);
     }
-    let mut crtc = tvc_crtc(&[(2, 97)]);
-    line(&mut crtc);
-    assert_eq!(displayed(&line(&mut crtc)), 64);
 }
 
 /// Datasheet: R7 is the row of the vertical sync. Compendium: C4 is compared
@@ -497,10 +562,13 @@ fn r7_writes_during_vsync_are_ignored() {
     assert_eq!(vsync_edges(&mut crtc, 4_000), [(1_500, false)]);
 }
 
-/// A row longer than the pulse gives one pulse. The datasheet and the
-/// compendium summary leave this open; see the questions in info/tvc.md.
+/// Compendium 16.3: C4 = R7 gives one pulse until the equality ends.
 #[test]
-fn vsync_does_not_repeat_within_a_row() {
+fn vsync_does_not_repeat_while_c4_stays_on_r7() {
+    // C4 stays 0 in frames of one row.
+    let mut crtc = tvc_crtc(&[(4, 0), (5, 0), (9, 19), (7, 0)]);
+    assert_eq!(vsync_edges(&mut crtc, 6_000), [(0, true), (1_600, false)]);
+
     let mut crtc = tvc_crtc(&[(4, 9), (9, 31), (7, 5)]);
     run_to(&mut crtc, (5, 0, 0));
     assert_eq!(vsync_edges(&mut crtc, 3_200), [(0, true), (1_600, false)]);

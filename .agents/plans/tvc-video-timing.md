@@ -34,7 +34,7 @@ Run it before settling the latch in Phase 3.
 
 ```basic
 10 SET BORDER 4
-20 OUT 112,1:OUT 113,0
+20 OUT 112,1:OUT 113,1
 30 FOR I=1 TO 3000:NEXT I
 40 OUT 112,12:OUT 113,2
 50 FOR I=1 TO 3000:NEXT I
@@ -42,8 +42,11 @@ Run it before settling the latch in Phase 3.
 70 OUT 112,1:OUT 113,64
 ```
 
-Each of the two stages lasts about 4 seconds. Line 20 sets R1 to 0, so the
-whole picture is border and MA9 stays low. Line 40 sets R12 to 2, which moves
+Each of the two stages lasts about 4 seconds. Line 20 sets R1 to 1, so the
+picture is border except for the first column, and MA9 stays low. An earlier
+version set R1 to 0. Then the MC6845 cannot take a new start address (it only
+clears address bits), and the second stage would stay black on a good circuit.
+Line 40 sets R12 to 2, which moves
 the start address to `0x0200` and holds MA9 high. Lines 60 and 70 restore the
 firmware values.
 
@@ -51,7 +54,7 @@ firmware values.
 | --- | --- | --- |
 | Black | Red | The schematic is right |
 | Red | Red | The latch has a release we do not know about |
-| Black | Black | Our model of R1=0 or of the start address is wrong; recheck Phase 1 too |
+| Black | Black | Our model of the start address is wrong; recheck Phase 1 too |
 
 rtvc currently gives the first result: with
 these register values the output is black, then border color.

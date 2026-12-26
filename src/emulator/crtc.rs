@@ -45,13 +45,22 @@ struct Mc6845State {
     /// This line ends the R4/R9 part of the frame. Cannot be undone by later
     /// writes within the line.
     frame_end_armed: bool,
+    /// An R4 or R9 write may still arm the frame end on this line.
+    frame_end_open: bool,
+    /// C4 = R4 and C9 = R9 held at the last HSYNC character, which keeps the
+    /// next line from ending the frame again.
+    ended_at_hsync: bool,
+    /// The previous line was the last of its frame.
+    frame_started: bool,
     /// Horizontal and vertical display flip-flops, cleared by the R1 and R6
     /// comparators.
     h_display: bool,
     v_display: bool,
+    /// R6 was 0 on this frame's first line.
+    r6_conflict: bool,
     /// HSYNC was active in the previous character.
     previous_hsync: bool,
-    /// C4 = R7 already held for this visit to the row, so it starts no pulse.
+    /// C4 = R7 has held since the last pulse, so it starts no other.
     vsync_matched: bool,
     /// The VSYNC timer runs, but the match fell in HSYNC: VS stays low.
     vsync_ghost: bool,
@@ -304,13 +313,10 @@ impl Crtc {
     }
 
     /// An R4 or R9 write can end the frame on the current line, but not during
-    /// HSYNC and not on the frame's first line.
+    /// HSYNC and normally not on the frame's first line.
     fn arm_frame_end_by_write(&mut self) {
-        let hsync = self.hsync_remaining != 0
-            || self.mc.previous_hsync
-            || self.h_count == self.reg[2] as u16;
-        let first_line = self.row == 0 && self.raster == 0;
-        if self.mc.running && !hsync && !first_line && self.at_frame_end() {
+        let hsync = self.hsync_remaining != 0 || self.h_count == self.reg[2] as u16;
+        if self.mc.frame_end_open && !hsync && self.at_frame_end() {
             self.mc.frame_end_armed = true;
         }
     }
@@ -332,18 +338,29 @@ impl Crtc {
     fn tick_mc6845(&mut self) -> CrtcTick {
         self.mc.running = true;
         let line_start = self.h_count == 0;
-        // HSYNC is still falling in the character after its last one, so
-        // R2+R3 = R0+1 already covers C0=0.
-        let hsync_covers = self.mc.previous_hsync;
         if self.h_count == self.reg[2] as u16 {
             self.hsync_remaining = self.horizontal_sync_width();
         }
         let raw_hsync = self.hsync_remaining != 0;
 
         if line_start {
+            // With R1=0 the address is due before the new line's state is
+            // known, so R12-R13 are taken at the start of a frame, not of its
+            // last line. The chip then only ANDs them into the old address.
+            if self.horizontal_displayed() == 0 && self.mc.frame_started {
+                self.row_address &= self.display_start();
+            }
             self.mc.line_address = self.row_address;
-            self.mc.frame_end_armed = !hsync_covers && self.at_frame_end();
-            self.mc.h_display = !hsync_covers;
+            let at_end = self.at_frame_end();
+            let repeated = at_end && self.mc.ended_at_hsync;
+            let first_line = self.row == 0 && self.raster == 0;
+            self.mc.frame_end_armed = at_end && !repeated && !raw_hsync;
+            self.mc.frame_end_open = !first_line && !repeated;
+            self.mc.h_display = !raw_hsync;
+        }
+        if self.hsync_remaining == 1 {
+            self.mc.ended_at_hsync = self.at_frame_end();
+            self.mc.frame_end_open |= !self.mc.ended_at_hsync;
         }
 
         // VSYNC: C4 is compared with R7 on every character. The timer counts
@@ -354,29 +371,44 @@ impl Crtc {
             self.mc.vsync_matched = true;
             if self.vsync_lines_remaining == 0 {
                 self.vsync_lines_remaining = self.vertical_sync_lines();
+                // The match still falls in HSYNC one character after its end.
                 // With R2=0 HSYNC starts together with the row, and VS still
                 // appears.
                 let row_start_with_hsync = line_start && self.reg[2] == 0;
-                self.mc.vsync_ghost = (raw_hsync || hsync_covers) && !row_start_with_hsync;
+                self.mc.vsync_ghost =
+                    (raw_hsync || self.mc.previous_hsync) && !row_start_with_hsync;
             }
         }
 
         let ma = self.mc.line_address.wrapping_add(self.h_count) & 0x3fff;
+        // R6=0 conflicts with the start of the frame: on the first line DE is
+        // high in the first half of each character and low in the second.
+        let r6_match = self.row == self.vertical_displayed();
+        let r6_conflict = r6_match && self.row == 0 && self.raster == 0;
+        if r6_conflict {
+            self.mc.r6_conflict = true;
+        } else if r6_match {
+            self.mc.v_display = false;
+        }
         if self.h_count == self.horizontal_displayed() {
             self.mc.h_display = false;
-            if self.on_last_line() {
+            if self.mc.r6_conflict {
+                self.mc.v_display = false;
+            }
+            if self.h_count == 0 {
+                // R1=0: handled at the line start above.
+            } else if self.on_last_line() {
                 self.row_address = self.display_start();
-            } else if self.mc.frame_end_armed || self.raster == self.max_raster() {
+            } else if self.raster == self.max_raster() {
                 self.row_address = ma;
             }
         }
-        if self.row == self.vertical_displayed() {
-            self.mc.v_display = false;
-        }
         // DE drops half a character before C0 returns to 0 even if R1 was not
         // reached, so its level at the end of the last character is low.
-        let display_enable =
-            self.mc.h_display && self.mc.v_display && self.h_count < self.horizontal_total();
+        let display_enable = self.mc.h_display
+            && self.mc.v_display
+            && !r6_conflict
+            && self.h_count < self.horizontal_total();
 
         let result = CrtcTick {
             ma,
@@ -404,26 +436,25 @@ impl Crtc {
         self.h_count = 0;
         self.vsync_lines_remaining = self.vsync_lines_remaining.saturating_sub(1);
 
-        if self.on_last_line() {
+        self.mc.frame_started = self.on_last_line();
+        if self.mc.frame_started {
             self.row = 0;
             self.raster = 0;
             self.adjust_line = 0;
             self.in_adjust = false;
             self.mc.v_display = true;
-            self.mc.vsync_matched = false;
+            self.mc.r6_conflict = false;
             return;
         }
         if self.in_adjust {
             self.adjust_line = (self.adjust_line + 1) & 0x1f;
+        } else if self.mc.frame_end_armed {
+            self.in_adjust = true;
+            self.adjust_line = 0;
         }
-        if self.mc.frame_end_armed || self.raster == self.max_raster() {
+        if self.raster == self.max_raster() {
             self.raster = 0;
             self.row = (self.row + 1) & 0x7f;
-            self.mc.vsync_matched = false;
-            if self.mc.frame_end_armed {
-                self.in_adjust = true;
-                self.adjust_line = 0;
-            }
         } else {
             self.raster = (self.raster + 1) & 0x1f;
         }

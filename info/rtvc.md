@@ -343,7 +343,7 @@ The MC6845 (TVC) and HD6845S (CPC) have separate counter logic in
 [expected component model](tvc.md#mc6845-variant-behavior-relevant-to-tvc):
 C4 counts on through vertical adjust, the frame end is decided at C0=0, the
 row address and R12-R13 are taken at C0=R1, R7 is compared on every character,
-and HSYNC across C0=0 disturbs all of these. `CrtcTick::display_enable` is the
+and HSYNC at C0=0 disturbs the display and the frame end. `CrtcTick::display_enable` is the
 DE level at the end of the character, which is what the TVC board samples.
 
 Register writes take effect on whole characters. Video runs up to the I/O
@@ -352,10 +352,10 @@ access first and emits only completed characters, so a write during character
 is not modelled.
 
 Where the component model is open, rtvc makes these choices: R3=0 gives a
-16-character HSYNC, R6=0 blanks the first line too, a row longer than 16 lines
-gives one VSYNC, R2+R3 = R0+1 counts as HSYNC covering C0=0, and CURSOR is
-gated by display enable. The [open questions](tvc.md#mc6845-variant-behavior-relevant-to-tvc)
-are listed for a test on a real TVC.
+16-character HSYNC, R12-R13 are taken on the last adjust line when R5 is not
+0, and CURSOR is gated by display enable. The
+[open questions](tvc.md#mc6845-variant-behavior-relevant-to-tvc) are listed for
+a test on a real TVC.
 
 The visible MC6845 cursor shape/blink is not drawn because TVC software normally
 uses the cursor output for timing and draws the visible cursor in bitmap memory.
