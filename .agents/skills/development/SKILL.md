@@ -73,6 +73,8 @@ This skill provides step-by-step instructions and references for compiling, exec
     `video` (TCP `video_state`) shows the TVC CRTC registers, the TV model's
     sync lock and periods, and synced/unsynced frame counters; `stats` adds
     the counters. Use it when a program shows the lost-sync stripes.
+    For a black picture with both syncs locked, check R1 and the start address.
+    `cargo test --lib tvc_vid` includes the BORDERLINES case where MA9 stays low.
     To advance time in a script, prefer `frames <count>` (TCP
     `{"cmd":"run_frames","count":250}`) to sleeping: it runs exactly that
     many frames at full host speed (about 30x real time) and replies when done.

@@ -110,6 +110,7 @@ struct TvcVideoGenerator {
     external_hsync_remaining: u8,
     external_vsync_remaining: u8,
     vertical_blanked: bool,
+    ma9_seen_since_vsync: bool,
 }
 
 impl TvcVideoGenerator {
@@ -124,6 +125,7 @@ impl TvcVideoGenerator {
             external_hsync_remaining: 0,
             external_vsync_remaining: 0,
             vertical_blanked: false,
+            ma9_seen_since_vsync: true,
         }
     }
 
@@ -133,6 +135,7 @@ impl TvcVideoGenerator {
         self.external_hsync_remaining = 0;
         self.external_vsync_remaining = 0;
         self.vertical_blanked = false;
+        self.ma9_seen_since_vsync = true;
     }
 
     fn emit(&mut self, tick: CrtcTick, vram: &[u8]) -> VideoSignal {
@@ -141,16 +144,22 @@ impl TvcVideoGenerator {
         }
         if tick.raw_vsync && !self.previous_raw_vsync {
             self.external_vsync_remaining = EXTERNAL_VSYNC_LINES;
-            self.vertical_blanked = true;
+            // If a whole VS interval passed without MA9 (e.g. BORDERLINES),
+            // waiting for it would black out every subsequent frame. In that
+            // case approximate retrace with raw VS alone.
+            self.vertical_blanked = self.ma9_seen_since_vsync;
+            self.ma9_seen_since_vsync = false;
         }
         // The TVC blanking latch is set by VS and released by CRTC MA9.
         if tick.ma & 0x0200 != 0 {
+            self.ma9_seen_since_vsync = true;
             self.vertical_blanked = false;
         }
 
         let hsync = self.external_hsync_remaining != 0;
         let vsync = self.external_vsync_remaining != 0;
-        let blanked = hsync || self.vertical_blanked;
+        let blanked =
+            hsync || self.vertical_blanked || (tick.raw_vsync && !self.ma9_seen_since_vsync);
         let pixels = if blanked {
             0
         } else if tick.display_enable {

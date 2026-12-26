@@ -16,9 +16,13 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Video Emulation
 
+- [ ] Correct Motorola MC6845 address latching and display-enable timing,
+  then refine TVC blanking and television sync. See the
+  [TVC video timing plan](.agents/plans/tvc-video-timing.md).
 - [ ] Verify the video signal pipeline against hardware.
-  - Measure or derive the board-variant SN74LS123 pulse widths and replace the
-    8-character/4-line approximations.
+  - Measure the SN74LS123 pulse widths on a real board. Widths calculated from
+    the schematic are in the [hardware reference](info/tvc.md#output-pipeline-blanking-and-sync).
+  - Check whether BORDERLINES shows its border on a real TVC.
   - Compare boot, VT-DOS, and Laser Squad captures with real hardware.
   - Add a video throughput benchmark if profiling shows the signal ring matters.
   See the [progress record](.agents/plans/tvc-video-signal-pipeline-progress.md).

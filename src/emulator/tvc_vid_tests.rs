@@ -483,6 +483,47 @@ fn no_cursor(video: &mut Vid) {
 }
 
 #[test]
+fn border_remains_visible_when_ma9_never_rises() {
+    // BORDERLINES uses a one-character row for the cursor interrupt and
+    // switches to zero displayed characters while drawing via port 0.
+    for displayed in [0, 1] {
+        let mut video = firmware_vid();
+        no_cursor(&mut video);
+        video.set_reg_idx(1);
+        video.set_reg(displayed);
+        let framebuffer = video.rendered_frame_for_test(&[]);
+        assert!(video.stats().synced_frames > 0);
+        assert_eq!(
+            framebuffer[144 * FRAMEBUFFER_WIDTH + 304],
+            border_to_rgba(0x1a)
+        );
+    }
+}
+
+#[test]
+fn ma9_restores_latched_blanking_after_a_border_only_frame() {
+    let mut generator = TvcVideoGenerator::new();
+    let mut blanked = |raw_vsync, ma| {
+        let tick = CrtcTick {
+            raw_vsync,
+            ma,
+            ..Default::default()
+        };
+        generator.emit(tick, &[]).blanked
+    };
+    assert!(blanked(true, 0));
+    assert!(blanked(false, 0));
+    // No MA9 in the preceding interval. Blank only during VS.
+    assert!(blanked(true, 0));
+    assert!(!blanked(false, 0));
+    assert!(!blanked(false, 0x200));
+    // MA9 returned. Once again VS falling alone cannot release the latch.
+    assert!(blanked(true, 0));
+    assert!(blanked(false, 0));
+    assert!(!blanked(false, 0x200));
+}
+
+#[test]
 fn interleaved_paper_origin_matches_vram() {
     let mut video = firmware_vid();
     no_cursor(&mut video);

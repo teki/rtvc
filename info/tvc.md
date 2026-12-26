@@ -704,10 +704,34 @@ horizontal-sync, and vertical-sync outputs feed the TVC display circuitry:
    is active and the border latch otherwise;
 4. NVRCL clears the final video register during horizontal or vertical
    retrace;
-5. the raw CRTC HS and VS outputs trigger separate SN74LS123 monostables, whose
-   outputs are the externally shaped horizontal and vertical sync signals;
+5. the raw CRTC HS and VS outputs trigger separate SN74LS123 monostables for
+   horizontal blanking, horizontal sync and vertical sync;
 6. the shaped sync signals are combined by a NOR gate to form active-low
    composite sync (NCSYNC) for the PAL/RGB output circuitry.
+
+The main board schematic (sheet 7, the same circuit on HBA and HBA-2; see the
+[netlist](../books/tvchardver/schematics/netlist/hba-07.md)) gives the triggers
+and timing parts:
+
+| Pulse | Trigger | R x C | Calculated width | Firmware position |
+| --- | --- | --- | --- | --- |
+| Horizontal blanking | HS rising | 6.8 kOhm x 4.7 nF | 11.8-14.4 µs (18.5-22.5 characters) | C0=75 to about 93-97 |
+| HSYNC | HS falling | 10 kOhm x 1 nF | 3.7-4.5 µs (6-7 characters) | C0=77 to about 83-84 |
+| VSYNC | VS rising | 30 kOhm x 10 nF | 111-135 µs (1.7-2.1 lines) | from scanline 264, C0=0 |
+
+The widths are calculated as `K * R * C`, with K from 0.37 to 0.45 depending on
+the SN74LS123 datasheet; they have not been measured on a TVC. The hardware book
+quotes 25.26 µs for horizontal blanking, but that cannot be the width: only
+23.04 µs of a firmware line lies outside paper.
+
+HSYNC starts when raw HS ends. The raw width in R3 therefore moves HSYNC and
+the picture. With the firmware's width of 2, blanking leads HSYNC by 1.28 µs,
+which serves as the front porch.
+
+NCSYNC is NOR(HSYNC, VSYNC), without serrations. VSYNC hides the one or two
+HSYNC pulses that fall inside it, and its own leading edge comes at C0=0
+rather than at the usual HSYNC position. A television has to hold horizontal
+lock through this.
 
 Vertical blanking is latched when VS starts. CRTC address output MA9 resets the
 blanking latch and permits video again. This makes blanking a property of the
@@ -739,13 +763,25 @@ overscan, so it is probably not visible on a real set. An emulator that shows
 a larger top border can show it, as up to about 7 black lines or as border
 color where blanking is normally expected.
 
-Two details are not settled by the text. The book describes an R-S latch,
-which responds to levels, not edges. The block diagram does not show whether
-the latch is set by the raw VS level or by a short pulse. If the VS level sets
-it, MA9 can fall while VS is still high, for example with `S = 0x0200`.
-Blanking would then start again and last until MA9's next rise, about 8 rows
-later. The book also gives VS as starting on TV line 268, and how that number
-counts lines is not stated. Both details need the schematic or a measurement.
+The schematic shows that the latch is two cross-coupled NOR gates, set by the
+shaped VSYNC level, not by raw VS:
+
+- While MA9 is high, vertical blanking is off, even during VSYNC.
+- While VSYNC is high and MA9 is low, vertical blanking is on. If MA9 falls
+  during the pulse, blanking starts at that point.
+- With both low, the latch keeps its state. MA9 is the only release.
+
+If MA9 never rises, for example with R1 at 0 or 1 and a zero start address, the
+circuit keeps the output black after the first VSYNC. This follows from the
+drawing and has not been checked on hardware. The book also gives VS as
+starting on TV line 268, and how that number counts lines is not stated.
+
+Display enable reaches the border/paper selector through a flip-flop clocked
+once per character, at the rising edge of DEB. That is also the falling edge
+of the CRTC clock, where the CRTC moves to the next character, so the
+flip-flop takes the level DE had at the end of the character. A DE change in
+mid-character therefore shows as a whole character of border or paper, not
+half of one. This is derived from the drawing, not measured.
 
 Software may reprogram the CRTC. The counters and address generator continue
 to run even when a programmed sync-position comparison is unreachable; that
@@ -825,8 +861,8 @@ VS monostable, but it limits how long further R7 matches are ignored.
 sync. An R3 low nibble of 0 gives a 16-character HSYNC; the MC6845 cannot
 suppress HSYNC. While VS is active, further R7 matches are ignored, and
 moving R7 does not cut the pulse short. On TVC the raw HS and VS pulses are
-reshaped by external monostables, so their widths reach the television only
-indirectly (see [Output pipeline, blanking, and sync](#output-pipeline-blanking-and-sync)).
+reshaped by external monostables. The VS width does not reach the television,
+but the HS width does matter: HSYNC starts when raw HS ends (see [Output pipeline, blanking, and sync](#output-pipeline-blanking-and-sync)).
 
 **When VSYNC starts.** The MC6845 checks C4 against R7 on every character
 clock, not only at the start of a row:
@@ -2340,6 +2376,10 @@ Practical consequences of the hardware described above:
   Amstrad CPC CRTC types 0-4, register readability, MA reload, VSYNC width
 - Western Digital FD1793 datasheet for generic floppy-controller commands,
   timing, and status semantics
+- SN74LS123 datasheets for the pulse-width factor K:
+  [Motorola/ON Semi](https://zh.datasheetq.com/pdf-html/116847/Motorola/2page/SN74LS123.html)
+  (0.45) and an [older sheet](https://ee6131b.mit.edu/document/74ls123.pdf)
+  (about 0.37)
 - Original TVC hardware manuals and schematics for electrical details and
   expansion signals
 
