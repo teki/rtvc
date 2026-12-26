@@ -90,3 +90,5 @@ The C80 plans are a separate track: C80 is not part of the IDE yet.
   WAV import and snapshot resume open,
   [progress](tvc-tzx-tape-progress.md))
 - [TVC Video Signal Pipeline and Television Sync](tvc-video-signal-pipeline.md)
+- [TVC Video Timing Corrections](tvc-video-timing.md) — Motorola address and
+  display timing, TVC blanking, and television sync (planned)

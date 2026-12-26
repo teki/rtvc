@@ -20,9 +20,10 @@ once it is cross-checked (against the book text, another sheet, the ROM or the e
 | --- | --- | --- | --- |
 | [netlist/hba-01.md](netlist/hba-01.md) | HBA 1 | CPU, bus buffers, A14/A15 paging latch, DRAM address mux, RAS/CAS | pins read; a few `?` |
 | [netlist/hba-03.md](netlist/hba-03.md) | HBA 3 | system ROMs, port `0x02` register, page/ROM/CART/EXP decode, opcode-fetch wait | decode checked against port `0x02`; wait logic partly `?` |
+| [netlist/hba-07.md](netlist/hba-07.md) | HBA 7 (+ HBA-2 7) | CRTC, sync and blanking monostables, vertical blanking latch, border and interrupt flip-flops | pins and values read; pulse widths calculated |
 | [netlist/hba-11.md](netlist/hba-11.md) | HBA 11 (+ HBA-2 11) | expansion slot and cartridge connector pinouts | slots read; cartridge traced with `trace.py` |
 
-Not yet transcribed: HBA sheets 2 and 4-10 (clock, user RAM, I/O decode, video, keyboard,
+Not yet transcribed: HBA sheets 2, 4-6 and 8-10 (clock, user RAM, I/O decode, video, keyboard,
 sound, cassette, interrupts), HBA-2, and the card drawings. Sheet 4 (user RAM) was looked at
 for one question: the DRAM data inputs are on the CPU's direct data bus and `/W` comes from the
 direct `/WR`, on HBA and HBA-2 alike.
