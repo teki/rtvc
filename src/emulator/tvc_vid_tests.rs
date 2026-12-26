@@ -656,3 +656,23 @@ fn line_period_outside_pal_tolerance_does_not_complete_a_frame() {
         );
     }
 }
+
+/// A register write that lands within character n, before or halfway through
+/// it, is seen by the comparisons of character n.
+#[test]
+fn crtc_write_is_seen_by_the_character_it_lands_in() {
+    let vram = vec![0u8; 0x4000];
+    for (cpu_clocks, seen) in [(20 * 2, true), (20 * 2 + 1, true), (21 * 2, false)] {
+        let mut video = firmware_vid();
+        video.stream_some(&vram, cpu_clocks);
+        video.set_reg_idx(1);
+        video.set_reg(20);
+        // Stop in the paper area, after C0=20 has been emitted.
+        video.stream_some(&vram, 40 * 2 - cpu_clocks);
+        let border = repeat_igrb(video.generator.border_igrb);
+        let is_border = |c0: usize| video.ring.samples[c0].pixels == border;
+        assert!(!is_border(19));
+        assert_eq!(is_border(20), seen, "write at CPU clock {cpu_clocks}");
+        assert_eq!(is_border(39), seen);
+    }
+}

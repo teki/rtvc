@@ -997,6 +997,41 @@ R1=255 behave differently between Hitachi and VLSI parts. Some Hitachi parts
 never display the last character of a row; a VL68C45 does. These cases are
 not characterized for the MC6845 beyond what is written above.
 
+**What the datasheet itself says.** Two editions of Motorola's MC6845
+datasheet were read, one from 1977 (Advance Information) and a later one. They
+define the register meanings and widths, a VSYNC fixed at 16 scanlines, and
+R12-R13 as the first address after vertical blanking. They require
+R1 < R0, R2 > R1, R2+R3 < R0, R6 < R4 and R6 <= R7 <= R4, and do not say what
+happens outside those limits or when registers are rewritten in a running
+frame. Those answers above come from the compendium and the other research.
+
+The editions disagree with each other or with the research in two places:
+
+- The 1977 edition says the chip freezes MA at R1 x R6 during vertical
+  retrace, with a design change pending. The later one says MA and RA keep
+  running.
+- The later edition says an R3 width of 0 gives no HSYNC. The compendium
+  measured 16 characters.
+
+**Questions for a test on a real TVC.** None of these affects the firmware
+picture on a chip that runs MA through retrace.
+
+1. Does MA run during vertical retrace? On a chip that freezes it, the
+   firmware setup holds MA at `0x0F00`, so MA9 stays high and there is no
+   vertical blanking at all.
+2. Does R3=0 give no HSYNC or a 16-character one?
+3. With R6=0, what does the frame's first line show? DE alternates within
+   each character there, and which half is high decides between a full line of
+   paper and a full line of border.
+4. When R7's row is longer than 16 scanlines, is there one VSYNC or a second
+   one after the first ends?
+5. When R2+R3 is exactly R0+1, does HSYNC still count as covering C0=0?
+6. Are R12-R13 of the next frame really taken at C0=R1 of the last scanline?
+   A write in the last 36 characters of the frame would tell: it should appear
+   one frame late.
+7. Is CURSOR held low outside the displayed area? This decides whether a
+   cursor address in the border still gives an interrupt.
+
 ### Interlace, skew, and light pen
 
 Normal TVC output is non-interlaced. A genuine MC6845 has no display or cursor
@@ -2357,8 +2392,9 @@ Practical consequences of the hardware described above:
 ## External Component References
 
 - [Zilog Z80 CPU User Manual](https://www.zilog.com/docs/z80/um0080.pdf)
-- Motorola/compatible MC6845 datasheet for generic CRTC counter and register
-  behavior
+- Motorola MC6845 datasheet for generic CRTC counter and register behavior:
+  [1977 Advance Information](https://www.shot.org/mirrors/misc/mindcandydvd.com/pub/drivers/Motorola/mc6845.pdf)
+  and a [later edition](https://cdn.hackaday.io/files/1670897148735776/6845.pdf)
 - VileR, [CGA: the 6845 CRTC phantom VSYNC glitch](https://int10h.org/blog/2023/03/cga-6845-crtc-phantom-vsync-glitch/)
   and [More CRTC glitching: HD6845 vs. MC6845](https://int10h.org/blog/2023/04/more-crtc-glitching-hd6845-vs-mc6845/):
   measurements of R7 rewrites on IBM CGA cards, plus variant notes

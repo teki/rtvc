@@ -3,7 +3,8 @@
 This follow-up to the [video signal pipeline plan](tvc-video-signal-pipeline.md)
 covers the [video emulation backlog](../../TODO.md#video-emulation). Apply the
 phases in order. Review each phase against its own signal-level tests and
-the normal TVC firmware picture.
+the normal TVC firmware picture. Sections 1 and 2 are done; see the
+[progress record](tvc-video-timing-progress.md).
 
 ## Scope
 

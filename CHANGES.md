@@ -9,6 +9,8 @@ Release notes start here. Older release history is intentionally not backfilled.
   lists only real TVC BASIC commands.
 - The status bar has a floppy LED for VT-DOS cards: green while the motor
   runs, yellow on disk access.
+- The TVC's video chip follows the Motorola MC6845 more closely when programs
+  change its registers in mid-frame.
 
 ## v0.9.1 - 2026-12-12
 
