@@ -25,7 +25,7 @@ Refer to the following resources for detailed documentation on the system:
 - [Release Skill](.agents/skills/release/SKILL.md) — Release workflow for version bumps, concise `CHANGES.md` updates, manual review, commits, tags, and pushes.
 - [OpenCode Orchestrator Skill](.agents/skills/opencode-orchestrator/SKILL.md) — Optional local task-spec handoff to the OpenCode implementation agent.
 - [ROM Annotation Skill](.agents/skills/rom-annotation/SKILL.md) — Workflow, style, emulator checks, pitfalls, and progress for annotating the `roms/` listings (TVC BASIC 1.2, VT-DOS).
-- [info.hu](info.hu/) — Hungarian-language technical references, translated and adapted from [info/](info/). See [info.hu/README.md](info.hu/README.md) for the file index and the `L10N.md` policy.
+- [info.hu](info.hu/) — Hungarian-language technical references, translated and adapted from [info/](info/): [tvc.md](info.hu/tvc.md), [zx82.md](info.hu/zx82.md), [rtvc.md](info.hu/rtvc.md), [ide.md](info.hu/ide.md), [assembler.md](info.hu/assembler.md), [basic.md](info.hu/basic.md) and [vt-dos.md](info.hu/vt-dos.md).
 
 ## Documentation Maintenance Policy
 
@@ -36,7 +36,7 @@ To prevent documentation rot and ensure all agents have access to accurate infor
 3. **Keep rtvc Details Updated**: If changing architecture, dependencies, build targets, emulation policy, media handling, snapshots, debugger behavior, UI strategy, browser storage, or WASM boundaries, update [info/rtvc.md](info/rtvc.md).
 4. **Maintain the Boundary**: Put observable TVC hardware behavior in `info/tvc.md`, scoped Spectrum 48K behavior in `info/zx82.md`, CPC 464 behavior in `info/arnold.md`, repository-specific implementation and usage behavior in `info/rtvc.md`, and practical development findings or experimental workflow notes in `info/developer.md`.
 5. **Avoid Topic Fragmentation**: Extend an existing machine or implementation reference rather than creating a new English subsystem document unless the material cannot reasonably fit an existing scope.
-6. **Use Clickable Links**: When referencing codebase files or documentation, always use clickable Markdown links with the relative path (e.g., `[main.rs](src/main.rs)`) to enable easy navigation.
+6. **Use Clickable Links**: When referencing codebase files or documentation, always use clickable Markdown links with the relative path (e.g., `[main.rs](src/bin/main.rs)`) to enable easy navigation.
 7. **Keep Planning Separate From the Backlog**: Keep [TODO.md](TODO.md) concise and high level: it records what should be added or fixed. Put detailed designs, implementation steps, integration points, and validation notes in [.agents/plans/](.agents/plans/README.md), and link the two when applicable.
 
 ## Session Archive
