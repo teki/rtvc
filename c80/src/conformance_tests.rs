@@ -1,4 +1,4 @@
-//! H0 differential conformance suite (see `.agents/plans/c80-hardening.md`).
+//! Differential conformance suite (see `info/developer.md`).
 //!
 //! Every case is compiled with `optimize` on and off, `f` is executed in the
 //! bounded harness, and the result is compared with a Rust reference. Cases
@@ -44,8 +44,7 @@ enum Cause {
     // empty from here; adding a `Rejected` gap back needs the user's
     // sign-off (2026-11-14).
     // H0 also recorded `WrongValue` root causes, all fixed in H1 and removed
-    // from the ledger (see c80-compiler-findings.md and the H1 ledger in
-    // c80-hardening-progress.md):
+    // from the ledger (see c80-compiler-findings.md):
     // - D1 / F-018: in-place ALU op overwrote a live local sharing `A`/`HL`;
     // - D2 / F-019: call spill slots collided;
     // - D3 / F-020: a loop-carried register local was not saved across a call;

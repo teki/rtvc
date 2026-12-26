@@ -289,7 +289,6 @@ variables are globals.
 in [lower.rs](../../c80/src/lower.rs); H0 `shape.*`, `prog.d1_*`
 **Impact:** Any single-block, frame-free function that reuses a parameter or
 local after an operation on it can be miscompiled silently.
-**Resolution authority:** [c80-hardening.md](c80-hardening.md) H1 items 1–2.
 **Resolution:** every in-place lowering works on a scratch copy
 (`scratch_a`/`scratch_hl`). Values still live after the operation leave the
 register first (`park_live`), moving with every alias at the same location,
@@ -310,7 +309,6 @@ the spill area for each call.
 `prog.nested_calls`
 **Impact:** Nested calls with more than one pending result return wrong
 values.
-**Resolution authority:** [c80-hardening.md](c80-hardening.md) H1 item 3.
 **Resolution:** `alloc_spill` takes the first slot in the spill area that no
 current binding (vreg, local, or pending capture) uses, so a slot belongs to
 its value until the value dies. Keys at one location share a slot. The area
@@ -333,7 +331,6 @@ is treated as dead.
 what the callee happens to touch. The plan's D3 repro (`s = g(s)` with
 `ld bc,0`) returns the right value by accident; the suite adds `+ 1` so the
 early exit is visible.
-**Resolution authority:** [c80-hardening.md](c80-hardening.md) H1 item 4.
 **Resolution:** `local_live_after` computes per-op live-after sets of locals
 by a backward fixed point over the CFG. `live_across_any_call`,
 `locals_needing_frame`, `drop_dead_after`, and the call, `ldir`, and
@@ -355,13 +352,12 @@ entries; the bubble-sort and shift-add-multiply fixtures need shifts too.
 **Affected:** `check_binary` in [semantics.rs](../../c80/src/semantics.rs);
 `lower_binary8` and the word binary path in [lower.rs](../../c80/src/lower.rs)
 **Impact:** `<<`/`>>` are documented as accepted but are unusable.
-**Resolution authority:** [c80-hardening.md](c80-hardening.md) H3.
 **Resolution (H3):** shifts type and compile for all four integer types,
 constant and variable counts, plain and compound, in any place. The count
 is `u8`; a typed non-`u8` count is "shift count must be u8, found T" at the
-count. Constant counts take the fastest of a few templates (table in the
-H3 section of [c80-hardening-progress.md](c80-hardening-progress.md));
-variable counts loop behind a zero guard (`INC c / DEC c / JR Z`, then
+count. Constant counts take the fastest of a few templates. Run
+`cargo test -p rtvc-c80 --lib print_constant_shift_table -- --nocapture`
+to measure them. Variable counts loop behind a zero guard (`INC c / DEC c / JR Z`, then
 `DJNZ` or `DEC c / JR NZ`). Counts above the width run all their steps and
 are not clamped: the result is already the F001 value after `width` steps
 (the argument is in the progress file), and a clamp would cost every
@@ -384,7 +380,6 @@ between registers; only `DE`/`BC` are word homes.
 **Affected:** `relocate`, `plan_homes`, `assign_stable_homes`,
 `fits_stable_registers` in [lower.rs](../../c80/src/lower.rs)
 **Impact:** Most real functions do not compile; `@stackcall` does not help.
-**Resolution authority:** [c80-hardening.md](c80-hardening.md) H2.
 **H1 progress:** 10 `KNOWN_GAPS` pressure entries remain (from 114). The
 H1 changes that helped:
 - A frame-free lowering that runs out of registers is retried with an IX
@@ -405,8 +400,8 @@ a register and for address-taken locals). All 10 remaining pressure entries
 and every pressure-caused random rejection pass; `prog.bubble_sort` and
 `prog.shift_add_multiply` are now rejected only for shifts (F-021). The
 diagnostic remains only where no register can be freed at all (see
-[info/c80.md](../../info/c80.md)); no conformance case reaches it. Details
-and the cost table are in [c80-hardening-progress.md](c80-hardening-progress.md).
+[info/c80.md](../../info/c80.md)); no conformance case reaches it. See the
+[current benchmark commands](../../info/developer.md#c80-validation-and-code-quality).
 **H2b:** every former pressure source (8 `prog` fixtures: u16 array index
 and store, struct array, seven word locals, call in a loop, signed loop,
 shift-free bubble sort, run-time linked list) has a `@fastcall` variant in
@@ -483,7 +478,6 @@ on `HL` because `a` itself is dead, although the byte view is not.
 **Impact:** Same class as F-018 but through a sub-register alias: the H1
 occupant test must treat `H`/`L` occupants as occupants of `HL` (and the
 reverse) or this survives the D1 fix.
-**Resolution authority:** [c80-hardening.md](c80-hardening.md) H1 items 1–2.
 **Resolution:** occupancy is per 8-bit register, so a byte view in `L` is an
 occupant of `HL`. Parking moves it, and when a word moves, byte views of its
 halves are rebound to the new pair.
@@ -514,7 +508,7 @@ it already had.
 ## F-027 — Spellings for pinned registers, `static` locals, strict `@fastcall`
 
 **Status:** decided and implemented in H2b
-**Question:** [c80-hardening.md](c80-hardening.md) H2 items 9 and 10 propose
+**Question:** The proposed spellings were
 `u8 n @ b;` for a pinned register and `static T x;` / `static T a[N];` for
 memory locals, to be checked against attribute `@name`, the `@{...}` marker
 syntax, and inline-`asm` headers.
@@ -564,8 +558,7 @@ examples:
 ## F-028 — Spelling and meaning of `@preserves`
 
 **Status:** decided and implemented in H2c
-**Question:** [c80-hardening.md](c80-hardening.md) H2 item 11 proposes
-`@preserves(bc, de)`. How does it sit with the other attributes and pins,
+**Question:** How does `@preserves(bc, de)` sit with the other attributes and pins,
 what can be listed, and what does "preserved" mean for code the compiler
 generates itself?
 **Decision:**
@@ -669,8 +662,7 @@ Test: `unit_calling_another_unit_still_gets_jr` (a `CALL lib::g` and a
 ## F-031 — Spelling and meaning of `@inline` and `@noinline`
 
 **Status:** decided and implemented in H3i
-**Question:** [c80-hardening.md](c80-hardening.md) H3i adds `@inline`. How
-does it combine with the other attributes, what do `@preserves`, strict
+**Question:** How does `@inline` combine with the other attributes? What do `@preserves`, strict
 `@fastcall` and pins mean for a body that is pasted into another function,
 and how does a user keep a call that the optimizer would expand?
 **Decision:**

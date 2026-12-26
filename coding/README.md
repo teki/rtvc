@@ -23,7 +23,7 @@ arithmetic, and unrolled block instructions; pass `-I coding/lib` to
 [lib/tvc3ch_adsr.inc](lib/tvc3ch_adsr.inc) is Béla Szalontai's
 three-channel music player with volume decay (MIT, from his 2024 TVC sound
 package), ported to rtvc-asm for the
-[music editor plan](../.agents/plans/music-editor.md).
+[music editor](../info/ide.md#the-music-editor-mus).
 [tvc3ch-adsr-demo.asm](tvc3ch-adsr-demo.asm) plays a song until ESC; the
 song is `song.inc` from an `-I` directory (songs are not tracked here),
 packed by `rtvc-mus3` from the player's row format:
@@ -34,7 +34,7 @@ cargo run --bin rtvc-asm -- --format cas -I coding/lib -I path/to/songdir coding
 ```
 
 [lib/tvcmus0.inc](lib/tvcmus0.inc) is the Tier 0 music and effects player
-of the music editor plan: one tone channel driven from the firmware's 50 Hz
+used by the music editor. One tone channel is driven from the firmware's 50 Hz
 interrupt, so it plays beside BASIC or a game for about 2% of the CPU.
 [tvcmus0-demo.asm](tvcmus0-demo.asm) plays
 [music/tier0-demo.mus](music/tier0-demo.mus) (keys 1-3 effects, M music,

@@ -20,9 +20,9 @@ implementation order, limitations, and focused validation.
 - Update the plan when implementation changes an important decision. Keep
   user-facing and implementation reference documentation authoritative for
   completed behavior.
-- When a plan is done, check that the reference docs cover it, move any
-  leftovers to [TODO.md](../../TODO.md), and delete the plan and its progress
-  record. Git history keeps them.
+- When a plan is done, preserve useful validation in the relevant docs,
+  move remaining work to [TODO.md](../../TODO.md), and remove the plan
+  and its progress record.
 - When implementation begins, create a sibling `<plan-name>-progress.md` file.
   Keep it as a concise continuation record: current status, completed work,
   decisions discovered during implementation, validation already run, and the
@@ -35,19 +35,12 @@ The C80 plans are a separate track: C80 is not part of the IDE yet.
 
 - [C80 Compiler and Integrated Source View](c80-compiler.md)
   ([Terra execution plan](c80-compiler-execution.md),
-  [status](c80-compiler-progress.md), [findings](c80-compiler-findings.md))
-- [C80 Compiler Hardening](c80-hardening.md) — correctness, spills, shifts,
-  code quality, tests, and documentation fixes from the 2026-11-12 review
-  (done; [progress](c80-hardening-progress.md))
-- [C80 correctness and Z80 code generation](c80-correctness-codegen.md) —
-  Terra execution plan for the 2026-12-16 review, R0–R8 (planned)
+  [status](c80-compiler-progress.md), [findings](c80-compiler-findings.md)) —
+  standalone compiler through E13 complete. Phase 2 IDE integration and
+  optional E14 CAS compression are open.
 - [C80 Compile-Time Functions and Tables](c80-comptime-tables.md) —
   `@comptime` functions, `@table` initializers, `const` arrays, and `*`/`/`/`%`
   in constant expressions (design)
-- [Music Editor and Players](music-editor.md) — one song format over
-  several TVC player engines, assembly and BASIC export, sound effects and
-  MML/MIDI import (implemented; leftovers in the
-  [progress record](music-editor-progress.md#next))
 - [Focused Execution Trace](instruction-trace.md) — resumable focused
   capture, export, historical memory maps and compact output for the
   instruction trace (proposed;

@@ -23,9 +23,9 @@ remaining available.
 
 ## Status After Hardening (2026-11)
 
-Phase 1 (the standalone compiler) is complete and was hardened by
-[c80-hardening.md](c80-hardening.md) (H0–H6, progress in
-[c80-hardening-progress.md](c80-hardening-progress.md)). Phase 2 (editor
+Phase 1 (the standalone compiler) is complete. The
+[developer notes](../../info/developer.md#c80-validation-and-code-quality)
+record its validation and code quality measurements. Phase 2 (editor
 and debugger integration) has not started. The current behaviour is
 documented in [info/c80.md](../../info/c80.md); this design is kept as the
 record of intent. The implementation now deliberately differs from it in
@@ -94,9 +94,8 @@ Editor needs are nevertheless designed into Phase 1 outputs. Source spans,
 instruction provenance, stable per-compilation IDs, final addresses, bytes, and
 timings must be real compiler results rather than reconstructed by Phase 2.
 
-Current implementation planning focuses on the compiler. Phase 2 sections record
-future consumers and architectural boundaries, not additional prerequisites for
-the compiler release. Do not expand editor or debugger design during Phase 1.
+Phase 1 delivered the standalone compiler. The Phase 2 sections describe
+how the editor and debugger will consume its outputs.
 
 The Phase 1 workflow is:
 
@@ -1252,8 +1251,7 @@ Locals that need memory used an IX-relative frame until hardening H2a; since
 then only `@stackcall` parameters use IX (reject a parameter list whose
 offsets do not fit a signed displacement). Values that do not fit registers
 use `PUSH`/`POP` around calls or per-function static slots placed after the
-function (see [c80-hardening.md](c80-hardening.md) H2 and
-[info/c80.md](../../info/c80.md)). Static slots rely on the recursion ban
+function (see the [language reference](../../info/c80.md)). Static slots rely on the recursion ban
 below; they also make a function unsafe to enter from an interrupt while it
 is running, which matters once interrupt entry exists.
 
@@ -2717,15 +2715,10 @@ does not validate cassette packaging.
 
 ## Implementation Authority and Remaining Work
 
-Implement E02-E12 using these contracts, then E13/E14 when those packaging
-increments are assigned. The earlier open findings are resolved
-as design decisions; their implementation tests remain to be written/run.
-E01 parsing remains a completed increment, not proof it already handles every
-later syntax form. Extend it in the increment that introduces the form and
-update info/c80.md to distinguish implemented behavior from planned behavior.
+The standalone compiler and linear CAS packaging are complete through E13.
+See the [implementation record](c80-compiler-progress.md). The
+[language reference](../../info/c80.md) describes the current compiler.
 
-No further product or contract approval is required for these increments.
-Continue to stop for genuinely contradictory requirements, newly discovered
-infeasibility, or missing external permissions, and record evidence. Do not
-classify internal API naming, writing the specified tests, or an ordinary
-implementation bug as a reason to stop for a design decision.
+The open work in this design is [Phase 2 IDE integration](#phase-2-editor-and-debugger-integration)
+and [optional E14 CAS compression](c80-compiler-execution.md#e14--optional-zx0-compression-of-the-linear-cas-image).
+Other compiler follow-ups are listed in the [backlog](../../TODO.md#developer-workspace).

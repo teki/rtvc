@@ -76,6 +76,56 @@ Game-porting and VT-DOS software techniques are maintained in the standalone
 `tvc-ports` knowledge base. This document retains only emulator-specific
 workflow findings.
 
+## C80 Validation and Code Quality
+
+Run the full compiler suite and cassette packaging tests from the repository root.
+
+```sh
+cargo test -p rtvc-c80
+cargo test --bin rtvc-tocas --no-default-features --features cli-tools
+C80_QUALITY_LISTINGS=1 cargo test -p rtvc-c80 --lib quality_table -- --nocapture
+```
+
+The conformance suite executes both optimization modes against independent
+expected results. Its known-gap lists are empty. The quality tests compare
+ordered reads and writes, results, and stack balance against hand-written
+Z80. The 15 fixture budgets are in [quality_tests.rs](../c80/src/quality_tests.rs).
+
+| Fixture | Before loop improvements | After loop improvements | Hand-written Z80 |
+| --- | ---: | ---: | ---: |
+| Shift-add multiply | 80 bytes / 9178 T-states | 29 bytes / 2812 T-states | 21 bytes / 2560 T-states |
+| Bubble sort | 159 bytes / 8616 T-states | 114 bytes / 5019 T-states | 27 bytes / 1340 T-states |
+
+The multiply accumulator in HL removed 30 executed static-slot accesses
+from the preceding implementation. Byte-index address lowering reduced
+sort from 123 to 18 slot accesses and from 87 to 9 pushes and pops each.
+The cycle goal for hot loops is roughly 1.3× hand-written Z80. Sort is
+still at 3.75×. The remaining work is in the [backlog](../TODO.md#developer-workspace).
+
+After the semantic fixes, 286 compiler tests and eight packaging tests
+passed. All 15 quality rows matched the measured baseline, and existing
+goldens passed without regeneration. The forward-array regressions cover
+both standalone and one-unit project builds. The loop regressions check
+that unreachable updates and conditions still report source errors without
+adding calls or data. Independent checks covered 24 CLI cases and verified
+relocations, ordered effects and stack balance on the Z80 harness.
+
+Pong checks interrupt recovery with a bounded trace. A single sample of
+IFF1 at a frame boundary can land inside the ROM interrupt handler. The
+[tile workload](../c80/tests/fixtures/tilecheck/README.md) checks 12 ordered
+writes and checksum 40 on the flat-bus harness and a cold TVC boot. The
+optimized run took 1984 T-states with zero extra stack. Checksum accumulation
+was the costliest loop at 945 T-states.
+
+## Music Player Validation
+
+The player tests `player_plays_the_demo_score` and
+`player_plays_the_compiled_rows` run against known scores on a bare Z80.
+The optimized Tier 0 player matched the previous version's port writes
+for 2000 ticks. Use a machine trace when checking live editor playback.
+TCP `run_frames` advances TVC frames, which can contain several player
+ticks. Start with short windows to keep all writes in the trace.
+
 ## PC at the End of a Frame
 
 A TVC step ends when a TV picture completes, which is locked to the cursor

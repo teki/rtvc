@@ -32,6 +32,7 @@ const CODE_DOCS: &[&str] = &["info/c80.md", "info/c80/tutorial.md"];
 const LINK_DOCS: &[&str] = &[
     "info/c80.md",
     "info/c80/tutorial.md",
+    "info/developer.md",
     "README.md",
     "README.en.md",
     "TODO.md",
@@ -39,8 +40,6 @@ const LINK_DOCS: &[&str] = &[
     ".agents/plans/README.md",
     ".agents/plans/c80-compiler.md",
     ".agents/plans/c80-compiler-findings.md",
-    ".agents/plans/c80-hardening.md",
-    ".agents/plans/c80-hardening-progress.md",
     ".agents/skills/development/SKILL.md",
 ];
 
