@@ -189,7 +189,7 @@ Responsibilities:
 - `TelevisionReceiver`: lock acquisition, aperture, framebuffer production,
   and lost-sync state.
 
-Once the signal path is the canonical module, keep it in [`src/emulator/vid.rs`](../../src/emulator/vid.rs). Legacy `vid.rs` / `vid2.rs` comparison copies have been removed.
+Once the signal path is the canonical module, keep it in [`src/emulator/tvc_vid.rs`](../../src/emulator/tvc_vid.rs). Legacy `vid.rs` / `vid2.rs` comparison copies have been removed.
 
 ## FastFrame Policy
 
@@ -260,7 +260,7 @@ the Interleaved hardware pipeline.
 2. Confirm lightweight WASM and full-web builds use the same Interleaved signal
    path when selected.
 3. Benchmark signal packing, ring traffic, and television conversion.
-4. Keep the pipeline in [`src/emulator/vid.rs`](../../src/emulator/vid.rs); do
+4. Keep the pipeline in [`src/emulator/tvc_vid.rs`](../../src/emulator/tvc_vid.rs); do
    not reintroduce parallel `vid2.rs` / `vid3.rs` copies.
 5. Update `info/rtvc.md`, release notes if user-visible output changes, and the
    progress record.

@@ -1,14 +1,14 @@
 # TVC gépmag
 
-Ez a dokumentum a TVC fő gépvezérlőjének (`Tvc`) architektúráját foglalja össze. A kapcsolódó kód: [src/tvc.rs](../src/tvc.rs).
+Ez a dokumentum a TVC fő gépvezérlőjének (`Tvc`) architektúráját foglalja össze. A kapcsolódó kód: [src/emulator/tvc.rs](../src/emulator/tvc.rs).
 
 ## Áttekintés
 
 A `Tvc` típus a rendszerbusz és a hardver-orkesztrátor. Összeköti a fő modulokat:
 
-- **CPU**: Z80 mag ([z80.md](z80.md))
-- **MMU**: memóriakezelő ([mmu.md](mmu.md))
-- **Videó**: Motorola 6845 CRTC ([vid.md](vid.md))
+- **CPU**: Z80 mag
+- **MMU**: memóriakezelő
+- **Videó**: Motorola 6845 CRTC
 - **Hang**: hanggenerátor/időzítő ([angol referencia](../info/tvc.md#sound-and-timer))
 - **Billentyűzet**: sor/oszlop mátrix
 - **Bővítők**: például floppyvezérlő kártyák
@@ -161,7 +161,7 @@ Részletes angol leírás: [TVC Technical Reference](../info/tvc.md#expansion-sy
 
 ## ROM és média
 
-A ROM-ok a `roms/` könyvtárból töltődnek. A CAS betöltés közvetlen RAM-injektálással működhet, a DSK betöltés pedig a HBF/FD1793 útvonalon keresztül történik. Részletek: [cas.md](cas.md), [hbf.md](hbf.md).
+A ROM-ok a `roms/` könyvtárból töltődnek. A CAS betöltés közvetlen RAM-injektálással működhet, a DSK betöltés pedig a HBF/FD1793 útvonalon keresztül történik. Részletek: [Média kezelése](rtvc.md#média-kezelése).
 
 A **Machine / Fast boot** beállítás a támogatott TVC ROM-ok kétmintás
 RAM-tesztjét egyetlen `LDIR` nullázásra cseréli. Az 1.2 ROM módosított rutinja

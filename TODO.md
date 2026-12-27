@@ -171,10 +171,6 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Storage And Expansion
 
-- [ ] Device panel and Machine settings dialog: done, but the desktop window
-  still has to be tried by hand. See the
-  [device panel plan](.agents/plans/device-panel.md).
-
 - [ ] Add UPM cartridge support.
 
 - [ ] Host file card: check where BASIC 2.2 keeps its card table, and test

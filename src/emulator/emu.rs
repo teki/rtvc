@@ -42,7 +42,7 @@ const BOOT_WARP_MAX_FRAMES: u32 = 250;
 /// Two drives for each of up to four HBF cards.
 pub const MAX_DISK_UNITS: usize = 8;
 /// Recent-list length per media kind. TVC, Zx82, and CPC tapes share one
-/// list, which each Tape menu filters by extension.
+/// list, which the device panel filters by extension.
 pub const MAX_RECENT_MEDIA: usize = 10;
 
 pub use crate::dsk::DiskGeometry;

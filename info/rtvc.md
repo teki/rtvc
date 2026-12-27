@@ -33,20 +33,20 @@ and full-web frontends.
 
 | File | Responsibility |
 | --- | --- |
-| [src/z80.rs](../src/z80.rs) | Z80 execution core |
+| [src/emulator/z80.rs](../src/emulator/z80.rs) | Z80 execution core |
 | [src/emulator/z80_bus_cycles.rs](../src/emulator/z80_bus_cycles.rs) | FUSE-derived memory-cycle timing per instruction, for wait states |
-| [src/bus.rs](../src/bus.rs) | CPU bus trait and flat test bus |
-| [src/mmu.rs](../src/mmu.rs) | TVC bank switching and ROM placement |
+| [src/emulator/bus.rs](../src/emulator/bus.rs) | CPU bus trait and flat test bus |
+| [src/emulator/mmu.rs](../src/emulator/mmu.rs) | TVC bank switching and ROM placement |
 | [src/emulator/crtc.rs](../src/emulator/crtc.rs) | shared 6845 counters and registers, with MC6845 (TVC) and HD6845S (CPC type 0) variants |
 | [src/emulator/tvc_vid.rs](../src/emulator/tvc_vid.rs) | TVC video generator, television receiver, renderers |
-| [src/tvc.rs](../src/tvc.rs) | TVC machine bus, timing, interrupts, devices |
-| [src/zx82.rs](../src/zx82.rs) | initial Spectrum 48K memory, ULA, frame timing, and full-frame renderer |
+| [src/emulator/tvc.rs](../src/emulator/tvc.rs) | TVC machine bus, timing, interrupts, devices |
+| [src/emulator/zx82.rs](../src/emulator/zx82.rs) | initial Spectrum 48K memory, ULA, frame timing, and full-frame renderer |
 | [src/emulator/cpc.rs](../src/emulator/cpc.rs) | experimental Amstrad CPC 464: memory, Gate Array registers and interrupts, 8255 PPI, keyboard matrix |
 | [src/emulator/tzx.rs](../src/emulator/tzx.rs) | TZX/CDT and Spectrum TAP parsing and the pulse-level tape player shared by Zx82 and CPC |
 | [src/emulator/cpc_vid.rs](../src/emulator/cpc_vid.rs) | CPC CRTC, Gate Array pixel decoding and palette, simple monitor |
-| [src/key.rs](../src/key.rs) | keyboard matrix and host-key adaptation |
-| [src/sound.rs](../src/sound.rs) | sound divider, timer, DAC, PCM generation |
-| [src/cas.rs](../src/cas.rs) | CAS container encoding and decoding, program image flattening |
+| [src/emulator/key.rs](../src/emulator/key.rs) | keyboard matrix and host-key adaptation |
+| [src/emulator/sound.rs](../src/emulator/sound.rs) | sound divider, timer, DAC, PCM generation |
+| [src/emulator/cas.rs](../src/emulator/cas.rs) | CAS container encoding and decoding, program image flattening |
 | [src/emulator/tvc_tape.rs](../src/emulator/tvc_tape.rs) | TVC tape blocks, sectors and CRCs; CAS ↔ tape file; `.tvt` (TZX) encoding, edge decoding, recording, WAV rendering |
 | [src/emulator/tape.rs](../src/emulator/tape.rs) | TVC cassette interface: motor, output flip-flop, the inserted `TapePlayer`, and recording |
 | [src/emulator/expansion.rs](../src/emulator/expansion.rs) | `SlotDevice` card interface, `Card` enum, four-slot routing and slot interrupts |
@@ -61,17 +61,20 @@ and full-web frontends.
 | [src/bin/rtvc_basic.rs](../src/bin/rtvc_basic.rs) | command-line BASIC compiler that emits CAS or raw program bytes |
 | [src/bin/rtvc_tocas.rs](../src/bin/rtvc_tocas.rs) | command-line converter that writes sibling `.cas` files from `.bas`, `.asm`, and `rtvc-asm-v1` TOML |
 | [src/bin/rtvc_tap2toml.rs](../src/bin/rtvc_tap2toml.rs) | ZX Spectrum TAP parser that emits structured `rtvc-zx-tap-v1` TOML |
-| [src/fd1793.rs](../src/fd1793.rs) | FD1793 floppy controller with two-drive read/write support |
-| [src/emu.rs](../src/emu.rs) | machine selection, media, run state |
-| [src/machine.rs](../src/machine.rs) | explicit TVC/Zx82/CPC machine boundary, shared `VidModel`, and shared debugger operations |
-| [src/ui.rs](../src/ui.rs) | shared native/full-web egui application |
-| [src/workspace.rs](../src/workspace.rs) | simple/developer layouts |
-| [src/debug_ui.rs](../src/debug_ui.rs) | integrated debugger panes |
-| [src/debugger.rs](../src/debugger.rs) | native TCP debugger |
-| [src/snapshot.rs](../src/snapshot.rs) | generic chunk reader/writer |
-| [src/tvc_snapshot.rs](../src/tvc_snapshot.rs) | TVC snapshot serialization |
-| [src/wasm.rs](../src/wasm.rs) | lightweight and full-web bindings |
-| [src/zx82_main.rs](../src/zx82_main.rs) | experimental native/headless Zx82 runner |
+| [src/emulator/fd1793.rs](../src/emulator/fd1793.rs) | FD1793 floppy controller with two-drive read/write support |
+| [src/emulator/emu.rs](../src/emulator/emu.rs) | machine selection, media, run state |
+| [src/emulator/machine.rs](../src/emulator/machine.rs) | explicit TVC/Zx82/CPC machine boundary, shared `VidModel`, and shared debugger operations |
+| [src/ui/ui.rs](../src/ui/ui.rs) | shared native/full-web egui application |
+| [src/ui/device_panel.rs](../src/ui/device_panel.rs) | device panel and the status bar's device section |
+| [src/ui/machine_dialog.rs](../src/ui/machine_dialog.rs) | Machine settings dialog |
+| [src/ui/unsaved_media.rs](../src/ui/unsaved_media.rs) | question before unsaved disks or recordings are dropped |
+| [src/ui/workspace.rs](../src/ui/workspace.rs) | Play/Developer layouts |
+| [src/debugger/debug_ui.rs](../src/debugger/debug_ui.rs) | integrated debugger panes |
+| [src/debugger/debugger.rs](../src/debugger/debugger.rs) | native TCP debugger |
+| [src/emulator/snapshot.rs](../src/emulator/snapshot.rs) | generic chunk reader/writer |
+| [src/emulator/tvc_snapshot.rs](../src/emulator/tvc_snapshot.rs) | TVC snapshot serialization |
+| [src/emulator/wasm.rs](../src/emulator/wasm.rs) | lightweight and full-web bindings |
+| [src/bin/zx82_main.rs](../src/bin/zx82_main.rs) | experimental native/headless Zx82 runner |
 
 The CPU sees only the `CpuBus` interface. `FakeBus` supplies flat memory for CPU
 tests; `TvcBus` supplies the real TVC memory and I/O behavior. This keeps Z80
@@ -205,7 +208,7 @@ which is the same format) or a Spectrum `.tap` into pulse, pause, level, and
 stop segments timed in 3.5 MHz TZX T-states. TAP blocks become standard-speed
 blocks with Spectrum ROM timings and a 1 s pause. Signal blocks 0x10-0x15,
 pause/stop 0x20, loops 0x24/0x25, and stop-if-48K 0x2A are emulated; 0x30
-text is kept for the Tape menu; CSW, generalized data, and the remaining
+text is kept for the device panel; CSW, generalized data, and the remaining
 info/control blocks are skipped (jumps and call sequences play linearly).
 A `TapePlayer` replays the segments against the machine clock with exact
 integer scaling, toggling the level at each pulse and driving it low for
@@ -552,7 +555,7 @@ The optional fast injection path is an emulator convenience, not TVC hardware:
 6. restore the previous map.
 
 A non-zero CAS autostart byte (`-i` / `--inject`) queues `RUN` after injection,
-matching Gamebase. The Tape menu Inject action still leaves you at the prompt.
+matching Gamebase. **Inject** in the device panel still leaves you at the prompt.
 **Reboot + inject** cold-boots the same machine to the BASIC prompt at once,
 whatever the Fast boot setting, keeps the media and then injects; it does not
 type `RUN` either.
@@ -589,7 +592,7 @@ cargo run --bin rtvc-dsk -- get game.dsk:HELLO.TXT local-copy.txt
 ```
 
 The disk image code is shared in [dsk.rs](../src/emulator/dsk.rs): `rtvc-dsk`,
-**Insert Empty Disk**, and the file manager use the same `format`
+**New 360K** and **New 720K** in the device panel, and the file manager use the same `format`
 (VT-DOS boot sector `EB FE 90`, OEM `DiskMgr1`) and `DskImage`, an image held
 in memory that lists, reads, writes, and deletes files. `DskImage` opens the
 FAT with access-date updates off, so reading files leaves the image bytes
@@ -598,8 +601,8 @@ and cuts the stem to 8 and the extension to 3 characters) and fail with
 `StorageFull` before touching the image when the file does not fit.
 
 The CLI accepts up to two `-d` arguments: the first mounts on drive A:, the
-second on drive B:. The Disk menu provides Drive A: and Drive B: sub-menus
-with Open, New 360K Disk, New 720K Disk, Save, and Eject actions per drive.
+second on drive B:. The device panel has Open file, New 360K, New 720K,
+Save as and Eject for each drive.
 New disks are formatted as FAT12 images with TVC-compatible boot-sector bytes.
 Native `.dsk` files loaded from an existing host path are written back
 automatically after emulated sector writes. Browser-loaded disks, ZIP members,
@@ -1023,7 +1026,7 @@ content (`sniff_media_extension`): a ZIP signature; a CAS whose type byte is
 length, allowing up to 127 bytes of trailing padding (some files are padded to
 a whole 128-byte block); otherwise a raw DSK of whole 512-byte sectors and at least 160 KB.
 Anything else is rejected, and named files are still typed by extension only.
-Native `.cas`/`.dsk` drops stay file-backed like Disk menu selections; web
+Native `.cas`/`.dsk` drops stay file-backed like disks opened in the device panel; web
 drops are added to the IndexedDB recent lists. Classification lives in
 `classify_dropped_media` in [emu.rs](../src/emulator/emu.rs).
 
@@ -1421,8 +1424,8 @@ Full web bundles can ship media: CAS, DSK, and ZIP files placed in
 `bundled/index.json` by `bundle-web-full`, because static hosts cannot list
 directories. `app.js` fetches the index and every listed file at startup, and
 `Emu::set_bundled_media` turns them into the `progs` entries that native builds
-scan from `progs/`, so they appear under the Tape menu and the Disk menu's
-Built-in Disks. A ZIP is classified by the `.cas` / `.dsk` entries inside it, so
+scan from `progs/`, so they appear as
+built-in files in the device panel. A ZIP is classified by the `.cas` / `.dsk` entries inside it, so
 large images can be committed compressed. Rerun the bundle command after adding
 or removing a file.
 
@@ -1531,7 +1534,9 @@ in. The Assembly tab's T-states were checked against the Z80 core.
 
 The status bar starts with the controls and speed so they stay visible on a
 portrait phone: Reset, a Run/Pause button, and `FPS: <emulated frames/s>
-(<repaints/s> Hz, <ms emulation per TVC frame>)`. Then come the device
+(<repaints/s> Hz, <ms emulation per TVC frame>)`. That text has a fixed width,
+except on a narrow screen, so that the device button, which the panel hangs on,
+does not move. Then come the device
 section (see [Device Panel and Active Device](#device-panel-and-active-device)),
 the machine, and audio or file messages.
 

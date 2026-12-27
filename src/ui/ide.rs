@@ -790,7 +790,7 @@ impl Ide {
             }
             if path.to_ascii_lowercase().ends_with(".dsk") {
                 let why_not = (emu.disk_unit_count() == 0)
-                    .then_some("The machine has no VT-DOS card: Machine > Expansion");
+                    .then_some("The machine has no VT-DOS card: see Machine > Machine settings");
                 if ui
                     .add_enabled(why_not.is_none(), egui::Button::new("Boot this disk"))
                     .on_hover_text("Insert into drive A: and cold-boot the machine")

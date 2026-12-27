@@ -221,7 +221,7 @@ The **Host files** expansion card loads and saves programs in a folder on your
 computer instead of on tape. In **Machine > Machine settings...**,
 set an empty slot (for example `ex1`) to **Host files** and press **Save and
 reboot**. The machine id then
-contains `+ex1:hostfile`. The card makes itself the LOAD/SAVE device at
+contains `ex1:hostfile`. The card makes itself the LOAD/SAVE device at
 boot, so BASIC's `LOAD "NAME"` and `SAVE "NAME"` and the other cassette
 commands use the folder instead of the tape. The **Devices** panel, which
 the status bar opens too, shows which device is active and switches between
@@ -355,7 +355,7 @@ case-insensitive and treats Hungarian accented vowels as their unaccented
 equivalents; press Escape to close the dialog. The web emulator can also open
 local CAS, DSK, ZIP, and snapshot files. CAS, DSK, or ZIP files placed in
 `docs/bundled/` before running `cargo xtask bundle-web-full docs` are shipped
-with the web build and listed in its Tape and Disk menus; prefer ZIP so large
+with the web build and listed in its **Devices** panel; prefer ZIP so large
 disk images are committed compressed. On phones and tablets the web
 emulator shows an on-screen joystick (D-pad, Fire, Acc) that can be hidden
 with the joystick button, and Bluetooth or USB gamepads work in both web

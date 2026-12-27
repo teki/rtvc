@@ -170,7 +170,7 @@ fn bundle_web_full(out_dir: Option<&Path>) -> Result<(), String> {
 
 /// Lists the CAS/DSK/ZIP files in `<bundle>/bundled/` into
 /// `bundled/index.json`, which app.js fetches at startup so they show up in
-/// the Tape and Disk menus. Static hosts cannot list directories.
+/// the device panel. Static hosts cannot list directories.
 fn write_bundled_media_index(bundle_dir: &Path) -> Result<(), String> {
     let dir = bundle_dir.join("bundled");
     if !dir.is_dir() {

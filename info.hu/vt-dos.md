@@ -4,12 +4,12 @@ Használati útmutató a Videoton TV-Computer floppy diszkes kiegészítőjéhez
 
 ## Tartalomjegyzék
 
-- [Bevezetés](#bevezetes)
-- [Üzembe helyezés és kezelés](#uzembe-helyezes-es-kezeles)
-- [Használat a BASIC-ből](#hasznalat-a-basic-bol)
+- [Bevezetés](#bevezetés)
+- [Üzembe helyezés és kezelés](#üzembe-helyezés-és-kezelés)
+- [Használat a BASIC-ből](#használat-a-basic-ből)
 - [A BASIC CLI](#a-basic-cli)
 - [Parancsok](#parancsok)
-- [Kazetta és floppy együttes használata](#kazetta-es-floppy-egyueltes-hasznalata)
+- [Kazetta és floppy együttes használata](#kazetta-és-floppy-együttes-használata)
 
 ---
 

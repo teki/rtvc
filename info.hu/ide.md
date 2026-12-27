@@ -117,7 +117,7 @@ Az `rtvc.toml`-t nem kell kézzel szerkesztened: minden beállítás a menükbő
 változtatható, és az rtvc minden változáskor újraírja a fájlt. Így néz ki:
 
 ```toml
-machine_type = "64kplus,tvc12,ex1:hostfile"   # Machine menü
+machine_type = "64kplus,tvc12,ex1:hostfile"   # Machine > Machine settings
 video_model = "interleaved"                   # Machine > Video
 fast_boot = true                              # Machine > Fast boot
 warp_loading = false                          # teljes sebesség kazettatöltés közben

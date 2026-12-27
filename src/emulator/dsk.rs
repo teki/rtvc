@@ -1,5 +1,5 @@
 //! VT-DOS (FAT12) disk images: formatting, and reading and writing files
-//! inside an image held in memory. Shared by `rtvc-dsk`, the Disk menu, and
+//! inside an image held in memory. Shared by `rtvc-dsk`, the device panel, and
 //! the file manager.
 
 use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};

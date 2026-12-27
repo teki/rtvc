@@ -198,7 +198,7 @@ A **Host files** bővítőkártya a programokat kazetta helyett a számítógép
 mappájába menti, és onnan tölti be. A **Machine > Machine
 settings...** ablakban egy üres csatlakozónál (például `ex1`) válaszd a **Host
 files** kártyát, majd nyomd meg a **Save and reboot** gombot.
-A gépazonosítóban ekkor megjelenik a `+ex1:hostfile` rész. A kártya
+A gépazonosítóban ekkor megjelenik az `ex1:hostfile` rész. A kártya
 induláskor magát teszi meg betöltő-mentő eszköznek, így a BASIC `LOAD "NÉV"`
 és `SAVE "NÉV"` utasításai és a többi kazettás parancs a mappát használják a
 kazetta helyett. A **Devices** panel, amelyet az állapotsor is megnyit,
@@ -219,7 +219,7 @@ A kártya egy mappát szolgál ki az rtvc gyökérmappájában (alapértelmezés
 `A` mappát. A név elején álló `A:` vagy `B:` figyelmen kívül marad. A korábbi
 változatok mappája (`files/`, vagy a `host_file_dir` beállítás) projekt
 nélkül továbbra is használatban marad. A böngészős változat a böngészőben
-tárolja a fájlokat, és ugyanebben a menüben **Upload file...** és
+tárolja a fájlokat, és ugyanitt **Upload file...** és
 **Download** pontot kínál. Az alapértelmezett eszköz beállításának változása
 újraindítás (reset) után lép életbe.
 

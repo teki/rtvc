@@ -41,9 +41,6 @@ The C80 plans are a separate track: C80 is not part of the IDE yet.
 - [C80 Compile-Time Functions and Tables](c80-comptime-tables.md) —
   `@comptime` functions, `@table` initializers, `const` arrays, and `*`/`/`/`%`
   in constant expressions (design)
-- [Device Panel and Machine Settings Dialog](device-panel.md) — one panel for
-  media and the active device, and a dialog for machine changes that need a
-  reboot (in progress, [progress](device-panel-progress.md))
 - [Focused Execution Trace](instruction-trace.md) — resumable focused
   capture, export, historical memory maps and compact output for the
   instruction trace (proposed;
