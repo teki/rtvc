@@ -42,11 +42,11 @@ This skill provides step-by-step instructions and references for compiling, exec
   cargo run --bin rtvc -- path/to/game.z80
   ```
   - Place ROM files (`TVC12_D3.64K`, `TVC12_D4.64K`, `TVC12_D7.64K`) in `roms/` for the TVC to boot.
-  - Use the Machine menu to run/pause, reset, select TVC, Zx82, or CPC 464
-    (the System selector shows in the Developer view, or while a Zx82/CPC
-    is active), choose a
-    TVC preset or override memory, system ROM, a `roms/*.crt` cartridge, and the
-    card in each expansion slot (HBF or host files), and select the video model.
+  - Use the Machine menu to run/pause, reset and select the video model.
+    Machine > Machine settings... holds what needs a reboot: TVC, Zx82 or
+    CPC 464 (shown in the Developer view, or while a Zx82/CPC is active), a TVC
+    preset, memory, system ROM, a `roms/*.crt` cartridge, the card in each
+    expansion slot (HBF or host files) and the device after reset.
   - The host file card serves BASIC `LOAD`/`SAVE` from the host folder: the
     open IDE project's folder, else `A` in the root folder (or a legacy
     absolute `host_file_dir`).
@@ -151,7 +151,7 @@ This skill provides step-by-step instructions and references for compiling, exec
   cargo run --bin rtvc -- --cpc
   ```
   - Needs `roms/CPC_OS_464.ROM` and `roms/CPC_BASIC_1.0.ROM`; in Developer
-    Workspace, Machine > System > CPC 464 switches to it from the UI. No audio or disk.
+    Workspace, Machine > Machine settings > System > CPC 464 switches to it. No audio or disk.
   - Load a CDT tape: `cargo run --bin rtvc -- --cpc --tape game.cdt`, then
     type `RUN"`, press Enter and any key. The Spectrum equivalent is
     `--zx82 --tape game.tap` (TAP or TZX) and `LOAD ""` (`J`, then

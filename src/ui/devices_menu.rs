@@ -42,7 +42,7 @@ impl EmuApp {
             ui.separator();
             ui.add_enabled(
                 false,
-                egui::Label::new("No disk or folder device (Machine › Expansion)"),
+                egui::Label::new("No disk or folder device (Machine › Machine settings)"),
             );
         }
     }
@@ -328,6 +328,11 @@ impl EmuApp {
                 self.save_app_state();
             }
         });
+        ui.separator();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.draw_root_dir_options(ui);
+        #[cfg(target_arch = "wasm32")]
+        self.draw_wasm_host_file_menu(ui);
     }
 
     fn host_folder_label(&self) -> String {
@@ -370,23 +375,28 @@ impl EmuApp {
             ui.separator();
             let tape_selected = selected_media_matches(&self.emu, |entry| entry.is_cas);
             let tape_injectable = self.emu.can_inject_tape();
-            if ui
+            let inject = ui
                 .add_enabled(tape_injectable, egui::Button::new("Inject"))
-                .clicked()
-            {
-                match self.emu.inject_tape() {
-                    Ok(()) => {
-                        self.file_status = self
-                            .emu
-                            .loaded_tape
-                            .as_ref()
-                            .map(|name| format!("Injected tape: {name}"));
-                        self.save_app_state();
-                    }
-                    Err(err) => {
-                        self.file_status = Some(format!("Tape injection failed: {err}"));
-                    }
-                }
+                .on_hover_text("Write the tape's program into memory as the machine is now")
+                .clicked();
+            let reboot = ui
+                .add_enabled(tape_injectable, egui::Button::new("Reboot + inject"))
+                .on_hover_text("Cold boot to the BASIC prompt at once, then inject")
+                .clicked();
+            if inject || reboot {
+                let result = if reboot {
+                    self.emu_frame_accumulator = 0.0;
+                    self.emu.reboot_and_inject_tape()
+                } else {
+                    self.emu.inject_tape()
+                };
+                self.file_status = Some(match result {
+                    Ok(()) => format!(
+                        "Injected tape: {}",
+                        self.emu.loaded_tape.as_deref().unwrap_or("tape")
+                    ),
+                    Err(err) => format!("Tape injection failed: {err}"),
+                });
                 ui.close();
             }
 
@@ -661,6 +671,53 @@ impl EmuApp {
         self.draw_tape_controls(ui);
     }
 
+    /// Ejects a disk, asking first when it has unsaved changes.
+    fn request_disk_eject(&mut self, drive: usize) {
+        #[cfg(not(target_arch = "wasm32"))]
+        for error in self.emu.flush_dirty_disk_files() {
+            self.file_status = Some(error);
+        }
+        if self.emu.disk_dirty(drive) {
+            self.disk_eject_prompt = Some(drive);
+        } else {
+            self.emu.eject_disk(drive);
+            self.save_app_state();
+        }
+    }
+
+    /// Save, discard or keep a disk with unsaved changes that is to be
+    /// ejected.
+    pub(super) fn draw_disk_eject_prompt(&mut self, ctx: &egui::Context) {
+        let Some(drive) = self.disk_eject_prompt else {
+            return;
+        };
+        let name = self.emu.loaded_disk[drive].clone().unwrap_or_default();
+        let (mut save, mut discard, mut cancel) = (false, false, false);
+        egui::Modal::new(egui::Id::new("rtvc_eject_unsaved")).show(ctx, |ui| {
+            ui.heading("Unsaved disk");
+            ui.label(format!("{name} has unsaved changes."));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                save = ui.button("Save...").clicked();
+                discard = ui.button("Eject Without Saving").clicked();
+                cancel =
+                    ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
+            });
+        });
+        if save {
+            self.save_disk_dialog(drive);
+        }
+        // Still dirty after Save: the file dialog was cancelled or it failed.
+        if discard || (save && !self.emu.disk_dirty(drive)) {
+            self.emu.eject_disk(drive);
+            self.save_app_state();
+            cancel = true;
+        }
+        if cancel {
+            self.disk_eject_prompt = None;
+        }
+    }
+
     fn draw_disk_image_entries(&mut self, ui: &mut egui::Ui) {
         {
             for drive in 0..self.emu.disk_unit_count().max(2) {
@@ -692,8 +749,7 @@ impl EmuApp {
                         .add_enabled(has_disk, egui::Button::new("Eject"))
                         .clicked()
                     {
-                        self.emu.eject_disk(drive);
-                        self.save_app_state();
+                        self.request_disk_eject(drive);
                         ui.close();
                     }
 

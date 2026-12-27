@@ -171,10 +171,15 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Storage And Expansion
 
+- [ ] Replace the device menus with one device panel that stays open, and move
+  machine changes into a dialog with one reboot. Includes fixes for disk eject
+  and for unsaved disk changes lost on a machine change. See the
+  [device panel plan](.agents/plans/device-panel.md).
+
 - [ ] Add UPM cartridge support.
 
 - [ ] Host file card: check where BASIC 2.2 keeps its card table, and test
-  the Machine > Expansion host file options and the web upload and download
+  the Devices menu's host folder options and the web upload and download
   by hand.
 
 - [ ] TVC tapes: import WAV recordings of real tapes, and resume the tape

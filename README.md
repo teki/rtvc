@@ -191,8 +191,9 @@ szalag pozíciójától ír, és felülírja az utána következőket (ha nincs 
 ### Gazdagépes fájlok
 
 A **Host files** bővítőkártya a programokat kazetta helyett a számítógéped egy
-mappájába menti, és onnan tölti be. A **Machine > Expansion** almenüben
-válassz egy üres csatlakozót (például `ex1`), majd a **Host files** kártyát.
+mappájába menti, és onnan tölti be. A **Machine > Machine
+settings...** ablakban egy üres csatlakozónál (például `ex1`) válaszd a **Host
+files** kártyát, majd nyomd meg a **Save and reboot** gombot.
 A gépazonosítóban ekkor megjelenik a `+ex1:hostfile` rész. A kártya
 induláskor magát teszi meg betöltő-mentő eszköznek, így a BASIC `LOAD "NÉV"`
 és `SAVE "NÉV"` utasításai és a többi kazettás parancs a mappát használják a
@@ -208,8 +209,8 @@ az aktív, és ott lehet váltani a kazetta, a VT-DOS és a mappa között; a
   marad, és a fájl a 128 bájtos CAS-tárolóblokk nélkül kerül mentésre.
 
 A kártya egy mappát szolgál ki az rtvc gyökérmappájában (alapértelmezésben
-`~/Documents/rtvc`, ugyanebben az almenüben a **Choose root folder...**
-gombbal módosítható): a megnyitott IDE-projekt mappáját, projekt nélkül az
+`~/Documents/rtvc`, a **Devices** menüben a kártya almenüjének
+**Choose root folder...** gombjával módosítható): a megnyitott IDE-projekt mappáját, projekt nélkül az
 `A` mappát. A név elején álló `A:` vagy `B:` figyelmen kívül marad. A korábbi
 változatok mappája (`files/`, vagy a `host_file_dir` beállítás) projekt
 nélkül továbbra is használatban marad. A böngészős változat a böngészőben

@@ -214,8 +214,9 @@ goes in). Save the tape with **Save tape as...** afterwards.
 ### Host files
 
 The **Host files** expansion card loads and saves programs in a folder on your
-computer instead of on tape. In **Machine > Expansion**, pick an empty slot
-(for example `ex1`) and choose **Host files**. The machine id then
+computer instead of on tape. In **Machine > Machine settings...**,
+set an empty slot (for example `ex1`) to **Host files** and press **Save and
+reboot**. The machine id then
 contains `+ex1:hostfile`. The card makes itself the LOAD/SAVE device at
 boot, so BASIC's `LOAD "NAME"` and `SAVE "NAME"` and the other cassette
 commands use the folder instead of the tape. The **Devices** menu and the
@@ -230,12 +231,13 @@ the folder; **Make default after reset** keeps the choice across resets:
   stored without the 128-byte CAS container block.
 
 The card serves one folder inside the rtvc root folder (`~/Documents/rtvc`
-by default, changed with **Choose root folder...** in the same submenu): the
+by default, changed with **Choose root folder...** in the card's
+entry in the **Devices** menu): the
 open IDE project's folder, or `A` when no project is open. A leading `A:` or
 `B:` in a name is ignored. A folder saved with an older version (`files/`,
 or the folder in `host_file_dir`) is still used when no project is open.
 The browser version stores the files in the browser and offers **Upload
-file...** and **Download** in the Expansion submenu. A changed default-device
+file...** and **Download** in the same entry. A changed default-device
 setting applies after reset.
 
 ### IDE and projects

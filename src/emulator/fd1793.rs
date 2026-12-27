@@ -83,6 +83,15 @@ impl FDisk {
         self.parse();
     }
 
+    fn eject(&mut self) {
+        self.name.clear();
+        self.dsk = None;
+        self.dirty = false;
+        self.writing = false;
+        self.read_length = 0;
+        self.write_length = 0;
+    }
+
     fn disk_bytes(&self) -> Option<&[u8]> {
         self.dsk.as_deref()
     }
@@ -99,8 +108,8 @@ impl FDisk {
         self.dirty
     }
 
-    fn clear_dirty(&mut self) {
-        self.dirty = false;
+    fn set_dirty(&mut self, dirty: bool) {
+        self.dirty = dirty;
     }
 
     fn sector_position(&self, track: u8, sector: u8, side: u8) -> Option<usize> {
@@ -373,6 +382,18 @@ impl FD1793 {
         self.disks[drive].load_dsk(name, dsk);
     }
 
+    /// Takes the disk out: the drive reads not ready, and a transfer that was
+    /// under way ends with that error.
+    pub fn eject(&mut self, drive: usize) {
+        let Some(disk) = self.disks.get_mut(drive) else {
+            return;
+        };
+        disk.eject();
+        if self.active_dsk_idx == drive && (self.status & ST_BUSY) != 0 {
+            self.finish_command_with_error(ST_NOTREADY);
+        }
+    }
+
     pub fn disk_bytes(&self, drive: usize) -> Option<&[u8]> {
         self.disks.get(drive).and_then(FDisk::disk_bytes)
     }
@@ -385,9 +406,9 @@ impl FD1793 {
         self.disks.get(drive).is_some_and(FDisk::is_dirty)
     }
 
-    pub fn clear_disk_dirty(&mut self, drive: usize) {
+    pub fn set_disk_dirty(&mut self, drive: usize, dirty: bool) {
         if let Some(disk) = self.disks.get_mut(drive) {
-            disk.clear_dirty();
+            disk.set_dirty(dirty);
         }
     }
 

@@ -55,8 +55,8 @@ nyúl ki belőle.
 | Böngésző | magában a böngészőben tárolva, csak ehhez az oldalhoz |
 
 Ha az asztali változatban másik mappát szeretnél, tegyél a gépbe egy **Host
-files** kártyát (lásd lent), és válaszd a **Machine > Expansion > Choose root
-folder...** menüpontot. A választott mappát az rtvc megjegyzi. Egyetlen
+files** kártyát (lásd lent), és válaszd a **Devices** menüben a kártya
+almenüjének **Choose root folder...** pontját. A választott mappát az rtvc megjegyzi. Egyetlen
 futtatáshoz indítsd az rtvc-t a `--root-dir <mappa>` kapcsolóval; ezt a mappát
 nem jegyzi meg.
 
@@ -88,9 +88,9 @@ gyökérmappa üresen indul.
 ### A host mappa: ahonnan a TVC tölt és ahová ment
 
 A **Host files** bővítőkártyával a BASIC `LOAD` és `SAVE` parancsa kazetta
-helyett a számítógéped egy mappáját használja. A **Machine > Expansion**
-menüben teheted be: válassz egy üres csatlakozót, például `ex1`, és a **Host
-files** kártyát. Az új projektek gépeiben már benne van.
+helyett a számítógéped egy mappáját használja. A **Machine > Machine
+settings...** ablakban teheted be: egy üres csatlakozónál, például `ex1`,
+válaszd a **Host files** kártyát, majd nyomd meg a **Save and reboot** gombot. Az új projektek gépeiben már benne van.
 
 A kártya egy mappát szolgál ki, a **host mappát**:
 
@@ -268,8 +268,8 @@ szerkesztheted; a megjegyzéseid megmaradnak, amikor az rtvc módosítja.
   válaszd a **...** > **Set as entry file** pontot.
 - `machine`: a Run által indított gép, gépazonosítóként (lásd
   [rtvc.toml](#a-beállításfájl-rtvctoml)). Alapértelmezés: 64K+ TVC BASIC
-  1.2-vel és Host files kártyával. Módosításához állítsd be a gépet a Machine
-  menüben, majd válaszd a **Machine > Use current machine for** (a projekt
+  1.2-vel és Host files kártyával. Módosításához állítsd be a gépet a
+  **Machine > Machine settings...** ablakban, majd válaszd a **Machine > Use current machine for** (a projekt
   neve) pontot.
 - `run`: hogyan kerül a program a gépbe a Run-nál. Az `inject`
   (alapértelmezés) közvetlenül a memóriába írja. A `load` begépeli a

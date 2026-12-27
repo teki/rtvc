@@ -48,8 +48,8 @@ reaches outside it.
 | Browser | stored in the browser itself, for this site only |
 
 To use another folder on the desktop, fit a **Host files** card (see below)
-and choose **Machine > Expansion > Choose root folder...**. The folder you
-pick is remembered. For a single run, start rtvc with
+and choose **Choose root folder...** in the card's entry in the **Devices**
+menu. The folder you pick is remembered. For a single run, start rtvc with
 `--root-dir <folder>`; that folder is not remembered.
 
 In the browser the files stay in the browser's storage: clearing the site's
@@ -79,9 +79,9 @@ folder starts empty.
 ### The host folder: where the TVC loads and saves
 
 The **Host files** card is an expansion card that lets BASIC's `LOAD` and
-`SAVE` use a folder on your computer instead of a tape. Fit it in
-**Machine > Expansion**: pick a free slot, for example `ex1`, and choose
-**Host files**. The machine presets used by new projects already have one.
+`SAVE` use a folder on your computer instead of a tape. Open
+**Machine > Machine settings...**, set a free slot, for example `ex1`, to
+**Host files**, and press **Save and reboot**. The machine presets used by new projects already have one.
 
 The card serves one folder, the **host folder**:
 
@@ -108,7 +108,7 @@ You do not need to edit `rtvc.toml`: every setting in it is changed from the
 menus, and rtvc writes it again when a setting changes. It looks like this:
 
 ```toml
-machine_type = "64kplus,tvc12,ex1:hostfile"   # Machine menu
+machine_type = "64kplus,tvc12,ex1:hostfile"   # Machine > Machine settings
 video_model = "interleaved"                   # Machine > Video
 fast_boot = true                              # Machine > Fast boot
 warp_loading = false                          # run at full speed while a tape loads
@@ -255,8 +255,8 @@ comments are kept when rtvc changes it.
   To change it, open a file and choose **...** > **Set as entry file**.
 - `machine`: the machine Run starts, as a machine id (see
   [rtvc.toml](#the-settings-file-rtvctoml)). The default is a 64K+ TVC with
-  BASIC 1.2 and a host files card. To change it, set the machine up in the
-  Machine menu, then choose **Machine > Use current machine for** (the
+  BASIC 1.2 and a host files card. To change it, set the machine up in
+  **Machine > Machine settings...**, then choose **Machine > Use current machine for** (the
   project's name).
 - `run`: how Run puts the program into the machine. `inject` (the default)
   writes it straight into memory. `load` types `LOAD "MAIN"` so the TVC loads

@@ -450,8 +450,6 @@ pub struct EmuApp {
     file_status: Option<String>,
     /// Floppy activity LEDs, one per expansion slot.
     disk_leds: [DiskLed; 4],
-    machine_types: Vec<MachineType>,
-    selected_machine: Option<usize>,
     audio: Option<NativeAudioSink>,
     audio_status: Option<String>,
     /// The sound editor's samples still to play, mixed into the TVC's.
@@ -478,6 +476,9 @@ pub struct EmuApp {
     web_ctrl: bool,
     /// The unsaved-changes dialog shown when quitting with unsaved IDE files.
     quit_prompt: Option<QuitPrompt>,
+    /// The unit of an unsaved disk that waits for an answer before Eject.
+    disk_eject_prompt: Option<usize>,
+    machine_dialog: Option<machine_dialog::MachineDraft>,
     /// The last unsaved state told to the page's `beforeunload` guard.
     #[cfg(target_arch = "wasm32")]
     web_unsaved: bool,
@@ -487,8 +488,6 @@ pub struct EmuApp {
 
 impl EmuApp {
     pub fn new(mut emu: Emu, app_state_file: AppStateFile, debugger: Option<DebuggerType>) -> Self {
-        let machine_types = MachineType::all_types();
-        let selected_machine = Self::selected_machine_index(&machine_types, emu.machine_type);
         let (audio, audio_status) = match NativeAudioSink::new(emu.sound_sample_rate()) {
             Ok(sink) => (Some(sink), None),
             Err(err) => (None, Some(format!("Audio unavailable: {err}"))),
@@ -528,8 +527,6 @@ impl EmuApp {
             screen_captured: false,
             file_status: None,
             disk_leds: Default::default(),
-            machine_types,
-            selected_machine,
             audio,
             audio_status,
             app_state_file,
@@ -547,157 +544,13 @@ impl EmuApp {
             #[cfg(target_arch = "wasm32")]
             web_ctrl: false,
             quit_prompt: None,
+            disk_eject_prompt: None,
+            machine_dialog: None,
             #[cfg(target_arch = "wasm32")]
             web_unsaved: false,
             show_help: false,
             help_section: help::Section::default(),
         }
-    }
-
-    fn selected_machine_index(
-        machine_types: &[MachineType],
-        machine_type: MachineType,
-    ) -> Option<usize> {
-        machine_types
-            .iter()
-            .position(|candidate| *candidate == machine_type)
-    }
-
-    fn apply_machine_type(&mut self, machine_type: MachineType) {
-        if machine_type == self.emu.machine_type {
-            return;
-        }
-        let vid_model = self.emu.vid_model();
-        if let Err(err) = self.emu.reload(machine_type) {
-            self.file_status = Some(err);
-        }
-        self.emu.set_vid_model(vid_model);
-        self.sync_selection_from_emu();
-        self.save_app_state();
-    }
-
-    fn draw_tvc_machine_options(&mut self, ui: &mut egui::Ui) {
-        let current = self.emu.machine_type;
-
-        ui.menu_button(
-            format!("Preset: {}", current.preset_label().unwrap_or("Custom")),
-            |ui| {
-                let machine_types = self.machine_types.clone();
-                for (index, machine_type) in machine_types.into_iter().enumerate() {
-                    if ui
-                        .selectable_label(
-                            self.selected_machine == Some(index),
-                            machine_type.label(),
-                        )
-                        .clicked()
-                    {
-                        self.apply_machine_type(machine_type);
-                        ui.close();
-                    }
-                }
-                if self.selected_machine.is_none() {
-                    let _ = ui.selectable_label(true, current.id());
-                }
-            },
-        );
-
-        if let Some(is_plus) = choice_row(
-            ui,
-            "Memory:",
-            current.is_plus,
-            &[(false, "64k"), (true, "64k+")],
-        ) {
-            let mut machine = current;
-            machine.is_plus = is_plus;
-            self.apply_machine_type(machine);
-        }
-
-        if let Some(rom_version) = choice_row(
-            ui,
-            "System ROM:",
-            current.rom_version,
-            &[(RomVersion::V1_2, "1.2"), (RomVersion::V2_2, "2.2")],
-        ) {
-            let mut machine = current;
-            machine.rom_version = rom_version;
-            self.apply_machine_type(machine);
-        }
-
-        let cart_title = format!(
-            "Cartridge: {}",
-            current.cart.as_ref().map_or("(none)", |cart| cart.as_str())
-        );
-        ui.menu_button(cart_title, |ui| {
-            if ui
-                .selectable_label(current.cart.is_none(), "(none)")
-                .clicked()
-            {
-                let mut machine = current;
-                machine.cart = None;
-                self.apply_machine_type(machine);
-                ui.close();
-            }
-            let mut stems = cartridge_stems();
-            if let Some(cart) = current.cart {
-                let stem = cart.as_str().to_string();
-                if !stems.iter().any(|candidate| candidate == &stem) {
-                    stems.push(stem);
-                }
-            }
-            for stem in stems {
-                let Some(cart) = CartId::new(&stem) else {
-                    continue;
-                };
-                if ui
-                    .selectable_label(current.cart == Some(cart), &stem)
-                    .clicked()
-                {
-                    let mut machine = current;
-                    machine.cart = Some(cart);
-                    self.apply_machine_type(machine);
-                    ui.close();
-                }
-            }
-        });
-
-        ui.menu_button("Expansion", |ui| {
-            ui.label("ex0 = I/O 10h, connector CH1");
-            for slot in 0..4 {
-                let installed = current.slots[slot];
-                let title = format!(
-                    "ex{slot}: {}",
-                    installed.map_or("(none)", ExpansionCard::label)
-                );
-                ui.menu_button(title, |ui| {
-                    let choices =
-                        std::iter::once(None).chain(ExpansionCard::ALL.into_iter().map(Some));
-                    for choice in choices {
-                        let label = choice.map_or("(none)", ExpansionCard::label);
-                        if ui.selectable_label(installed == choice, label).clicked() {
-                            if installed != choice {
-                                let mut machine = current;
-                                machine.set_slot(slot, choice);
-                                self.apply_machine_type(machine);
-                            }
-                            ui.close();
-                        }
-                    }
-                });
-            }
-            if !current.slots_with(ExpansionCard::HostFile).is_empty() {
-                ui.separator();
-                self.draw_host_file_options(ui);
-            }
-        });
-    }
-
-    fn draw_host_file_options(&mut self, ui: &mut egui::Ui) {
-        ui.label("Host files");
-        ui.label("Drive folders and the LOAD/SAVE device are chosen in the Devices menu.");
-        #[cfg(not(target_arch = "wasm32"))]
-        self.draw_root_dir_options(ui);
-        #[cfg(target_arch = "wasm32")]
-        self.draw_wasm_host_file_menu(ui);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -736,11 +589,6 @@ impl EmuApp {
                 Err(err) => format!("Open failed for {name}: {err}"),
             });
         }
-    }
-
-    fn sync_selection_from_emu(&mut self) {
-        self.selected_machine =
-            Self::selected_machine_index(&self.machine_types, self.emu.machine_type);
     }
 
     fn update_screen_texture(&mut self, ctx: &egui::Context) {
@@ -852,7 +700,6 @@ impl EmuApp {
             {
                 match self.emu.load_snapshot_file(&path) {
                     Ok(()) => {
-                        self.sync_selection_from_emu();
                         self.file_status = Some(format!("Loaded: {}", path.display()));
                     }
                     Err(err) => {
@@ -949,6 +796,7 @@ impl EmuApp {
                     .unwrap_or("disk.dsk")
                     .to_string();
                 download_file(&default_name, &bytes, "application/octet-stream");
+                self.emu.clear_disk_dirty(drive);
                 self.file_status = Some(format!("Disk download started: {default_name}"));
             }
         }
@@ -1353,10 +1201,6 @@ impl EmuApp {
                     self.game_library.loading_game_id = None;
                     match result.and_then(|bytes| self.load_game_archive(&game, &bytes)) {
                         Ok(()) => {
-                            self.selected_machine = Self::selected_machine_index(
-                                &self.machine_types,
-                                self.emu.machine_type,
-                            );
                             let kind = if game.file_to_run.to_ascii_lowercase().ends_with(".cas") {
                                 #[cfg(target_arch = "wasm32")]
                                 if let Some(recent) = self.emu.recent_tapes_wasm.first().cloned() {
@@ -1459,12 +1303,10 @@ impl EmuApp {
         match crate::emu::classify_dropped_media(name, bytes)? {
             crate::emu::DroppedMedia::Z80(data) => {
                 self.emu.load_z80_bytes(&data)?;
-                self.sync_selection_from_emu();
                 Ok(format!("Loaded Zx82 state: {name}"))
             }
             crate::emu::DroppedMedia::Snapshot(data) => {
                 self.emu.load_snapshot(&data)?;
-                self.sync_selection_from_emu();
                 Ok(format!("Loaded snapshot: {name}"))
             }
             crate::emu::DroppedMedia::Launch {
@@ -1479,7 +1321,6 @@ impl EmuApp {
     }
 
     fn finish_dropped_launch(&mut self, media_name: &str, _ctx: &egui::Context) {
-        self.sync_selection_from_emu();
         self.emu_frame_accumulator = 0.0;
         #[cfg(target_arch = "wasm32")]
         {
@@ -1658,15 +1499,11 @@ impl EmuApp {
             }
 
             ui.separator();
-            // The Zx82 and CPC are game-conversion aids, so the selector is a
-            // developer tool. It also shows while one of them is active (for
-            // example after loading a .z80 or CPC snapshot) as the way back.
-            if self.workspace.is_developer() || self.emu.system() != System::Tvc {
-                self.draw_system_selector(ui);
+            if ui.button("Machine settings...").clicked() {
+                self.open_machine_dialog();
+                ui.close();
             }
-
             if self.emu.system() == System::Tvc {
-                self.draw_tvc_machine_options(ui);
                 self.draw_project_machine_item(ui);
             }
 
@@ -1707,47 +1544,6 @@ impl EmuApp {
                 self.file_status = Some(err);
             }
             ui.close();
-        }
-    }
-
-    fn draw_system_selector(&mut self, ui: &mut egui::Ui) {
-        #[cfg(not(target_arch = "wasm32"))]
-        let systems = [
-            (System::Tvc, "TVC"),
-            (System::Zx82, "Zx82 (Spectrum 48K)"),
-            (System::Cpc, "CPC 464"),
-        ];
-        #[cfg(target_arch = "wasm32")]
-        let systems = [(System::Tvc, "TVC")];
-        match choice_row(ui, "System:", self.emu.system(), &systems) {
-            Some(System::Tvc) => {
-                let vid_model = self.emu.vid_model();
-                if let Err(err) = self.emu.reload(self.emu.machine_type) {
-                    self.file_status = Some(err);
-                }
-                self.emu.set_vid_model(vid_model);
-                self.save_app_state();
-                ui.close();
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            Some(System::Zx82) => {
-                if let Err(err) = self.emu.switch_to_zx82() {
-                    self.file_status = Some(err);
-                } else {
-                    self.file_status = Some("Booted Zx82 from roms/48.rom".to_string());
-                }
-                ui.close();
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            Some(System::Cpc) => {
-                if let Err(err) = self.emu.switch_to_cpc() {
-                    self.file_status = Some(err);
-                } else {
-                    self.file_status = Some("Booted CPC 464 from roms/CPC_*.ROM".to_string());
-                }
-                ui.close();
-            }
-            _ => {}
         }
     }
 
@@ -1878,19 +1674,20 @@ impl EmuApp {
                     ui.separator();
                     self.draw_device_status(ui);
                     ui.separator();
-                    let machine_label = if self.emu.system() == System::Tvc {
-                        self.emu.machine_type.label()
-                    } else {
-                        self.emu.system_label().to_string()
-                    };
-                    ui.label(format!(
-                        "Machine: {}",
-                        if self.emu.roms_loaded {
-                            machine_label
-                        } else {
-                            format!("{machine_label} (ROMs missing)")
-                        }
-                    ));
+                    let mut machine_label = self.machine_label();
+                    if !self.emu.roms_loaded {
+                        machine_label.push_str(" (ROMs missing)");
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(format!("Machine: {machine_label}"))
+                                .frame_when_inactive(false),
+                        )
+                        .on_hover_text("Machine settings")
+                        .clicked()
+                    {
+                        self.open_machine_dialog();
+                    }
                     if let Some(status) = &self.audio_status {
                         ui.separator();
                         ui.label(status);
@@ -2035,9 +1832,13 @@ impl EmuApp {
         self.prev_alt = false;
     }
 
-    /// Whether host keys go to the TVC: never while the file manager is open.
+    /// Whether host keys go to the TVC: never while the file manager or a
+    /// dialog about the machine or its disks is open.
     fn machine_keys_enabled(&self) -> bool {
-        !self.file_manager.open && self.workspace.accepts_machine_input(self.screen_captured)
+        !self.file_manager.open
+            && self.machine_dialog.is_none()
+            && self.disk_eject_prompt.is_none()
+            && self.workspace.accepts_machine_input(self.screen_captured)
     }
 
     /// View > Developer view and Ctrl+`: switches between the Play view
@@ -2404,6 +2205,8 @@ impl EmuApp {
             && !self.workspace.is_developer()
             && !self.file_manager.open
             && !self.game_library.open
+            && self.machine_dialog.is_none()
+            && self.disk_eject_prompt.is_none()
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -2762,6 +2565,9 @@ mod tests;
 #[path = "devices_menu.rs"]
 mod devices_menu;
 
+#[path = "machine_dialog.rs"]
+mod machine_dialog;
+
 #[path = "help.rs"]
 mod help;
 
@@ -2834,6 +2640,8 @@ impl eframe::App for EmuApp {
             }
         }
         self.guard_unsaved_files(ctx);
+        self.draw_disk_eject_prompt(ctx);
+        self.draw_machine_dialog(ctx);
 
         #[cfg(target_arch = "wasm32")]
         while let Ok(pending) = self.file_rx.try_recv() {
@@ -2888,7 +2696,6 @@ impl eframe::App for EmuApp {
                     }
                     match self.emu.load_snapshot(&data) {
                         Ok(()) => {
-                            self.sync_selection_from_emu();
                             self.file_status = Some(format!("Loaded snapshot: {name}"));
                         }
                         Err(err) => {

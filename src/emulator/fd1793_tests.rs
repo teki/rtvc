@@ -158,3 +158,22 @@ fn activity_reports_motor_select_and_commands() {
     assert!(!activity.motor_on);
     assert_eq!(activity.selected, None);
 }
+
+#[test]
+fn eject_ends_a_transfer_and_reads_not_ready() {
+    let mut fdc = FD1793::new();
+    fdc.load_dsk(0, "test.dsk", &formatted_disk());
+    fdc.write(4, 0x01);
+    fdc.write(1, 0);
+    fdc.write(2, 6);
+    fdc.write(0, 0x80);
+    assert_ne!(fdc.read(0) & ST_BUSY, 0, "reading a sector");
+
+    fdc.eject(0);
+    assert!(fdc.disk_bytes(0).is_none());
+    let status = fdc.read(0);
+    assert_eq!(status & (ST_BUSY | ST_DRQ), 0);
+    assert_ne!(status & ST_NOTREADY, 0);
+    fdc.write(0, 0x80);
+    assert_ne!(fdc.read(0) & ST_NOTREADY, 0, "a new read fails too");
+}

@@ -9,6 +9,12 @@ Release notes start here. Older release history is intentionally not backfilled.
   lists only real TVC BASIC commands.
 - The status bar has a floppy LED for VT-DOS cards: green while the motor
   runs, yellow on disk access.
+- **Machine settings** dialog: change the machine, its cards and the default
+  device, then reboot once. Root folder and web upload moved to Devices.
+- **Reboot + inject** for tapes; an injected tape stays in the deck.
+- Eject really empties the disk drive, and asks about unsaved changes.
+- Changing the machine keeps unsaved disk changes, and disks stay with their
+  VT-DOS card.
 
 ## v0.9.1 - 2026-12-12
 

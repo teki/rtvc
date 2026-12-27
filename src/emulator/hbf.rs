@@ -90,6 +90,10 @@ impl HBF {
         self.fdc.load_dsk(drive, name, data);
     }
 
+    pub fn eject_disk(&mut self, drive: usize) {
+        self.fdc.eject(drive);
+    }
+
     pub fn disk_bytes(&self, drive: usize) -> Option<&[u8]> {
         self.fdc.disk_bytes(drive)
     }
@@ -102,8 +106,8 @@ impl HBF {
         self.fdc.disk_dirty(drive)
     }
 
-    pub fn clear_disk_dirty(&mut self, drive: usize) {
-        self.fdc.clear_disk_dirty(drive);
+    pub fn set_disk_dirty(&mut self, drive: usize, dirty: bool) {
+        self.fdc.set_disk_dirty(drive, dirty);
     }
 
     pub fn drive_activity(&self) -> DriveActivity {

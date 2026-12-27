@@ -87,7 +87,7 @@ validation independent from machine emulation.
 | Native headless | default `native`, `--headless` CLI | machine loop and TCP debugger without GUI |
 | Integrated Zx82 | default `native` and `wasm-full` | Spectrum 48K state loading through the shared application and debugger |
 | Standalone Zx82 | default `native`, `cargo run --bin zx82` | focused Spectrum core runner |
-| Integrated CPC 464 | default `native` (`--cpc`, or Machine > System in the Developer view) | experimental CPC 464 boot to BASIC; not offered on the web |
+| Integrated CPC 464 | default `native` (`--cpc`, or Machine settings in the Developer view) | experimental CPC 464 boot to BASIC; not offered on the web |
 | Lightweight web | `wasm,web-vid-simple` | small wasm-bindgen API, JavaScript-owned canvas and audio |
 | Compatibility lightweight web | `wasm,web-vid-realistic` | same API; runtime video selection remains available |
 | Full web | `wasm-full` | complete egui UI, browser files, IndexedDB, AudioWorklet |
@@ -509,7 +509,7 @@ reads its level. `decode_files` finds the TVC files on the tape again,
 measuring edges as the ROM reader does and checking each block's CRCs, so
 Devices > Tape can list them: **Wind to** a file or the start, **Extract
 file** as `.cas`, and **Save tape as...** `.tvt`. Injection takes the file at
-the tape position. Dropping a `.tvt` loads and runs its first file
+the tape position (see [Direct cassette injection](#direct-cassette-injection)). Dropping a `.tvt` loads and runs its first file
 (`LOAD ""`, `RUN`); typed keys wait while the motor runs.
 
 **Record** presses REC with PLAY. While it is down the player does not
@@ -553,6 +553,13 @@ The optional fast injection path is an emulator convenience, not TVC hardware:
 
 A non-zero CAS autostart byte (`-i` / `--inject`) queues `RUN` after injection,
 matching Gamebase. The Tape menu Inject action still leaves you at the prompt.
+**Reboot + inject** cold-boots the same machine to the BASIC prompt at once,
+whatever the Fast boot setting, keeps the media and then injects; it does not
+type `RUN` either.
+
+An injected file becomes the inserted tape (`inject_and_insert`); a tape that is
+already in keeps its position. The active device does not change. The IDE's Run
+writes its program to memory only and leaves the user's tape in the deck.
 Many machine-code programs include a small BASIC loader that calls code near
 `0x1B00`.
 
@@ -597,6 +604,14 @@ New disks are formatted as FAT12 images with TVC-compatible boot-sector bytes.
 Native `.dsk` files loaded from an existing host path are written back
 automatically after emulated sector writes. Browser-loaded disks, ZIP members,
 and unsaved empty disks remain in memory until the user chooses Save Disk.
+Eject empties the drive, which then reads not ready; with unsaved changes it
+asks first (Save, Eject Without Saving, Cancel).
+
+A machine change (`Emu::reload`) carries the disks and the tape over as they are
+in memory, unsaved changes included, and rewinds the tape. Disks stay with their
+slot; those of a removed VT-DOS card go to one that the same change adds, else
+they are ejected. The Machine settings dialog asks before
+a change that would eject an unsaved disk; the IDE's Run refuses it.
 
 Native builds can open ZIP archives and recursively select CAS or DSK members.
 The lightweight WASM core excludes zip support.
@@ -713,7 +728,7 @@ folder`) shows `Host folder: <folder>` and an **Open project** submenu, the
 same list as the IDE's. The card always claims the LOAD/SAVE device at its
 init; the boot default (see
 [Devices Menu and Active Device](#devices-menu-and-active-device)) overrides
-it. Machine > Expansion keeps:
+it. The card's entry in the Devices menu also has:
 
 - Native: the root folder and a Choose root folder button.
 - Full web: Upload file (into the host folder) and Download (any root
@@ -1447,7 +1462,7 @@ The **Devices** menu replaces the Tape and Disk menus
   inserted. Each starts with **Active device** (enabled once the selectors
   are set up; it writes both bytes) and **Make default after reset** (sets
   the default and the active device), then the media items: tape
-  Open/recent/built-in/Inject/Play/Stop, the VT-DOS drive submenus and
+  Open/recent/built-in/Inject/Reboot + inject/Play/Stop, the VT-DOS drive submenus and
   built-in disks, or the host folder drives.
 - On the Zx82 and CPC the menu holds only Tape.
 
@@ -1490,8 +1505,8 @@ section (see [Devices Menu and Active Device](#devices-menu-and-active-device)),
 the machine, and audio or file messages.
 
 rtvc is a TVC emulator; the Zx82 and CPC 464 are aids for converting games.
-The Machine menu's System selector (TVC, Zx82, CPC 464) therefore appears
-only in the Developer view, or while a Zx82 or CPC is active (for example
+The System row (TVC, Zx82, CPC 464) of the Machine settings dialog therefore
+appears only in the Developer view, or while a Zx82 or CPC is active (for example
 after loading a `.z80` file or a CPC snapshot), so that the Play view can
 return to the TVC. `--cpc`, `--zx82`, and snapshots switch machines in either
 view.
@@ -1725,17 +1740,31 @@ than a constant address shift.
 
 ## Configuration and Persistence
 
-The Machine menu's Preset submenu keeps five TVC presets: 64K+ BASIC 1.2 or
-2.2 with the HBF card in expansion slot 0, and the three machines without a
-card (64K 1.2, 64K+ 1.2, 64K+ 2.2). The rows below it override memory (64K or
-64K+) and the system ROM pair (BASIC 1.2 or 2.2, SYS and EXTH together); the
-Cartridge submenu picks a `roms/*.crt` image or none; and the Expansion
-submenu sets, independently for each of the four connectors, the card it
-holds: none, the VT-DOS 1.2 HBF card, or the host file card. Several HBF cards
-may be fitted. Slot `ex0` is I/O `0x10-0x1F`, connector CH1. System and Video
-are single rows of choices, so the top level stays short.
+**Machine > Machine settings...**, or a click on the machine in the status bar,
+opens a dialog ([machine_dialog.rs](../src/ui/machine_dialog.rs)) with
+everything that needs a reboot:
 
-A preset stays highlighted while the machine matches it. Any other mix is
+- **System**: see [Native and Web UI](#native-and-web-ui).
+- **Preset**: five TVC machines: 64K+ BASIC 1.2 or 2.2 with the HBF card in
+  slot 0, and three without a card (64K 1.2, 64K+ 1.2, 64K+ 2.2). A preset
+  fills in the rows below it; any other mix shows as Custom.
+- **Memory** (64K or 64K+), **System ROM** (BASIC 1.2 or 2.2, SYS and EXTH
+  together) and **Cartridge** (a `roms/*.crt` image or none).
+- **ex0**-**ex3**: the card in each connector: none, the VT-DOS 1.2 HBF card,
+  or the host file card. Several HBF cards may be fitted. Slot `ex0` is I/O
+  `0x10-0x1F`, connector CH1.
+- **Device after reset**: the `default_device` setting. A device whose card
+  is removed falls back to *Card decides*.
+
+The dialog edits a draft, marks the rows that differ from the running machine
+and names the media a save would eject. **Save and reboot** applies all changes
+with one boot; the button reads **Save** when only the device after reset
+changed, which boots nothing. If a disk to be ejected has unsaved changes, the
+buttons become **Save disk...**, **Discard and reboot** and **Back**. Cancel and
+Escape drop the draft; a click beside the dialog does not. The machine keeps
+running but gets no keys while the dialog is open.
+
+The status bar names a machine that matches a preset. Any other mix is
 shown by its id, for example `64k,tvc12,ex1:vtdos12,cart:pack_man`. The id
 is comma separated: the model (`64k` or `64kplus`), the BASIC ROM (`tvc12` or
 `tvc22`), an `ex<slot>:<card>` field per filled slot, with card names

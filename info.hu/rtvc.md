@@ -268,7 +268,9 @@ Az opcionális gyors befecskendezési útvonal egy emulátoros kényelmi funkci�
 6. visszaállítja az előző leképezést.
 
 Nem nulla CAS autostart bájt esetén a `-i` / `--inject` a befecskendezés után begépeli a `RUN`-t,
-ugyanúgy, mint a Gamebase. A Tape menü Inject művelete a promptnál hagy. Sok gépi kódú program
+ugyanúgy, mint a Gamebase. A Tape menü Inject művelete a promptnál hagy;
+a **Reboot + inject** előbb azonnali hidegindítással a BASIC promptig viszi a gépet. A befecskendezett
+fájl lesz a behelyezett kazetta, az aktív eszköz nem változik. Sok gépi kódú program
 tartalmaz egy kis BASIC betöltőt, amely a `0x1B00` közelében hív kódot.
 
 ### Floppy és archívumok
@@ -294,6 +296,12 @@ Az új lemezek TVC-kompatibilis boot szektor bájtokkal rendelkező FAT12 lemezk
 A meglévő host elérési útról betöltött natív `.dsk` fájlok automatikusan visszaíródnak
 az emulált szektor írások után. A böngészőből betöltött lemezek, ZIP tagok
 és a nem mentett üres lemezek memóriában maradnak, amíg a felhasználó a Lemez mentése lehetőséget nem választja.
+Az Eject kiüríti a meghajtót; nem mentett változásnál előbb rákérdez.
+
+Gépváltáskor a lemezek és a kazetta a memóriabeli állapotukban, a nem mentett változásokkal együtt
+kerülnek át. A lemezek a saját bővítőhelyükön maradnak; a kivett VT-DOS kártya lemezei az ugyanakkor
+betett kártyába kerülnek, ilyen híján a gép kiadja őket. A Machine settings ablak rákérdez,
+ha a váltás nem mentett lemezt adna ki; az IDE Run parancsa nem hajtja végre.
 
 A natív fordítások képesek ZIP archívumokat megnyitni és rekurzívan kiválasztani a CAS vagy DSK tagokat.
 A könnyűsúlyú WASM mag nem tartalmaz zip támogatást.
@@ -563,16 +571,22 @@ pedig egy konstans címeltolásra.
 
 ## Konfiguráció és perzisztencia
 
-A Gép menü Preset almenüje öt TVC előbeállítást tart meg: 64K+ BASIC 1.2 vagy
-2.2, a HBF kártyával a 0. bővítőhelyen, és a három kártya nélküli gépet (64K
-1.2, 64K+ 1.2, 64K+ 2.2). Az alatta lévő sorok a memóriát (64K vagy 64K+) és a
-rendszer-ROM párt (BASIC 1.2 vagy 2.2, a SYS és az EXTH együtt) írják felül; a
-Cartridge almenü a programmodult (`roms/*.crt` vagy üres), az Expansion almenü
-pedig a négy bővítőcsatlakozó mindegyikére külön a benne lévő kártyát
-választja: nincs, VT-DOS 1.2 HBF kártya vagy gazdagépes fájlkártya. Több HBF kártya is lehet. Az `ex0` hely az `0x10-0x1F` I/O
-tartomány, a CH1 csatlakozó.
+A **Machine > Machine settings...** ablak (az állapotsorban a gép nevére
+kattintva is megnyílik) fogja össze mindazt, amihez újraindítás kell. A Preset
+öt TVC előbeállítást kínál: 64K+ BASIC 1.2 vagy 2.2, a HBF kártyával a 0.
+bővítőhelyen, és három kártya nélküli gépet (64K 1.2, 64K+ 1.2, 64K+ 2.2). Az
+alatta lévő sorok külön állítják a memóriát (64K vagy 64K+), a rendszer-ROM
+párt (BASIC 1.2 vagy 2.2, a SYS és az EXTH együtt), a programmodult
+(`roms/*.crt` vagy üres), a négy bővítőcsatlakozó kártyáját (nincs, VT-DOS 1.2
+HBF kártya vagy gazdagépes fájlkártya) és a reset után beállított eszközt. Több
+HBF kártya is lehet. Az `ex0` hely az `0x10-0x1F` I/O tartomány, a CH1
+csatlakozó.
 
-Amíg a gép egy előbeállításnak megfelel, az marad kijelölve. Minden más
+A **Save and reboot** az összes módosítást egyetlen újraindítással érvényesíti,
+a Cancel és az Escape elveti. Az ablak előre kiírja, melyik lemez kerül ki a
+gépből; ha azon mentetlen változás van, mentés előtt rákérdez.
+
+Amíg a gép egy előbeállításnak megfelel, az állapotsor annak a nevét mutatja. Minden más
 összeállítás az azonosítójával jelenik meg, például
 `64k,tvc12,ex1:vtdos12,cart:pack_man`. Az azonosító vesszővel tagolt: modell
 (`64k` vagy `64kplus`), BASIC ROM (`tvc12` vagy `tvc22`), majd minden kártya
