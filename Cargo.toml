@@ -116,10 +116,14 @@ codegen-units = 1
 panic = "abort"
 strip = "symbols"
 
-# Quick-iteration build: optimized but without LTO and with parallel codegen.
-# Rebuilds in seconds instead of ~70s; runs roughly 45% slower than release.
+# Quick-iteration build: an edit rebuilds in about 2 s. `lto = false` would still
+# run thin-local LTO over the whole crate after every edit; "off" does not.
 [profile.fast]
 inherits = "release"
-lto = false
+lto = "off"
 codegen-units = 16
 incremental = true
+
+# Small units, so that an edit recompiles little of this large crate.
+[profile.fast.package.rtvc]
+codegen-units = 256
