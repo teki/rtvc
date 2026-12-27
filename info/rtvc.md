@@ -33,20 +33,20 @@ and full-web frontends.
 
 | File | Responsibility |
 | --- | --- |
-| [src/z80.rs](../src/z80.rs) | Z80 execution core |
+| [src/emulator/z80.rs](../src/emulator/z80.rs) | Z80 execution core |
 | [src/emulator/z80_bus_cycles.rs](../src/emulator/z80_bus_cycles.rs) | FUSE-derived memory-cycle timing per instruction, for wait states |
-| [src/bus.rs](../src/bus.rs) | CPU bus trait and flat test bus |
-| [src/mmu.rs](../src/mmu.rs) | TVC bank switching and ROM placement |
+| [src/emulator/bus.rs](../src/emulator/bus.rs) | CPU bus trait and flat test bus |
+| [src/emulator/mmu.rs](../src/emulator/mmu.rs) | TVC bank switching and ROM placement |
 | [src/emulator/crtc.rs](../src/emulator/crtc.rs) | shared 6845 counters and registers, with MC6845 (TVC) and HD6845S (CPC type 0) variants |
 | [src/emulator/tvc_vid.rs](../src/emulator/tvc_vid.rs) | TVC video generator, television receiver, renderers |
-| [src/tvc.rs](../src/tvc.rs) | TVC machine bus, timing, interrupts, devices |
-| [src/zx82.rs](../src/zx82.rs) | initial Spectrum 48K memory, ULA, frame timing, and full-frame renderer |
+| [src/emulator/tvc.rs](../src/emulator/tvc.rs) | TVC machine bus, timing, interrupts, devices |
+| [src/emulator/zx82.rs](../src/emulator/zx82.rs) | initial Spectrum 48K memory, ULA, frame timing, and full-frame renderer |
 | [src/emulator/cpc.rs](../src/emulator/cpc.rs) | experimental Amstrad CPC 464: memory, Gate Array registers and interrupts, 8255 PPI, keyboard matrix |
 | [src/emulator/tzx.rs](../src/emulator/tzx.rs) | TZX/CDT and Spectrum TAP parsing and the pulse-level tape player shared by Zx82 and CPC |
 | [src/emulator/cpc_vid.rs](../src/emulator/cpc_vid.rs) | CPC CRTC, Gate Array pixel decoding and palette, simple monitor |
-| [src/key.rs](../src/key.rs) | keyboard matrix and host-key adaptation |
-| [src/sound.rs](../src/sound.rs) | sound divider, timer, DAC, PCM generation |
-| [src/cas.rs](../src/cas.rs) | CAS container encoding and decoding, program image flattening |
+| [src/emulator/key.rs](../src/emulator/key.rs) | keyboard matrix and host-key adaptation |
+| [src/emulator/sound.rs](../src/emulator/sound.rs) | sound divider, timer, DAC, PCM generation |
+| [src/emulator/cas.rs](../src/emulator/cas.rs) | CAS container encoding and decoding, program image flattening |
 | [src/emulator/tvc_tape.rs](../src/emulator/tvc_tape.rs) | TVC tape blocks, sectors and CRCs; CAS ↔ tape file; `.tvt` (TZX) encoding, edge decoding, recording, WAV rendering |
 | [src/emulator/tape.rs](../src/emulator/tape.rs) | TVC cassette interface: motor, output flip-flop, the inserted `TapePlayer`, and recording |
 | [src/emulator/expansion.rs](../src/emulator/expansion.rs) | `SlotDevice` card interface, `Card` enum, four-slot routing and slot interrupts |
@@ -61,17 +61,20 @@ and full-web frontends.
 | [src/bin/rtvc_basic.rs](../src/bin/rtvc_basic.rs) | command-line BASIC compiler that emits CAS or raw program bytes |
 | [src/bin/rtvc_tocas.rs](../src/bin/rtvc_tocas.rs) | command-line converter that writes sibling `.cas` files from `.bas`, `.asm`, and `rtvc-asm-v1` TOML |
 | [src/bin/rtvc_tap2toml.rs](../src/bin/rtvc_tap2toml.rs) | ZX Spectrum TAP parser that emits structured `rtvc-zx-tap-v1` TOML |
-| [src/fd1793.rs](../src/fd1793.rs) | FD1793 floppy controller with two-drive read/write support |
-| [src/emu.rs](../src/emu.rs) | machine selection, media, run state |
-| [src/machine.rs](../src/machine.rs) | explicit TVC/Zx82/CPC machine boundary, shared `VidModel`, and shared debugger operations |
-| [src/ui.rs](../src/ui.rs) | shared native/full-web egui application |
-| [src/workspace.rs](../src/workspace.rs) | simple/developer layouts |
-| [src/debug_ui.rs](../src/debug_ui.rs) | integrated debugger panes |
-| [src/debugger.rs](../src/debugger.rs) | native TCP debugger |
-| [src/snapshot.rs](../src/snapshot.rs) | generic chunk reader/writer |
-| [src/tvc_snapshot.rs](../src/tvc_snapshot.rs) | TVC snapshot serialization |
-| [src/wasm.rs](../src/wasm.rs) | lightweight and full-web bindings |
-| [src/zx82_main.rs](../src/zx82_main.rs) | experimental native/headless Zx82 runner |
+| [src/emulator/fd1793.rs](../src/emulator/fd1793.rs) | FD1793 floppy controller with two-drive read/write support |
+| [src/emulator/emu.rs](../src/emulator/emu.rs) | machine selection, media, run state |
+| [src/emulator/machine.rs](../src/emulator/machine.rs) | explicit TVC/Zx82/CPC machine boundary, shared `VidModel`, and shared debugger operations |
+| [src/ui/ui.rs](../src/ui/ui.rs) | shared native/full-web egui application |
+| [src/ui/device_panel.rs](../src/ui/device_panel.rs) | device panel and the status bar's device section |
+| [src/ui/machine_dialog.rs](../src/ui/machine_dialog.rs) | Machine settings dialog |
+| [src/ui/unsaved_media.rs](../src/ui/unsaved_media.rs) | question before unsaved disks or recordings are dropped |
+| [src/ui/workspace.rs](../src/ui/workspace.rs) | Play/Developer layouts |
+| [src/debugger/debug_ui.rs](../src/debugger/debug_ui.rs) | integrated debugger panes |
+| [src/debugger/debugger.rs](../src/debugger/debugger.rs) | native TCP debugger |
+| [src/emulator/snapshot.rs](../src/emulator/snapshot.rs) | generic chunk reader/writer |
+| [src/emulator/tvc_snapshot.rs](../src/emulator/tvc_snapshot.rs) | TVC snapshot serialization |
+| [src/emulator/wasm.rs](../src/emulator/wasm.rs) | lightweight and full-web bindings |
+| [src/bin/zx82_main.rs](../src/bin/zx82_main.rs) | experimental native/headless Zx82 runner |
 
 The CPU sees only the `CpuBus` interface. `FakeBus` supplies flat memory for CPU
 tests; `TvcBus` supplies the real TVC memory and I/O behavior. This keeps Z80
@@ -87,7 +90,7 @@ validation independent from machine emulation.
 | Native headless | default `native`, `--headless` CLI | machine loop and TCP debugger without GUI |
 | Integrated Zx82 | default `native` and `wasm-full` | Spectrum 48K state loading through the shared application and debugger |
 | Standalone Zx82 | default `native`, `cargo run --bin zx82` | focused Spectrum core runner |
-| Integrated CPC 464 | default `native` (`--cpc`, or Machine > System in the Developer view) | experimental CPC 464 boot to BASIC; not offered on the web |
+| Integrated CPC 464 | default `native` (`--cpc`, or Machine settings in the Developer view) | experimental CPC 464 boot to BASIC; not offered on the web |
 | Lightweight web | `wasm,web-vid-simple` | small wasm-bindgen API, JavaScript-owned canvas and audio |
 | Compatibility lightweight web | `wasm,web-vid-realistic` | same API; runtime video selection remains available |
 | Full web | `wasm-full` | complete egui UI, browser files, IndexedDB, AudioWorklet |
@@ -205,7 +208,7 @@ which is the same format) or a Spectrum `.tap` into pulse, pause, level, and
 stop segments timed in 3.5 MHz TZX T-states. TAP blocks become standard-speed
 blocks with Spectrum ROM timings and a 1 s pause. Signal blocks 0x10-0x15,
 pause/stop 0x20, loops 0x24/0x25, and stop-if-48K 0x2A are emulated; 0x30
-text is kept for the Tape menu; CSW, generalized data, and the remaining
+text is kept for the device panel; CSW, generalized data, and the remaining
 info/control blocks are skipped (jumps and call sequences play linearly).
 A `TapePlayer` replays the segments against the machine clock with exact
 integer scaling, toggling the level at each pulse and driving it low for
@@ -228,7 +231,7 @@ pauses.
 
 These tapes go through `Emu::insert_machine_tape`. Tapes opened from
 Devices > Tape join the recent-tape list that TVC CAS files use; each machine's
-Tape submenu lists only the entries it can load (`.cas`/`.zip`/`.tvt` on the TVC,
+list shows only the entries it can load (`.cas`/`.zip`/`.tvt` on the TVC,
 `.tzx`/`.tap` on the Zx82, `.tzx`/`.cdt` on the CPC). Unlike CAS files they
 are not restored at startup. Native `--tape` mounts them after `--cpc` or
 `--zx82`, and Devices > Tape offers Open, the recent tapes, Play, Stop,
@@ -526,9 +529,9 @@ The TVC's `TapeInterface` holds a `TapePlayer`, the same as the Zx82 and CPC.
 It plays with PLAY down while a motor bit of port `05H` is set; port `59H`
 reads its level. `decode_files` finds the TVC files on the tape again,
 measuring edges as the ROM reader does and checking each block's CRCs, so
-Devices > Tape can list them: **Wind to** a file or the start, **Extract
-file** as `.cas`, and **Save tape as...** `.tvt`. Injection takes the file at
-the tape position. Dropping a `.tvt` loads and runs its first file
+Devices > Tape can list them: a click winds to a file,
+**Extract** saves it as `.cas`, and **Save as...** saves the tape as `.tvt`. Injection takes the file at
+the tape position (see [Direct cassette injection](#direct-cassette-injection)). Dropping a `.tvt` loads and runs its first file
 (`LOAD ""`, `RUN`); typed keys wait while the motor runs.
 
 **Record** presses REC with PLAY. While it is down the player does not
@@ -541,8 +544,8 @@ sequences of the measured lengths otherwise (`recording_to_tzx`,
 `splice_recording`, using `TapeBlock::offset`). The tape is then wound to the
 end of the recording. With no tape in, Record inserts a blank one, "new
 tape.tvt"; a tape that came from a `.cas` is renamed to `.tvt`. Nothing is
-written to disk until Save tape as.... Stop, Eject and loading a snapshot
-release REC. The status bar shows `REC` while it is down.
+written to disk until Save as.... Stop, Eject, inserting
+another tape and loading a snapshot release REC. The status bar shows `REC` while it is down.
 
 Snapshots keep the motor, output and the tape position, but not the tape;
 loading one takes the tape out.
@@ -571,7 +574,14 @@ The optional fast injection path is an emulator convenience, not TVC hardware:
 6. restore the previous map.
 
 A non-zero CAS autostart byte (`-i` / `--inject`) queues `RUN` after injection,
-matching Gamebase. The Tape menu Inject action still leaves you at the prompt.
+matching Gamebase. **Inject** in the device panel still leaves you at the prompt.
+**Reboot + inject** cold-boots the same machine to the BASIC prompt at once,
+whatever the Fast boot setting, keeps the media and then injects; it does not
+type `RUN` either.
+
+An injected file becomes the inserted tape (`inject_and_insert`); a tape that is
+already in keeps its position. The active device does not change. The IDE's Run
+writes its program to memory only and leaves the user's tape in the deck.
 Many machine-code programs include a small BASIC loader that calls code near
 `0x1B00`.
 
@@ -580,9 +590,9 @@ Many machine-code programs include a small BASIC loader that calls code near
 DSK bytes can be attached to drives A: (0) and B: (1) of an HBF card. With
 several HBF cards, `Emu` numbers disk units two per card in slot order: units
 0 and 1 are the first card's A: and B:, units 2 and 3 the second card's, and so
-on. Single-card behavior and the drive-based APIs are unchanged. The Disk menu
-and status bar label the units `ex<slot> A:` when more than one card is
-present, and `EMUI` stores one media name per unit. The disk
+on. Single-card behavior and the drive-based APIs are unchanged. The
+device panel and the status bar show each card with its own A: and B:, and
+`EMUI` stores one media name per unit. The disk
 model parses FAT12 boot-sector geometry and supports the controller paths
 needed by the included software, including restore, seek, step in, step out,
 read sector, write sector, read address, and force interrupt. FD1793 behavior
@@ -601,7 +611,7 @@ cargo run --bin rtvc-dsk -- get game.dsk:HELLO.TXT local-copy.txt
 ```
 
 The disk image code is shared in [dsk.rs](../src/emulator/dsk.rs): `rtvc-dsk`,
-**Insert Empty Disk**, and the file manager use the same `format`
+**New 360K** and **New 720K** in the device panel, and the file manager use the same `format`
 (VT-DOS boot sector `EB FE 90`, OEM `DiskMgr1`) and `DskImage`, an image held
 in memory that lists, reads, writes, and deletes files. `DskImage` opens the
 FAT with access-date updates off, so reading files leaves the image bytes
@@ -610,12 +620,20 @@ and cuts the stem to 8 and the extension to 3 characters) and fail with
 `StorageFull` before touching the image when the file does not fit.
 
 The CLI accepts up to two `-d` arguments: the first mounts on drive A:, the
-second on drive B:. The Disk menu provides Drive A: and Drive B: sub-menus
-with Open, New 360K Disk, New 720K Disk, Save, and Eject actions per drive.
+second on drive B:. The device panel has Open file, New 360K, New 720K,
+Save as and Eject for each drive.
 New disks are formatted as FAT12 images with TVC-compatible boot-sector bytes.
 Native `.dsk` files loaded from an existing host path are written back
 automatically after emulated sector writes. Browser-loaded disks, ZIP members,
-and unsaved empty disks remain in memory until the user chooses Save Disk.
+and unsaved empty disks remain in memory until the user chooses Save as....
+Eject empties the drive, which then reads not ready. Unsaved changes are asked
+about first, see [Device Panel and Active Device](#device-panel-and-active-device).
+
+A machine change (`Emu::reload`) carries the disks and the tape over as they are
+in memory, unsaved changes included, and rewinds the tape. Disks stay with their
+slot; those of a removed VT-DOS card go to one that the same change adds, else
+they are ejected. The Machine settings dialog asks before
+a change that would eject an unsaved disk; the IDE's Run refuses it.
 
 Native builds can open ZIP archives and recursively select CAS or DSK members.
 The lightweight WASM core excludes zip support.
@@ -727,12 +745,12 @@ files, the name buffer and the parameter register are saved in the card's
 snapshot chunk; the store contents and folder are not, so a restored card
 uses the current folder.
 
-When a host file card is fitted, its Devices menu entry (`ex<n>: Host
-folder`) shows `Host folder: <folder>` and an **Open project** submenu, the
-same list as the IDE's. The card always claims the LOAD/SAVE device at its
+When a host file card is fitted, its entry in the device panel
+(`ex<n>: Host folder`) shows the folder and the projects to open, the same
+list as the IDE's. The card always claims the LOAD/SAVE device at its
 init; the boot default (see
-[Devices Menu and Active Device](#devices-menu-and-active-device)) overrides
-it. Machine > Expansion keeps:
+[Device Panel and Active Device](#device-panel-and-active-device)) overrides
+it. The entry also has:
 
 - Native: the root folder and a Choose root folder button.
 - Full web: Upload file (into the host folder) and Download (any root
@@ -1027,7 +1045,7 @@ content (`sniff_media_extension`): a ZIP signature; a CAS whose type byte is
 length, allowing up to 127 bytes of trailing padding (some files are padded to
 a whole 128-byte block); otherwise a raw DSK of whole 512-byte sectors and at least 160 KB.
 Anything else is rejected, and named files are still typed by extension only.
-Native `.cas`/`.dsk` drops stay file-backed like Disk menu selections; web
+Native `.cas`/`.dsk` drops stay file-backed like disks opened in the device panel; web
 drops are added to the IndexedDB recent lists. Classification lives in
 `classify_dropped_media` in [emu.rs](../src/emulator/emu.rs).
 
@@ -1319,6 +1337,11 @@ a zero-fill and skips the firmware boot screen while preserving the calling
 contract expected by BASIC. Patches are applied only when both filename and
 original bytes match, and disabling the option restores the original bytes.
 
+| ROM | RAM-clear routine | Boot screen skip |
+| --- | --- | --- |
+| `TVC12_D4.64K` | offset `0x0348` | offset `0x1A19`: `11 15` becomes `18 5C` |
+| `TVC22_D6.64K` | offset `0x0357` | offset `0x0F21`: `20 73` (`JR NZ`) becomes `18 73` (`JR`) |
+
 Fast boot also warps cold boots: after power-on, and after a reset that boots
 cold, frames run back to back (as tape warp does, `Emu::warp_active`) until
 the CPU sits in the BASIC ROM's keyboard wait loop (`KB_CHIN_WAIT`: sys
@@ -1425,8 +1448,8 @@ Full web bundles can ship media: CAS, DSK, and ZIP files placed in
 `bundled/index.json` by `bundle-web-full`, because static hosts cannot list
 directories. `app.js` fetches the index and every listed file at startup, and
 `Emu::set_bundled_media` turns them into the `progs` entries that native builds
-scan from `progs/`, so they appear under the Tape menu and the Disk menu's
-Built-in Disks. A ZIP is classified by the `.cas` / `.dsk` entries inside it, so
+scan from `progs/`, so they appear as
+built-in files in the device panel. A ZIP is classified by the `.cas` / `.dsk` entries inside it, so
 large images can be committed compressed. Rerun the bundle command after adding
 or removing a file.
 
@@ -1440,7 +1463,7 @@ the status bar.
 
 ## Native and Web UI
 
-### Devices Menu and Active Device
+### Device Panel and Active Device
 
 The TVC's **active device** is the one BASIC's `LOAD`, `SAVE`, `OPEN` and
 `VERIFY` use: the class 5 selectors at U0 `0B05H` (input) and `0B0DH`
@@ -1450,31 +1473,62 @@ each repaint, so a change by card init, a program or a `POKE` shows at once.
 It is `Single`, `Mixed` (input and output differ) or `Unknown` (a byte names
 no device of this machine, as before the OS has set up its table).
 
-The **Devices** menu replaces the Tape and Disk menus
-([devices_menu.rs](../src/ui/devices_menu.rs)):
+**Devices** in the menu bar and the device button in the status bar open the
+same panel ([device_panel.rs](../src/ui/device_panel.rs)). It holds what can
+change while the machine runs and stays open between clicks; the button, a click
+outside or Escape (which the TVC does not get) closes it. The machine runs on
+and, in the Play view, host keys still reach it. The Developer view releases the
+keyboard on a click outside the Screen pane, so there they do not.
 
-- **Default after reset** (TVC): *Card decides* or a device. The default is
-  `default_device` in `rtvc.toml` (`auto`, `tape` or `ex<n>`). After each
-  reset, cold or warm, `Emu` waits for the BASIC keyboard wait (the same
-  per-instruction watch as fast boot) and then sets the device, however long that takes (a cold boot
-  without fast boot waits on the splash screen for a key). A cartridge is
-  left alone. It replaces `host_file_default`, which is migrated: `true` becomes
-  `auto` and `false` the device that was active without the host file card
-  (the highest other card, or the tape).
-- One submenu per device, marked ● when active: **Tape**, then one entry per
-  fitted card, `ex1: VT-DOS` or `ex2: Host folder`, with a summary of what is
-  inserted. Each starts with **Active device** (enabled once the selectors
-  are set up; it writes both bytes) and **Make default after reset** (sets
-  the default and the active device), then the media items: tape
-  Open/recent/built-in/Inject/Play/Stop, the VT-DOS drive submenus and
-  built-in disks, or the host folder drives.
-- On the Zx82 and CPC the menu holds only Tape.
+- The left side lists the devices, **Tape** and one entry per fitted card, with
+  what is inserted. The active one is marked **in use**; **Use** makes
+  another one active and shows its media (enabled once the selectors are set up;
+  it writes both bytes). The name only shows its media.
+  `in` and `out` tag the two devices of a mixed setting. The panel opens on the
+  active device. On the Zx82 and CPC there is only the tape and no list; below
+  520 points of width the list is above the media.
+- Clicking a file inserts it and changes nothing else. **Insert + use** also
+  makes the device active, and **Inject** on a tape also writes it into memory.
+  The mark shows the file that is inserted. Recent files keep their order while
+  the panel is open, so that inserting one does not move the rows.
+- **On this tape** lists the tape's files, or its blocks on the Zx82 and CPC. A
+  click winds there; **Extract** saves a `.cas`.
+- A VT-DOS card has **A:** and **B:** to choose the drive that everything below
+  acts on.
+- Media with changes that are in no file are not dropped without asking (see
+  below).
+- Nothing in the panel may call `ui.close()` or open a submenu: either closes
+  it. Drawing returns one `Action`, which `apply_device_action` carries out.
 
-The status bar's device section shows the active device and opens the same
-list when clicked: the tape LED, name, progress and Warp for Tape; the card
-and its media; `In: … Out: …` when mixed; `Device: —` while unknown. A
-playing tape is shown after a card device as well, since a game's own loader
-reads the cassette port whatever the selectors say. The hover text gives the
+**Unsaved media.** A disk is unsaved when it is dirty and not written back to a
+`.dsk` file by itself: a new one, one from a ZIP, or any on the web. A tape is
+unsaved from the first recorded edge until **Save as...** (`Emu::tape_unsaved`).
+Every step in the UI that ejects or replaces media goes through
+`EmuApp::replace_media` ([unsaved_media.rs](../src/ui/unsaved_media.rs)) with the
+drives it affects and the step as a closure. If one of them holds unsaved media,
+a dialog offers **Save...**, **Discard** and **Cancel**, and the step waits for
+the answer. Dropped files, Gamebase games, snapshots and `.z80` files replace all
+media; the IDE's Boot this disk replaces the first drive's. The TCP debugger, the
+command line and quitting do not ask.
+
+The device after reset is set in the Machine settings dialog and tagged
+`default after reset` in the panel. It is `default_device` in `rtvc.toml`
+(`auto`, `tape` or `ex<n>`). After each reset, cold or warm, `Emu` waits for the
+BASIC keyboard wait (the same per-instruction watch as fast boot) and then sets
+the device, however long that takes (a cold boot without fast boot waits on the
+splash screen for a key). A cartridge is
+left alone. It replaces `host_file_default`, which is migrated: `true` becomes
+`auto` and `false` the device that was active without the host file card
+(the highest other card, or the tape).
+
+The status bar's device section shows only the active device and opens the panel
+when clicked: the tape LED, name, progress and Warp for Tape; the card and its
+own media; `In: … Out: …` when mixed; `Device: —` while unknown. The tape is
+added after another active device while it moves, since a game's own loader reads
+the cassette port whatever the selectors say. `Emu::tape_running` decides that by
+the motor, as PLAY stays down, and the tape stays for a second after it stops so
+that the gaps between blocks do not make the bar jump. The tape LED is lit while
+the tape moves. The hover text gives the
 selector bytes and the boot default.
 
 A VT-DOS card has a floppy LED: green while bit 6 (motor on) of its drive
@@ -1504,13 +1558,15 @@ in. The Assembly tab's T-states were checked against the Z80 core.
 
 The status bar starts with the controls and speed so they stay visible on a
 portrait phone: Reset, a Run/Pause button, and `FPS: <emulated frames/s>
-(<repaints/s> Hz, <ms emulation per TVC frame>)`. Then come the device
-section (see [Devices Menu and Active Device](#devices-menu-and-active-device)),
+(<repaints/s> Hz, <ms emulation per TVC frame>)`. That text has a fixed width,
+except on a narrow screen, so that the device button, which the panel hangs on,
+does not move. Then come the device
+section (see [Device Panel and Active Device](#device-panel-and-active-device)),
 the machine, and audio or file messages.
 
 rtvc is a TVC emulator; the Zx82 and CPC 464 are aids for converting games.
-The Machine menu's System selector (TVC, Zx82, CPC 464) therefore appears
-only in the Developer view, or while a Zx82 or CPC is active (for example
+The System row (TVC, Zx82, CPC 464) of the Machine settings dialog therefore
+appears only in the Developer view, or while a Zx82 or CPC is active (for example
 after loading a `.z80` file or a CPC snapshot), so that the Play view can
 return to the TVC. `--cpc`, `--zx82`, and snapshots switch machines in either
 view.
@@ -1744,17 +1800,31 @@ than a constant address shift.
 
 ## Configuration and Persistence
 
-The Machine menu's Preset submenu keeps five TVC presets: 64K+ BASIC 1.2 or
-2.2 with the HBF card in expansion slot 0, and the three machines without a
-card (64K 1.2, 64K+ 1.2, 64K+ 2.2). The rows below it override memory (64K or
-64K+) and the system ROM pair (BASIC 1.2 or 2.2, SYS and EXTH together); the
-Cartridge submenu picks a `roms/*.crt` image or none; and the Expansion
-submenu sets, independently for each of the four connectors, the card it
-holds: none, the VT-DOS 1.2 HBF card, or the host file card. Several HBF cards
-may be fitted. Slot `ex0` is I/O `0x10-0x1F`, connector CH1. System and Video
-are single rows of choices, so the top level stays short.
+**Machine > Machine settings...**, or a click on the machine in the status bar,
+opens a dialog ([machine_dialog.rs](../src/ui/machine_dialog.rs)) with
+everything that needs a reboot:
 
-A preset stays highlighted while the machine matches it. Any other mix is
+- **System**: see [Native and Web UI](#native-and-web-ui).
+- **Preset**: five TVC machines: 64K+ BASIC 1.2 or 2.2 with the HBF card in
+  slot 0, and three without a card (64K 1.2, 64K+ 1.2, 64K+ 2.2). A preset
+  fills in the rows below it; any other mix shows as Custom.
+- **Memory** (64K or 64K+), **System ROM** (BASIC 1.2 or 2.2, SYS and EXTH
+  together) and **Cartridge** (a `roms/*.crt` image or none).
+- **ex0**-**ex3**: the card in each connector: none, the VT-DOS 1.2 HBF card,
+  or the host file card. Several HBF cards may be fitted. Slot `ex0` is I/O
+  `0x10-0x1F`, connector CH1.
+- **Device after reset**: the `default_device` setting. A device whose card
+  is removed falls back to *Card decides*.
+
+The dialog edits a draft, marks the rows that differ from the running machine
+and names the media a save would eject. **Save and reboot** applies all changes
+with one boot; the button reads **Save** when only the device after reset
+changed, which boots nothing. If a disk to be ejected has unsaved changes, the
+buttons become **Save disk...**, **Discard and reboot** and **Back**. Cancel and
+Escape drop the draft; a click beside the dialog does not. The machine keeps
+running but gets no keys while the dialog is open.
+
+The status bar names a machine that matches a preset. Any other mix is
 shown by its id, for example `64k,tvc12,ex1:vtdos12,cart:pack_man`. The id
 is comma separated: the model (`64k` or `64kplus`), the BASIC ROM (`tvc12` or
 `tvc22`), an `ex<slot>:<card>` field per filled slot, with card names
@@ -1765,7 +1835,7 @@ the value of `--machine`. The `+`-separated ids of 0.8.11 and older
 
 `rtvc.toml` also stores `default_device` (`auto` when absent, `tape` or
 `ex<n>`; set after each reset, see
-[Devices Menu and Active Device](#devices-menu-and-active-device)) and the
+[Device Panel and Active Device](#device-panel-and-active-device)) and the
 host file card settings beside the machine id: `root_dir` (native) and the
 IDE's `project`, which is also the host folder. The legacy `host_file_dir`
 (absolute) is served when there is no project; `drive_a` is migrated (see

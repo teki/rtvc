@@ -78,6 +78,7 @@ megjeleníteni:
 | --- | --- | --- |
 | `rtvc-dsk` | TVC FAT12 lemezképek létrehozása, vizsgálata és módosítása. | `rtvc-dsk dir lemez.dsk` |
 | `rtvc-asm` | Kis Z80 források fordítása TOML, CAS vagy nyers bináris formátumba. | `rtvc-asm --format cas demo.asm -o demo.cas` |
+| `rtvc-c80` | (Kísérleti, fejlesztés alatt.) C80 források vagy projektleíró fordítása assemblyre, `rtvc-asm-v1` szegmensekre vagy nyers bináris formátumba. | `rtvc-c80 build main.c80 --origin 0x8000 --emit-asm out.asm` |
 | `rtvc-basic` | Számozott TVC BASIC forrás fordítása CAS vagy nyers programbájtokká. | `rtvc-basic demo.bas -o demo.cas` |
 | `rtvc-tocas` | `.bas`, `.asm` és `rtvc-asm-v1` TOML források fordítása melléjük írt `.cas` fájlokká. | `rtvc-tocas demo.bas helper.asm program.toml` |
 | `rtvc-disasm` | Bináris vagy ROM-adatok visszafordítása újra lefordítható assembly forrássá. | `rtvc-disasm --origin C000H rom.bin -o rom.asm` |
@@ -178,27 +179,33 @@ alkalmazás tud tömörített `.rtvcsnap.zip` fájlokat menteni, `.rtvcsnap` és
 
 ### Szalagok
 
-TVC-n az **Eszközök > Tape** menü `.cas`, `.zip` és `.tvt` fájlokat nyit meg.
+TVC-n a **Devices > Tape** panel `.cas`, `.zip` és `.tvt` fájlokat nyit meg.
 A `.tvt` egy kazettához hasonlóan több fájlt tartalmaz; a `.cas` fájlokból és
-egy ZIP `.cas` fájljaiból egy szalag lesz. A **Wind to** egy fájlhoz tekeri a
-szalagot, az **Extract file** egy fájlt `.cas`-ként ment, a **Save tape
-as...** a szalagot `.tvt`-ként menti.
+egy ZIP `.cas` fájljaiból egy szalag lesz. Az **On this tape**
+listában egy kattintás a fájlhoz tekeri a szalagot, az **Extract** `.cas`-ként
+menti a fájlt, a **Save as...** pedig a szalagot `.tvt`-ként. Az **Inject**
+a memóriába írja a programot, a **Reboot + inject** előbb a BASIC promptig
+indítja újra a gépet.
 
 A **Record** lenyomja a REC és a PLAY gombot: a `SAVE` és az `OPEN OUTPUT` a
 szalag pozíciójától ír, és felülírja az utána következőket (ha nincs szalag,
-üres szalag kerül be). Utána a szalagot a **Save tape as...** menti el.
+üres szalag kerül be). Utána a szalagot a **Save as...** menti el. Az rtvc
+rákérdez, mielőtt egy mentetlen felvételt vagy lemezt kivesz vagy lecserél, de
+kilépéskor nem.
 
 ### Gazdagépes fájlok
 
 A **Host files** bővítőkártya a programokat kazetta helyett a számítógéped egy
-mappájába menti, és onnan tölti be. A **Machine > Expansion** almenüben
-válassz egy üres csatlakozót (például `ex1`), majd a **Host files** kártyát.
-A gépazonosítóban ekkor megjelenik a `+ex1:hostfile` rész. A kártya
+mappájába menti, és onnan tölti be. A **Machine > Machine
+settings...** ablakban egy üres csatlakozónál (például `ex1`) válaszd a **Host
+files** kártyát, majd nyomd meg a **Save and reboot** gombot.
+A gépazonosítóban ekkor megjelenik az `ex1:hostfile` rész. A kártya
 induláskor magát teszi meg betöltő-mentő eszköznek, így a BASIC `LOAD "NÉV"`
 és `SAVE "NÉV"` utasításai és a többi kazettás parancs a mappát használják a
-kazetta helyett. A **Devices** menü és az állapotsor mutatja, melyik eszköz
-az aktív, és ott lehet váltani a kazetta, a VT-DOS és a mappa között; a
-**Make default after reset** a választást reset után is megtartja:
+kazetta helyett. A **Devices** panel, amelyet az állapotsor is megnyit,
+mutatja, melyik eszköz az aktív, és ott lehet váltani a kazetta, a VT-DOS és a
+mappa között; a **Machine settings...** ablak **Device after reset** sora a
+választást reset után is megtartja:
 
 - `SAVE "HELLO"` a `hello.cas` fájlt írja, amely szabályos CAS kép, így
   kazettaként is betölthető.
@@ -208,12 +215,12 @@ az aktív, és ott lehet váltani a kazetta, a VT-DOS és a mappa között; a
   marad, és a fájl a 128 bájtos CAS-tárolóblokk nélkül kerül mentésre.
 
 A kártya egy mappát szolgál ki az rtvc gyökérmappájában (alapértelmezésben
-`~/Documents/rtvc`, ugyanebben az almenüben a **Choose root folder...**
-gombbal módosítható): a megnyitott IDE-projekt mappáját, projekt nélkül az
+`~/Documents/rtvc`, a **Devices** panelen a kártya
+**Choose root folder...** gombjával módosítható): a megnyitott IDE-projekt mappáját, projekt nélkül az
 `A` mappát. A név elején álló `A:` vagy `B:` figyelmen kívül marad. A korábbi
 változatok mappája (`files/`, vagy a `host_file_dir` beállítás) projekt
 nélkül továbbra is használatban marad. A böngészős változat a böngészőben
-tárolja a fájlokat, és ugyanebben a menüben **Upload file...** és
+tárolja a fájlokat, és ugyanitt **Upload file...** és
 **Download** pontot kínál. Az alapértelmezett eszköz beállításának változása
 újraindítás (reset) után lép életbe.
 
@@ -331,13 +338,17 @@ a képernyőképek és a kiválasztott játékarchívum igény szerint töltődi
 névszűrő nem érzékeny a kis- és nagybetűkre, a magyar ékezetes magánhangzókat
 pedig az ékezet nélküli megfelelőikkel azonosként kezeli; az ablak az Escape
 billentyűvel zárható be. A webes emulátor helyi CAS, DSK, ZIP és snapshot
-fájlokat is meg tud nyitni. Telefonon és táblagépen képernyős botkormány
+fájlokat is meg tud nyitni. A `docs/bundled/` könyvtárba tett CAS, DSK vagy
+ZIP fájlok a `cargo xtask bundle-web-full docs` futtatásakor bekerülnek a webes
+csomagba, és a **Devices** panelen jelennek meg; nagy lemezképekhez érdemes ZIP-et
+használni. Telefonon és táblagépen képernyős botkormány
 (iránykereszt, Fire, Acc) jelenik meg, amely a botkormány gombbal elrejthető,
 és mindkét webes változat kezeli a Bluetooth- vagy USB-játékvezérlőket is
 (egy gombnyomás után jelennek meg); a `?joy=9` URL-paraméter a második
 botkormány-csatlakozóra teszi őket. A kisebb beállítások `localStorage`-ba kerülnek; a
-legutóbbi kazetta- és lemezadatok IndexedDB-ben tárolódnak. A natív Gamebase
-média az aktív `rtvc.toml` melletti `rtvc-media/` könyvtárba kerül.
+legutóbbi kazetta- és lemezadatok IndexedDB-ben tárolódnak. A Gamebase
+média az rtvc gyökérmappájának `gamebase/` mappájába kerül (asztali gépen
+`~/Documents/rtvc`, a weben a böngésző tárhelye).
 
 Gamebase program indításakor az emulátor automatikusan elindít egy tiszta TVC
 1.2 VT-DOS gépet a BASIC promptig, csatlakoztatja vagy
@@ -345,6 +356,37 @@ injektálja a médiát, elindítja az emulációt, majd CAS esetén beírja a `R
 DSK esetén pedig a `LOAD "*"` parancsot. Ha egy CAS, DSK vagy ZIP fájlt az
 emulátor ablakára húzol, ugyanígy indul; a ráhúzott snapshotok közvetlenül
 töltődnek be.
+
+### Programra mutató link készítése
+
+A webes emulátor címéhez fűzött `?run=<fájl>` paraméterrel olyan link
+készíthető, amely az oldal megnyitásakor rögtön elindítja a programot:
+
+```text
+https://teki.one/rtvc/?run=https://example.com/mygame.cas
+https://teki.one/rtvc/?run=https://example.com/mydisk.dsk
+```
+
+A `<fájl>` lehet URL, az oldalhoz képest relatív útvonal, vagy a webes
+csomaghoz mellékelt fájl neve (`?run=lasersqd_tvc.zip`). A folytatás a fájl
+típusától függ:
+
+- `.cas`: a memóriába töltődik, és a `RUN` paranccsal indul.
+- `.dsk`: az A: meghajtóba kerül, és a `LOAD "*"` paranccsal indul.
+- `.zip`: a benne lévő első `.rtvcsnap`, ennek hiányában az első `.cas` vagy
+  `.dsk` fájl indul el.
+- `.rtvcsnap`, `.z80`: a mentett állapot közvetlenül töltődik be.
+
+Más webhelyen lévő fájlnak `https` címen kell elérhetőnek lennie, és a
+kiszolgálónak engedélyeznie kell a más eredetű (CORS) kéréseket az
+`Access-Control-Allow-Origin` fejléccel, különben a böngésző letiltja a
+letöltést. A `raw.githubusercontent.com` linkek működnek, a GitHub release
+letöltések általában nem.
+
+Ha a fájl URL-je `&`, `#`, `+`, `%` karaktert vagy szóközt tartalmaz,
+URL-kódolni kell, JavaScriptben például az `encodeURIComponent(fileUrl)`
+hívással. A Gamebase programjainál a részletek panelen kész `Web:` link
+található.
 
 ## Fejlesztői jegyzetek
 
@@ -379,18 +421,12 @@ A teljes fejlesztési munkafolyamathoz lásd:
 - [C80 tutorial (angol)](info/c80/tutorial.md) — fejlesztés alatt.
 - [rtvc assembler referencia](info.hu/assembler.md)
 - [Az rtvc implementációja és használata (angol)](info/rtvc.md)
-- [Részletes TVC hardverreferencia (angol)](info/tvc.md)
+- [TVC műszaki referencia](info.hu/tvc.md) — a gép részletes leírása
+  emulátorszerzőknek és alacsony szintű programozóknak: memória, I/O,
+  megszakítások, videó, hang, kazetta, csatlakozók és firmware.
 - [TVC BASIC referencia (magyar)](info.hu/basic.md)
 - [VT-DOS kompatibilis floppy diszkes rendszer (magyar)](info.hu/vt-dos.md)
 - [Snapshotformátum és webes csomagok (angol)](info/rtvc.md#snapshot-format)
-- [TVC gépmag](info.hu/tvc.md)
-- [Z80 CPU és busz (angol)](info/tvc.md#cpu-and-bus-conventions)
-- [Memóriakezelés (angol)](info/tvc.md#memory-map)
-- [Videorendszer (angol)](info/tvc.md#video-system)
-- [Hang (angol)](info/tvc.md#sound-and-timer)
-- [Billentyűzetmátrix (angol)](info/tvc.md#keyboard)
-- [Kazettatámogatás (angol)](info/tvc.md#cassette-interface)
-- [HBF floppy kártya és FD1793 vezérlő (angol)](info/tvc.md#hbf-floppy-interface)
 - [Socket hibakereső (angol)](info/rtvc.md#tcp-debugger)
 - [Könyvek](books/README.md): három klasszikus TVC-könyv a szkennelt
   oldalakkal összeolvasott, javított Markdown-kiadásban:
@@ -410,9 +446,9 @@ reprodukciót: géptípust, médiafájlt, snapshotot, a TVC-n beírt parancsot,
 valamint minden releváns port- vagy interruptnaplót.
 
 Kérjük, az emulátor viselkedését érintő változtatásokat ahol ésszerű, fedd le
-célzott tesztekkel, és frissítsd az `info/` dokumentációt, ha az
-alaparchitektúra, a snapshotformátum, a médiakezelés vagy a buildfolyamat
-változik.
+célzott tesztekkel, és frissítsd az `info/` dokumentációt, ha a TVC
+viselkedése, az alaparchitektúra, a snapshotformátum, a médiakezelés vagy a
+buildfolyamat változik.
 
 ## Köszönetnyilvánítás
 

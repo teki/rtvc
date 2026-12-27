@@ -76,7 +76,7 @@ impl Device {
     }
 }
 
-/// Short device name of a card, as the Devices menu shows it.
+/// Short device name of a card, as the device panel shows it.
 pub fn card_device_name(card: ExpansionCard) -> &'static str {
     match card {
         ExpansionCard::VtDos12 => "VT-DOS",

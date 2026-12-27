@@ -4,13 +4,28 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
-- Help > Help Contents has tabs and a new Assembly quick reference (directives,
-  Z80 T-states, TVC memory, video, ports and system calls); the BASIC tab now
-  lists only real TVC BASIC commands.
-- The status bar has a floppy LED for VT-DOS cards: green while the motor
-  runs, yellow on disk access.
 - The TVC's video chip follows the Motorola MC6845 more closely when programs
   change its registers in mid-frame.
+
+## v0.9.2 - 2026-12-27
+
+- **Devices** is a panel that stays open, so a tape or disk can be picked,
+  inserted and made active in one go. The status bar shows the active device,
+  and the tape while it moves.
+- **Machine settings** dialog: change the machine, its cards and the default
+  device, then reboot once. Root folder and web upload moved to Devices.
+- rtvc asks before an unsaved disk or tape recording is ejected or replaced.
+  Changing the machine keeps unsaved disk changes, and disks stay with their
+  VT-DOS card.
+- **Reboot + inject** for tapes; an injected tape stays in the deck. Eject
+  really empties the disk drive.
+- Floppy LED for VT-DOS cards: green while the motor runs, yellow on disk
+  access.
+- Help > Help Contents has tabs and a new Assembly quick reference; the BASIC
+  tab now lists only real TVC BASIC commands.
+- The TVC hardware reference is available in Hungarian in full
+  ([info.hu/tvc.md](info.hu/tvc.md)).
+- C80 (experimental): compiler fixes and better Z80 code.
 
 ## v0.9.1 - 2026-12-12
 

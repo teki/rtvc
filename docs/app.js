@@ -1,6 +1,6 @@
-import init, { WebHandle } from "./rtvc.js?v=6b1d1c26";
-import { installSoftKeyboard, isSoftKeyEvent } from "./soft-keyboard.js?v=6b1d1c26";
-import { installJoystick } from "./soft-joystick.js?v=6b1d1c26";
+import init, { WebHandle } from "./rtvc.js?v=6b30f8be";
+import { installSoftKeyboard, isSoftKeyEvent } from "./soft-keyboard.js?v=6b30f8be";
+import { installJoystick } from "./soft-joystick.js?v=6b30f8be";
 
 const DB_NAME = "rtvc";
 const DB_VERSION = 2;
@@ -187,7 +187,7 @@ async function createAudioSink(sampleRate) {
     context = new AudioContext();
   }
   try {
-    await context.audioWorklet.addModule("./audio-worklet.js?v=6b1d1c26");
+    await context.audioWorklet.addModule("./audio-worklet.js?v=6b30f8be");
   } catch (error) {
     void context.close();
     throw error;
@@ -529,7 +529,7 @@ async function run() {
     return [];
   });
   const startupLaunch = loadStartupLaunch(bundledMedia);
-  await init({ module_or_path: "./rtvc_bg.wasm?v=6b1d1c26" });
+  await init({ module_or_path: "./rtvc_bg.wasm?v=6b30f8be" });
   const canvas = document.getElementById("tvc_canvas");
   globalThis.rtvcStartupAudioError = await globalThis.rtvcAudioInit(44100);
   try {

@@ -553,6 +553,11 @@ impl TvcBus {
         self.tape.is_recording()
     }
 
+    /// Whether the deck has recorded something that is not on the tape yet.
+    pub fn tape_has_new_recording(&self) -> bool {
+        self.tape.has_new_recording()
+    }
+
     /// The output edges of each motor run recorded since the last call.
     pub fn take_tape_recordings(&mut self) -> Vec<Vec<u64>> {
         self.tape.take_recordings()
@@ -991,6 +996,12 @@ impl Tvc {
         }
     }
 
+    pub fn eject_disk(&mut self, slot: usize, drive: usize) {
+        if let Some(ext) = self.bus.extensions.hbf_at_mut(slot) {
+            ext.eject_disk(drive);
+        }
+    }
+
     pub fn disk_dirty(&self, slot: usize, drive: usize) -> bool {
         self.bus
             .extensions
@@ -998,9 +1009,9 @@ impl Tvc {
             .is_some_and(|ext| ext.disk_dirty(drive))
     }
 
-    pub fn clear_disk_dirty(&mut self, slot: usize, drive: usize) {
+    pub fn set_disk_dirty(&mut self, slot: usize, drive: usize, dirty: bool) {
         if let Some(ext) = self.bus.extensions.hbf_at_mut(slot) {
-            ext.clear_disk_dirty(drive);
+            ext.set_disk_dirty(drive, dirty);
         }
     }
 

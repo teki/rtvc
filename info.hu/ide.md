@@ -55,8 +55,7 @@ nyúl ki belőle.
 | Böngésző | magában a böngészőben tárolva, csak ehhez az oldalhoz |
 
 Ha az asztali változatban másik mappát szeretnél, tegyél a gépbe egy **Host
-files** kártyát (lásd lent), és válaszd a **Machine > Expansion > Choose root
-folder...** menüpontot. A választott mappát az rtvc megjegyzi. Egyetlen
+files** kártyát (lásd lent), és válaszd a **Devices** panelen a kártya **Choose root folder...** pontját. A választott mappát az rtvc megjegyzi. Egyetlen
 futtatáshoz indítsd az rtvc-t a `--root-dir <mappa>` kapcsolóval; ezt a mappát
 nem jegyzi meg.
 
@@ -88,9 +87,9 @@ gyökérmappa üresen indul.
 ### A host mappa: ahonnan a TVC tölt és ahová ment
 
 A **Host files** bővítőkártyával a BASIC `LOAD` és `SAVE` parancsa kazetta
-helyett a számítógéped egy mappáját használja. A **Machine > Expansion**
-menüben teheted be: válassz egy üres csatlakozót, például `ex1`, és a **Host
-files** kártyát. Az új projektek gépeiben már benne van.
+helyett a számítógéped egy mappáját használja. A **Machine > Machine
+settings...** ablakban teheted be: egy üres csatlakozónál, például `ex1`,
+válaszd a **Host files** kártyát, majd nyomd meg a **Save and reboot** gombot. Az új projektek gépeiben már benne van.
 
 A kártya egy mappát szolgál ki, a **host mappát**:
 
@@ -101,7 +100,7 @@ Megnyitott projektnél tehát a TVC-n kiadott `SAVE "TEST"` a projekt mappájáb
 írja a `test.cas` fájlt, a `LOAD "MAIN"` pedig betölti a Build által oda írt
 programot. A kis- és nagybetű nem számít. A kiterjesztéses név, például
 `SAVE "SCORES.DAT"`, ilyen nevű közönséges fájlként kerül a mappába. Az
-állapotsor és a **Devices** menü mutatja, melyik eszközt használja a `LOAD` és
+állapotsor és a **Devices** panel mutatja, melyik eszközt használja a `LOAD` és
 a `SAVE`, és itt lehet váltani a kazetta, egy lemezmeghajtó és a host mappa
 között.
 
@@ -118,12 +117,12 @@ Az `rtvc.toml`-t nem kell kézzel szerkesztened: minden beállítás a menükbő
 változtatható, és az rtvc minden változáskor újraírja a fájlt. Így néz ki:
 
 ```toml
-machine_type = "64kplus,tvc12,ex1:hostfile"   # Machine menü
+machine_type = "64kplus,tvc12,ex1:hostfile"   # Machine > Machine settings
 video_model = "interleaved"                   # Machine > Video
 fast_boot = true                              # Machine > Fast boot
 warp_loading = false                          # teljes sebesség kazettatöltés közben
 root_dir = "/Users/te/Documents/rtvc"         # Choose root folder...
-default_device = "ex1"                        # Devices > Make default after reset
+default_device = "ex1"                        # Machine > Machine settings
 project = "hello"                             # a megnyitott projekt
 project_file = "hello/main.asm"               # az IDE-ben nyitott fájl
 run_full_screen = false                       # Run > Always run full screen
@@ -197,7 +196,7 @@ Bizonyos dolgokat a TVC éppen használ, ezeket a fájlkezelő védi:
 - a meghajtóban lévő lemezképet nem lehet törölni vagy áthelyezni, és nem
   lehet rá másolni.
 
-Előbb vedd ki a lemezt a meghajtóból (Devices menü). A TVC által mentett
+Előbb vedd ki a lemezt a meghajtóból (Devices). A TVC által mentett
 fájlok egy másodpercen belül megjelennek a panelekben, így láthatod, ahogy egy
 `SAVE` megérkezik.
 
@@ -268,8 +267,8 @@ szerkesztheted; a megjegyzéseid megmaradnak, amikor az rtvc módosítja.
   válaszd a **...** > **Set as entry file** pontot.
 - `machine`: a Run által indított gép, gépazonosítóként (lásd
   [rtvc.toml](#a-beállításfájl-rtvctoml)). Alapértelmezés: 64K+ TVC BASIC
-  1.2-vel és Host files kártyával. Módosításához állítsd be a gépet a Machine
-  menüben, majd válaszd a **Machine > Use current machine for** (a projekt
+  1.2-vel és Host files kártyával. Módosításához állítsd be a gépet a
+  **Machine > Machine settings...** ablakban, majd válaszd a **Machine > Use current machine for** (a projekt
   neve) pontot.
 - `run`: hogyan kerül a program a gépbe a Run-nál. Az `inject`
   (alapértelmezés) közvetlenül a memóriába írja. A `load` begépeli a

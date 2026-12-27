@@ -14,7 +14,7 @@ use crate::app_state::{AppState, AppStateFile};
 use crate::audio::NativeAudioSink;
 use crate::debug_ui::DebuggerUi;
 use crate::emu::{
-    CartId, DiskGeometry, Emu, ExpansionCard, MachineType, ProgEntry, RomVersion, cartridge_stems,
+    CartId, DiskGeometry, Emu, ExpansionCard, MachineType, RomVersion, cartridge_stems,
     is_tape_for_system, tape_extensions,
 };
 use crate::machine::System;
@@ -395,28 +395,6 @@ fn choice_row<T: Copy + PartialEq>(
     clicked
 }
 
-fn selected_media_matches<F>(emu: &Emu, filter: F) -> bool
-where
-    F: Fn(&ProgEntry) -> bool,
-{
-    emu.progs
-        .get(emu.selected_prog)
-        .map(|entry| filter(entry))
-        .unwrap_or(false)
-}
-
-fn media_entries<F>(progs: &[ProgEntry], filter: F) -> Vec<(usize, String)>
-where
-    F: Fn(&ProgEntry) -> bool,
-{
-    progs
-        .iter()
-        .enumerate()
-        .filter(|(_, entry)| filter(entry))
-        .map(|(index, entry)| (index, entry.name.clone()))
-        .collect()
-}
-
 /// The unsaved-changes dialog shown on quit.
 #[derive(Default)]
 struct QuitPrompt {
@@ -450,8 +428,8 @@ pub struct EmuApp {
     file_status: Option<String>,
     /// Floppy activity LEDs, one per expansion slot.
     disk_leds: [DiskLed; 4],
-    machine_types: Vec<MachineType>,
-    selected_machine: Option<usize>,
+    /// The tape's place in the status bar while another device is active.
+    tape_shown: device_panel::TapeShown,
     audio: Option<NativeAudioSink>,
     audio_status: Option<String>,
     /// The sound editor's samples still to play, mixed into the TVC's.
@@ -478,6 +456,10 @@ pub struct EmuApp {
     web_ctrl: bool,
     /// The unsaved-changes dialog shown when quitting with unsaved IDE files.
     quit_prompt: Option<QuitPrompt>,
+    /// The unit of an unsaved disk that waits for an answer before Eject.
+    media_prompt: Option<unsaved_media::MediaPrompt>,
+    device_panel: device_panel::DevicePanel,
+    machine_dialog: Option<machine_dialog::MachineDraft>,
     /// The last unsaved state told to the page's `beforeunload` guard.
     #[cfg(target_arch = "wasm32")]
     web_unsaved: bool,
@@ -487,8 +469,6 @@ pub struct EmuApp {
 
 impl EmuApp {
     pub fn new(mut emu: Emu, app_state_file: AppStateFile, debugger: Option<DebuggerType>) -> Self {
-        let machine_types = MachineType::all_types();
-        let selected_machine = Self::selected_machine_index(&machine_types, emu.machine_type);
         let (audio, audio_status) = match NativeAudioSink::new(emu.sound_sample_rate()) {
             Ok(sink) => (Some(sink), None),
             Err(err) => (None, Some(format!("Audio unavailable: {err}"))),
@@ -528,8 +508,7 @@ impl EmuApp {
             screen_captured: false,
             file_status: None,
             disk_leds: Default::default(),
-            machine_types,
-            selected_machine,
+            tape_shown: Default::default(),
             audio,
             audio_status,
             app_state_file,
@@ -547,6 +526,9 @@ impl EmuApp {
             #[cfg(target_arch = "wasm32")]
             web_ctrl: false,
             quit_prompt: None,
+            media_prompt: None,
+            device_panel: Default::default(),
+            machine_dialog: None,
             #[cfg(target_arch = "wasm32")]
             web_unsaved: false,
             show_help: false,
@@ -554,157 +536,10 @@ impl EmuApp {
         }
     }
 
-    fn selected_machine_index(
-        machine_types: &[MachineType],
-        machine_type: MachineType,
-    ) -> Option<usize> {
-        machine_types
-            .iter()
-            .position(|candidate| *candidate == machine_type)
-    }
-
-    fn apply_machine_type(&mut self, machine_type: MachineType) {
-        if machine_type == self.emu.machine_type {
-            return;
-        }
-        let vid_model = self.emu.vid_model();
-        if let Err(err) = self.emu.reload(machine_type) {
-            self.file_status = Some(err);
-        }
-        self.emu.set_vid_model(vid_model);
-        self.sync_selection_from_emu();
-        self.save_app_state();
-    }
-
-    fn draw_tvc_machine_options(&mut self, ui: &mut egui::Ui) {
-        let current = self.emu.machine_type;
-
-        ui.menu_button(
-            format!("Preset: {}", current.preset_label().unwrap_or("Custom")),
-            |ui| {
-                let machine_types = self.machine_types.clone();
-                for (index, machine_type) in machine_types.into_iter().enumerate() {
-                    if ui
-                        .selectable_label(
-                            self.selected_machine == Some(index),
-                            machine_type.label(),
-                        )
-                        .clicked()
-                    {
-                        self.apply_machine_type(machine_type);
-                        ui.close();
-                    }
-                }
-                if self.selected_machine.is_none() {
-                    let _ = ui.selectable_label(true, current.id());
-                }
-            },
-        );
-
-        if let Some(is_plus) = choice_row(
-            ui,
-            "Memory:",
-            current.is_plus,
-            &[(false, "64k"), (true, "64k+")],
-        ) {
-            let mut machine = current;
-            machine.is_plus = is_plus;
-            self.apply_machine_type(machine);
-        }
-
-        if let Some(rom_version) = choice_row(
-            ui,
-            "System ROM:",
-            current.rom_version,
-            &[(RomVersion::V1_2, "1.2"), (RomVersion::V2_2, "2.2")],
-        ) {
-            let mut machine = current;
-            machine.rom_version = rom_version;
-            self.apply_machine_type(machine);
-        }
-
-        let cart_title = format!(
-            "Cartridge: {}",
-            current.cart.as_ref().map_or("(none)", |cart| cart.as_str())
-        );
-        ui.menu_button(cart_title, |ui| {
-            if ui
-                .selectable_label(current.cart.is_none(), "(none)")
-                .clicked()
-            {
-                let mut machine = current;
-                machine.cart = None;
-                self.apply_machine_type(machine);
-                ui.close();
-            }
-            let mut stems = cartridge_stems();
-            if let Some(cart) = current.cart {
-                let stem = cart.as_str().to_string();
-                if !stems.iter().any(|candidate| candidate == &stem) {
-                    stems.push(stem);
-                }
-            }
-            for stem in stems {
-                let Some(cart) = CartId::new(&stem) else {
-                    continue;
-                };
-                if ui
-                    .selectable_label(current.cart == Some(cart), &stem)
-                    .clicked()
-                {
-                    let mut machine = current;
-                    machine.cart = Some(cart);
-                    self.apply_machine_type(machine);
-                    ui.close();
-                }
-            }
-        });
-
-        ui.menu_button("Expansion", |ui| {
-            ui.label("ex0 = I/O 10h, connector CH1");
-            for slot in 0..4 {
-                let installed = current.slots[slot];
-                let title = format!(
-                    "ex{slot}: {}",
-                    installed.map_or("(none)", ExpansionCard::label)
-                );
-                ui.menu_button(title, |ui| {
-                    let choices =
-                        std::iter::once(None).chain(ExpansionCard::ALL.into_iter().map(Some));
-                    for choice in choices {
-                        let label = choice.map_or("(none)", ExpansionCard::label);
-                        if ui.selectable_label(installed == choice, label).clicked() {
-                            if installed != choice {
-                                let mut machine = current;
-                                machine.set_slot(slot, choice);
-                                self.apply_machine_type(machine);
-                            }
-                            ui.close();
-                        }
-                    }
-                });
-            }
-            if !current.slots_with(ExpansionCard::HostFile).is_empty() {
-                ui.separator();
-                self.draw_host_file_options(ui);
-            }
-        });
-    }
-
-    fn draw_host_file_options(&mut self, ui: &mut egui::Ui) {
-        ui.label("Host files");
-        ui.label("Drive folders and the LOAD/SAVE device are chosen in the Devices menu.");
-        #[cfg(not(target_arch = "wasm32"))]
-        self.draw_root_dir_options(ui);
-        #[cfg(target_arch = "wasm32")]
-        self.draw_wasm_host_file_menu(ui);
-    }
-
     #[cfg(not(target_arch = "wasm32"))]
     fn draw_root_dir_options(&mut self, ui: &mut egui::Ui) {
         ui.label(format!("Root folder: {}", self.emu.root_dir().display()));
         if ui.button("Choose root folder...").clicked() {
-            ui.close();
             if let Some(dir) = rfd::FileDialog::new()
                 .set_directory(self.emu.root_dir())
                 .pick_folder()
@@ -731,16 +566,8 @@ impl EmuApp {
 
     fn run_pending_launch(&mut self, ctx: &egui::Context) {
         if let Some((name, bytes)) = self.pending_launch.take() {
-            self.file_status = Some(match self.open_media_bytes(&name, &bytes, ctx) {
-                Ok(status) => status,
-                Err(err) => format!("Open failed for {name}: {err}"),
-            });
+            self.open_media_bytes("Open", &name, &bytes, ctx);
         }
-    }
-
-    fn sync_selection_from_emu(&mut self) {
-        self.selected_machine =
-            Self::selected_machine_index(&self.machine_types, self.emu.machine_type);
     }
 
     fn update_screen_texture(&mut self, ctx: &egui::Context) {
@@ -827,7 +654,7 @@ impl EmuApp {
         }
     }
 
-    fn load_snapshot_dialog(&mut self, _ctx: egui::Context) {
+    fn load_snapshot_dialog(&mut self, ctx: egui::Context) {
         #[cfg(target_arch = "wasm32")]
         {
             let file_tx = self.file_tx.clone();
@@ -840,7 +667,7 @@ impl EmuApp {
                     let name = file.file_name();
                     let bytes = file.read().await;
                     let _ = file_tx.send(PendingFile::Snapshot { name, bytes });
-                    _ctx.request_repaint();
+                    ctx.request_repaint();
                 }
             });
         }
@@ -850,20 +677,17 @@ impl EmuApp {
                 .add_filter("machine state", &["rtvcsnap", "zip", "z80"])
                 .pick_file()
             {
-                match self.emu.load_snapshot_file(&path) {
-                    Ok(()) => {
-                        self.sync_selection_from_emu();
-                        self.file_status = Some(format!("Loaded: {}", path.display()));
-                    }
-                    Err(err) => {
-                        self.file_status = Some(format!("Load failed: {}", err));
-                    }
-                }
+                self.replace_media(&ctx, Target::all(), move |app, _| {
+                    app.file_status = Some(match app.emu.load_snapshot_file(&path) {
+                        Ok(()) => format!("Loaded: {}", path.display()),
+                        Err(err) => format!("Load failed: {err}"),
+                    });
+                });
             }
         }
     }
 
-    fn load_tape_dialog(&mut self, _ctx: egui::Context) {
+    fn load_tape_dialog(&mut self, ctx: egui::Context) {
         let extensions: &'static [&'static str] = if self.emu.system() == System::Tvc {
             tape_extensions(System::Tvc)
         } else {
@@ -881,7 +705,7 @@ impl EmuApp {
                     let name = file.file_name();
                     let bytes = file.read().await;
                     let _ = file_tx.send(PendingFile::Tape { name, bytes });
-                    _ctx.request_repaint();
+                    ctx.request_repaint();
                 }
             });
         }
@@ -891,20 +715,20 @@ impl EmuApp {
                 .add_filter("tape image", extensions)
                 .pick_file()
             {
-                match self.emu.play_tape_file_path(&path) {
-                    Ok(()) => {
-                        self.save_app_state();
-                        self.file_status = Some(format!("Loaded tape: {}", path.display()));
-                    }
-                    Err(err) => {
-                        self.file_status = Some(format!("Tape load failed: {}", err));
-                    }
-                }
+                self.replace_media(&ctx, vec![Target::Tape], move |app, _| {
+                    app.file_status = Some(match app.emu.play_tape_file_path(&path) {
+                        Ok(()) => {
+                            app.save_app_state();
+                            format!("Loaded tape: {}", path.display())
+                        }
+                        Err(err) => format!("Tape load failed: {err}"),
+                    });
+                });
             }
         }
     }
 
-    fn load_disk_dialog(&mut self, drive: usize, _ctx: egui::Context) {
+    fn load_disk_dialog(&mut self, drive: usize, ctx: egui::Context) {
         #[cfg(target_arch = "wasm32")]
         {
             let file_tx = self.file_tx.clone();
@@ -917,7 +741,7 @@ impl EmuApp {
                     let name = file.file_name();
                     let bytes = file.read().await;
                     let _ = file_tx.send(PendingFile::Disk { drive, name, bytes });
-                    _ctx.request_repaint();
+                    ctx.request_repaint();
                 }
             });
         }
@@ -927,15 +751,16 @@ impl EmuApp {
                 .add_filter("disk image", &["dsk", "zip"])
                 .pick_file()
             {
-                match self.emu.insert_disk_file_path_drive(drive, &path) {
-                    Ok(()) => {
-                        self.save_app_state();
-                        self.file_status = Some(format!("Loaded disk: {}", path.display()));
-                    }
-                    Err(err) => {
-                        self.file_status = Some(format!("Disk load failed: {}", err));
-                    }
-                }
+                self.replace_media(&ctx, vec![Target::Disk(drive)], move |app, _| {
+                    app.file_status =
+                        Some(match app.emu.insert_disk_file_path_drive(drive, &path) {
+                            Ok(()) => {
+                                app.save_app_state();
+                                format!("Loaded disk: {}", path.display())
+                            }
+                            Err(err) => format!("Disk load failed: {err}"),
+                        });
+                });
             }
         }
     }
@@ -949,6 +774,7 @@ impl EmuApp {
                     .unwrap_or("disk.dsk")
                     .to_string();
                 download_file(&default_name, &bytes, "application/octet-stream");
+                self.emu.clear_disk_dirty(drive);
                 self.file_status = Some(format!("Disk download started: {default_name}"));
             }
         }
@@ -973,6 +799,18 @@ impl EmuApp {
                 }
             }
         }
+    }
+
+    /// Loads a `.z80` file or a snapshot, zipped or not.
+    #[cfg(target_arch = "wasm32")]
+    fn load_state_bytes(&mut self, name: &str, mut data: Vec<u8>) -> Result<(), String> {
+        if name.to_ascii_lowercase().ends_with(".z80") {
+            return self.emu.load_z80_bytes(&data);
+        }
+        if crate::emu::is_zip_data(&data) {
+            data = crate::emu::unzip_snapshot(&data).map_err(|err| err.to_string())?;
+        }
+        self.emu.load_snapshot(&data).map_err(|err| err.to_string())
     }
 
     fn open_game_library(&mut self, ctx: egui::Context) {
@@ -1351,31 +1189,10 @@ impl EmuApp {
                 }
                 GameEvent::Archive { game, result } => {
                     self.game_library.loading_game_id = None;
-                    match result.and_then(|bytes| self.load_game_archive(&game, &bytes)) {
-                        Ok(()) => {
-                            self.selected_machine = Self::selected_machine_index(
-                                &self.machine_types,
-                                self.emu.machine_type,
-                            );
-                            let kind = if game.file_to_run.to_ascii_lowercase().ends_with(".cas") {
-                                #[cfg(target_arch = "wasm32")]
-                                if let Some(recent) = self.emu.recent_tapes_wasm.first().cloned() {
-                                    self.persist_wasm_recent("tape", recent, ctx.clone());
-                                }
-                                "tape"
-                            } else {
-                                #[cfg(target_arch = "wasm32")]
-                                if let Some(recent) = self.emu.recent_disks_wasm.first().cloned() {
-                                    self.persist_wasm_recent("disk", recent, ctx.clone());
-                                }
-                                "disk"
-                            };
-                            #[cfg(not(target_arch = "wasm32"))]
-                            self.save_app_state();
-                            self.file_status =
-                                Some(format!("Loaded {kind} from Gamebase: {}", game.name));
-                            self.game_library.open = false;
-                        }
+                    match result {
+                        Ok(bytes) => self.replace_media(ctx, Target::all(), move |app, ctx| {
+                            app.start_game(&game, &bytes, ctx);
+                        }),
                         Err(err) => {
                             self.file_status =
                                 Some(format!("Gamebase load failed for {}: {err}", game.name));
@@ -1384,6 +1201,30 @@ impl EmuApp {
                 }
             }
         }
+    }
+
+    fn start_game(&mut self, game: &GameEntry, bytes: &[u8], _ctx: &egui::Context) {
+        if let Err(err) = self.load_game_archive(game, bytes) {
+            self.file_status = Some(format!("Gamebase load failed for {}: {err}", game.name));
+            return;
+        }
+        let kind = if game.file_to_run.to_ascii_lowercase().ends_with(".cas") {
+            #[cfg(target_arch = "wasm32")]
+            if let Some(recent) = self.emu.recent_tapes_wasm.first().cloned() {
+                self.persist_wasm_recent("tape", recent, _ctx.clone());
+            }
+            "tape"
+        } else {
+            #[cfg(target_arch = "wasm32")]
+            if let Some(recent) = self.emu.recent_disks_wasm.first().cloned() {
+                self.persist_wasm_recent("disk", recent, _ctx.clone());
+            }
+            "disk"
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        self.save_app_state();
+        self.file_status = Some(format!("Loaded {kind} from Gamebase: {}", game.name));
+        self.game_library.open = false;
     }
 
     fn load_game_archive(&mut self, game: &GameEntry, bytes: &[u8]) -> Result<(), String> {
@@ -1419,52 +1260,74 @@ impl EmuApp {
                 .and_then(|path| path.file_name())
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_else(|| file.name.clone());
-            self.file_status = Some(match self.open_dropped_file(&name, &file, ctx) {
-                Ok(status) => status,
-                Err(err) => format!("Drop failed for {name}: {err}"),
-            });
+            self.open_dropped_file(name, &file, ctx);
         }
     }
 
-    fn open_dropped_file(
-        &mut self,
-        name: &str,
-        file: &egui::DroppedFile,
-        ctx: &egui::Context,
-    ) -> Result<String, Box<dyn std::error::Error>> {
+    fn open_dropped_file(&mut self, name: String, file: &egui::DroppedFile, ctx: &egui::Context) {
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(path) = &file.path {
+        if let Some(path) = file.path.clone() {
             let lower = name.to_ascii_lowercase();
             if lower.ends_with(".cas") || lower.ends_with(".tvt") || lower.ends_with(".dsk") {
-                self.emu.start_gamebase_media_file(name, path)?;
-                self.finish_dropped_launch(name, ctx);
-                return Ok(format!("Started {name} on TVC 1.2 VT-DOS"));
+                self.replace_media(ctx, Target::all(), move |app, ctx| {
+                    app.file_status = Some(match app.emu.start_gamebase_media_file(&name, &path) {
+                        Ok(()) => {
+                            app.finish_dropped_launch(&name, ctx);
+                            format!("Started {name} on TVC 1.2 VT-DOS")
+                        }
+                        Err(err) => format!("Drop failed for {name}: {err}"),
+                    });
+                });
+                return;
             }
         }
 
         let bytes = match (&file.bytes, &file.path) {
-            (Some(bytes), _) => bytes.to_vec(),
-            (None, Some(path)) => std::fs::read(path)?,
-            (None, None) => return Err("dropped file has no data".into()),
+            (Some(bytes), _) => Ok(bytes.to_vec()),
+            (None, Some(path)) => std::fs::read(path).map_err(|err| err.to_string()),
+            (None, None) => Err("dropped file has no data".to_string()),
         };
-        self.open_media_bytes(name, &bytes, ctx)
+        match bytes {
+            Ok(bytes) => self.open_media_bytes("Drop", &name, &bytes, ctx),
+            Err(err) => self.file_status = Some(format!("Drop failed for {name}: {err}")),
+        }
     }
 
+    /// Starts a tape or disk on a clean machine, or loads a machine state.
+    /// `verb` names the action in an error message.
     fn open_media_bytes(
         &mut self,
+        verb: &'static str,
         name: &str,
         bytes: &[u8],
         ctx: &egui::Context,
+    ) {
+        let name = name.to_string();
+        // Told apart first, so that a file rtvc cannot open asks nothing.
+        match crate::emu::classify_dropped_media(&name, bytes) {
+            Ok(media) => self.replace_media(ctx, Target::all(), move |app, ctx| {
+                app.file_status = Some(match app.start_media(&name, media, ctx) {
+                    Ok(status) => status,
+                    Err(err) => format!("{verb} failed for {name}: {err}"),
+                });
+            }),
+            Err(err) => self.file_status = Some(format!("{verb} failed for {name}: {err}")),
+        }
+    }
+
+    fn start_media(
+        &mut self,
+        name: &str,
+        media: crate::emu::DroppedMedia,
+        ctx: &egui::Context,
     ) -> Result<String, Box<dyn std::error::Error>> {
-        match crate::emu::classify_dropped_media(name, bytes)? {
+        match media {
             crate::emu::DroppedMedia::Z80(data) => {
                 self.emu.load_z80_bytes(&data)?;
-                self.sync_selection_from_emu();
                 Ok(format!("Loaded Zx82 state: {name}"))
             }
             crate::emu::DroppedMedia::Snapshot(data) => {
                 self.emu.load_snapshot(&data)?;
-                self.sync_selection_from_emu();
                 Ok(format!("Loaded snapshot: {name}"))
             }
             crate::emu::DroppedMedia::Launch {
@@ -1479,7 +1342,6 @@ impl EmuApp {
     }
 
     fn finish_dropped_launch(&mut self, media_name: &str, _ctx: &egui::Context) {
-        self.sync_selection_from_emu();
         self.emu_frame_accumulator = 0.0;
         #[cfg(target_arch = "wasm32")]
         {
@@ -1658,15 +1520,11 @@ impl EmuApp {
             }
 
             ui.separator();
-            // The Zx82 and CPC are game-conversion aids, so the selector is a
-            // developer tool. It also shows while one of them is active (for
-            // example after loading a .z80 or CPC snapshot) as the way back.
-            if self.workspace.is_developer() || self.emu.system() != System::Tvc {
-                self.draw_system_selector(ui);
+            if ui.button("Machine settings...").clicked() {
+                self.open_machine_dialog();
+                ui.close();
             }
-
             if self.emu.system() == System::Tvc {
-                self.draw_tvc_machine_options(ui);
                 self.draw_project_machine_item(ui);
             }
 
@@ -1707,47 +1565,6 @@ impl EmuApp {
                 self.file_status = Some(err);
             }
             ui.close();
-        }
-    }
-
-    fn draw_system_selector(&mut self, ui: &mut egui::Ui) {
-        #[cfg(not(target_arch = "wasm32"))]
-        let systems = [
-            (System::Tvc, "TVC"),
-            (System::Zx82, "Zx82 (Spectrum 48K)"),
-            (System::Cpc, "CPC 464"),
-        ];
-        #[cfg(target_arch = "wasm32")]
-        let systems = [(System::Tvc, "TVC")];
-        match choice_row(ui, "System:", self.emu.system(), &systems) {
-            Some(System::Tvc) => {
-                let vid_model = self.emu.vid_model();
-                if let Err(err) = self.emu.reload(self.emu.machine_type) {
-                    self.file_status = Some(err);
-                }
-                self.emu.set_vid_model(vid_model);
-                self.save_app_state();
-                ui.close();
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            Some(System::Zx82) => {
-                if let Err(err) = self.emu.switch_to_zx82() {
-                    self.file_status = Some(err);
-                } else {
-                    self.file_status = Some("Booted Zx82 from roms/48.rom".to_string());
-                }
-                ui.close();
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            Some(System::Cpc) => {
-                if let Err(err) = self.emu.switch_to_cpc() {
-                    self.file_status = Some(err);
-                } else {
-                    self.file_status = Some("Booted CPC 464 from roms/CPC_*.ROM".to_string());
-                }
-                ui.close();
-            }
-            _ => {}
         }
     }
 
@@ -1867,30 +1684,39 @@ impl EmuApp {
                         self.toggle_running();
                     }
                     ui.separator();
-                    ui.label(format!(
+                    let text = format!(
                         "FPS: {} ({} Hz, {:.1} ms)",
                         self.fps, self.repaint_hz, self.emu_ms_per_frame
-                    ))
-                    .on_hover_text(
+                    );
+                    // The device panel hangs on a button after this, which
+                    // must not move as the figures change. A narrow screen has
+                    // no room to spare, and the panel fills it anyway.
+                    let widest = if ui.ctx().content_rect().width() < 600.0 {
+                        ""
+                    } else {
+                        "FPS: 000 (000 Hz, 00.0 ms)"
+                    };
+                    fixed_width_label(ui, &text, widest).on_hover_text(
                         "Emulated frames per second (repaints per second, \
                          emulation time per TVC frame)",
                     );
                     ui.separator();
                     self.draw_device_status(ui);
                     ui.separator();
-                    let machine_label = if self.emu.system() == System::Tvc {
-                        self.emu.machine_type.label()
-                    } else {
-                        self.emu.system_label().to_string()
-                    };
-                    ui.label(format!(
-                        "Machine: {}",
-                        if self.emu.roms_loaded {
-                            machine_label
-                        } else {
-                            format!("{machine_label} (ROMs missing)")
-                        }
-                    ));
+                    let mut machine_label = self.machine_label();
+                    if !self.emu.roms_loaded {
+                        machine_label.push_str(" (ROMs missing)");
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(format!("Machine: {machine_label}"))
+                                .frame_when_inactive(false),
+                        )
+                        .on_hover_text("Machine settings")
+                        .clicked()
+                    {
+                        self.open_machine_dialog();
+                    }
                     if let Some(status) = &self.audio_status {
                         ui.separator();
                         ui.label(status);
@@ -2035,9 +1861,13 @@ impl EmuApp {
         self.prev_alt = false;
     }
 
-    /// Whether host keys go to the TVC: never while the file manager is open.
+    /// Whether host keys go to the TVC: never while the file manager or a
+    /// dialog about the machine or its media is open.
     fn machine_keys_enabled(&self) -> bool {
-        !self.file_manager.open && self.workspace.accepts_machine_input(self.screen_captured)
+        !self.file_manager.open
+            && self.machine_dialog.is_none()
+            && self.media_prompt.is_none()
+            && self.workspace.accepts_machine_input(self.screen_captured)
     }
 
     /// View > Developer view and Ctrl+`: switches between the Play view
@@ -2224,6 +2054,14 @@ impl EmuApp {
         if self.ide.take_files_changed() {
             self.save_app_state();
         }
+        if let Some((name, bytes)) = self.ide.take_boot_disk() {
+            self.replace_media(ctx, vec![Target::Disk(0)], move |app, _| {
+                app.file_status = Some(match app.emu.boot_disk(&name, &bytes) {
+                    Ok(()) => format!("Booting {name}"),
+                    Err(err) => format!("Boot failed: {err}"),
+                });
+            });
+        }
         if let Some(samples) = self.ide.take_sound_preview() {
             self.sound_preview = samples.into();
             self.sound_preview_start = Instant::now();
@@ -2346,9 +2184,8 @@ impl EmuApp {
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn draw_wasm_host_file_menu(&mut self, ui: &mut egui::Ui) {
+    fn draw_host_file_upload(&mut self, ui: &mut egui::Ui) {
         if ui.button("Upload file...").clicked() {
-            ui.close();
             let file_tx = self.file_tx.clone();
             let ctx = ui.ctx().clone();
             wasm_bindgen_futures::spawn_local(async move {
@@ -2360,19 +2197,21 @@ impl EmuApp {
                 }
             });
         }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn draw_host_file_downloads(&self, ui: &mut egui::Ui) {
         let names = self.emu.files_memory().paths();
         if names.is_empty() {
-            ui.add_enabled(false, egui::Label::new("No host files"));
             return;
         }
-        ui.menu_button("Download", |ui| {
+        ui.collapsing("Download", |ui| {
             for path in names {
-                if ui.button(&path).clicked() {
-                    if let Ok(bytes) = self.emu.files().read(&path) {
-                        let name = crate::files::file_name(&path);
-                        download_file(name, &bytes, "application/octet-stream");
-                    }
-                    ui.close();
+                if ui.button(&path).clicked()
+                    && let Ok(bytes) = self.emu.files().read(&path)
+                {
+                    let name = crate::files::file_name(&path);
+                    download_file(name, &bytes, "application/octet-stream");
                 }
             }
         });
@@ -2404,6 +2243,9 @@ impl EmuApp {
             && !self.workspace.is_developer()
             && !self.file_manager.open
             && !self.game_library.open
+            && self.machine_dialog.is_none()
+            && self.media_prompt.is_none()
+            && !self.device_panel.is_open()
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -2437,8 +2279,12 @@ impl EmuApp {
                         self.file_manager.web_key(code, true);
                         continue;
                     }
-                    if code == 27 && self.game_library.open {
+                    if code == 27 && self.game_library.open && self.media_prompt.is_none() {
                         self.game_library.open = false;
+                        continue;
+                    }
+                    if code == 27 && self.device_panel.is_open() && self.media_prompt.is_none() {
+                        self.device_panel.close();
                         continue;
                     }
                     if code == 27 && self.workspace.is_developer() && self.screen_captured {
@@ -2759,11 +2605,32 @@ fn metadata_label(ui: &mut egui::Ui, label: &str, value: &str) {
 #[path = "ui_tests.rs"]
 mod tests;
 
-#[path = "devices_menu.rs"]
-mod devices_menu;
+#[path = "device_panel.rs"]
+mod device_panel;
+
+#[path = "unsaved_media.rs"]
+mod unsaved_media;
+use unsaved_media::Target;
+
+#[path = "machine_dialog.rs"]
+mod machine_dialog;
 
 #[path = "help.rs"]
 mod help;
+
+/// A label that takes at least the width of `widest`, so that what follows it
+/// stays in place while its text changes.
+fn fixed_width_label(ui: &mut egui::Ui, text: &str, widest: &str) -> egui::Response {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let width = ui
+        .painter()
+        .layout_no_wrap(widest.to_string(), font, Color32::WHITE)
+        .size()
+        .x;
+    let label = ui.label(text);
+    ui.add_space((width - label.rect.width()).max(0.0));
+    label
+}
 
 fn draw_tape_led(ui: &mut egui::Ui, active: bool, level: f32) {
     let color = if active {
@@ -2834,67 +2701,45 @@ impl eframe::App for EmuApp {
             }
         }
         self.guard_unsaved_files(ctx);
+        self.draw_machine_dialog(ctx);
 
         #[cfg(target_arch = "wasm32")]
         while let Ok(pending) = self.file_rx.try_recv() {
             match pending {
                 PendingFile::Tape { name, bytes } => {
-                    match self.emu.play_tape_bytes(&name, &bytes) {
-                        Ok(()) => {
-                            if let Some(recent) = self.emu.recent_tapes_wasm.first().cloned() {
-                                self.persist_wasm_recent("tape", recent, ctx.clone());
+                    self.replace_media(ctx, vec![Target::Tape], move |app, ctx| {
+                        app.file_status = Some(match app.emu.play_tape_bytes(&name, &bytes) {
+                            Ok(()) => {
+                                if let Some(recent) = app.emu.recent_tapes_wasm.first().cloned() {
+                                    app.persist_wasm_recent("tape", recent, ctx.clone());
+                                }
+                                format!("Loaded tape: {name}")
                             }
-                            self.file_status = Some(format!("Loaded tape: {name}"));
-                        }
-                        Err(err) => {
-                            self.file_status = Some(format!("Tape load failed: {err}"));
-                        }
-                    }
+                            Err(err) => format!("Tape load failed: {err}"),
+                        });
+                    });
                 }
                 PendingFile::Disk { drive, name, bytes } => {
-                    match self.emu.insert_disk_bytes_drive(drive, &name, &bytes) {
-                        Ok(()) => {
-                            if let Some(recent) = self.emu.recent_disks_wasm.first().cloned() {
-                                self.persist_wasm_recent("disk", recent, ctx.clone());
+                    self.replace_media(ctx, vec![Target::Disk(drive)], move |app, ctx| {
+                        let result = app.emu.insert_disk_bytes_drive(drive, &name, &bytes);
+                        app.file_status = Some(match result {
+                            Ok(()) => {
+                                if let Some(recent) = app.emu.recent_disks_wasm.first().cloned() {
+                                    app.persist_wasm_recent("disk", recent, ctx.clone());
+                                }
+                                format!("Loaded disk: {name}")
                             }
-                            self.file_status = Some(format!("Loaded disk: {name}"));
-                        }
-                        Err(err) => {
-                            self.file_status = Some(format!("Disk load failed: {err}"));
-                        }
-                    }
+                            Err(err) => format!("Disk load failed: {err}"),
+                        });
+                    });
                 }
                 PendingFile::Snapshot { name, bytes } => {
-                    if name.to_ascii_lowercase().ends_with(".z80") {
-                        match self.emu.load_z80_bytes(&bytes) {
-                            Ok(()) => {
-                                self.file_status = Some(format!("Loaded Zx82 state: {name}"));
-                            }
-                            Err(err) => {
-                                self.file_status = Some(format!("Z80 load failed: {err}"));
-                            }
-                        }
-                        continue;
-                    }
-                    let mut data = bytes;
-                    if crate::emu::is_zip_data(&data) {
-                        match crate::emu::unzip_snapshot(&data) {
-                            Ok(unzipped) => data = unzipped,
-                            Err(err) => {
-                                self.file_status = Some(format!("Snapshot unzip failed: {err}"));
-                                continue;
-                            }
-                        }
-                    }
-                    match self.emu.load_snapshot(&data) {
-                        Ok(()) => {
-                            self.sync_selection_from_emu();
-                            self.file_status = Some(format!("Loaded snapshot: {name}"));
-                        }
-                        Err(err) => {
-                            self.file_status = Some(format!("Snapshot load failed: {err}"));
-                        }
-                    }
+                    self.replace_media(ctx, Target::all(), move |app, _| {
+                        app.file_status = Some(match app.load_state_bytes(&name, bytes) {
+                            Ok(()) => format!("Loaded snapshot: {name}"),
+                            Err(err) => format!("Snapshot load failed: {err}"),
+                        });
+                    });
                 }
                 PendingFile::StorageResult { error } => {
                     if let Some(err) = error {
@@ -2940,6 +2785,7 @@ impl eframe::App for EmuApp {
 
         #[cfg(not(target_arch = "wasm32"))]
         if self.game_library.open
+            && self.media_prompt.is_none()
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             self.game_library.open = false;
@@ -2947,9 +2793,19 @@ impl eframe::App for EmuApp {
 
         #[cfg(not(target_arch = "wasm32"))]
         if self.show_help
+            && self.media_prompt.is_none()
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             self.show_help = false;
+        }
+
+        // The Escape that closes the device panel is not for the TVC.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.device_panel.is_open()
+            && self.media_prompt.is_none()
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.device_panel.close();
         }
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -3139,6 +2995,9 @@ impl EmuApp {
         self.draw_menu_bar(ctx);
         self.draw_status_bar(ctx);
         self.draw_workspace(ctx);
+        // After the device panel, which must still see the question that a
+        // click or Escape on this frame answers.
+        self.draw_media_prompt(ctx);
 
         self.draw_game_library(ctx);
         self.draw_file_manager(ctx);

@@ -286,7 +286,7 @@ fn main() -> eframe::Result<()> {
         }
         if emu.loaded_tape.is_none() && app_state_file.state.tape_loaded {
             if let Some(file_name) = &app_state_file.state.tape_file_name {
-                emu.inject_tape_by_file_name(file_name);
+                emu.insert_tape_by_file_name(file_name);
             }
         }
     }

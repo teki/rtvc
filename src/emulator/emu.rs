@@ -42,7 +42,7 @@ const BOOT_WARP_MAX_FRAMES: u32 = 250;
 /// Two drives for each of up to four HBF cards.
 pub const MAX_DISK_UNITS: usize = 8;
 /// Recent-list length per media kind. TVC, Zx82, and CPC tapes share one
-/// list, which each Tape menu filters by extension.
+/// list, which the device panel filters by extension.
 pub const MAX_RECENT_MEDIA: usize = 10;
 
 pub use crate::dsk::DiskGeometry;
@@ -67,6 +67,17 @@ pub struct WasmRecentFile {
     pub bytes: Vec<u8>,
 }
 
+/// A disk on its way from one machine to the next.
+struct CarriedDisk {
+    name: String,
+    file_name: Option<String>,
+    /// `None` when the old machine had no drive for it.
+    bytes: Option<Vec<u8>>,
+    dirty: bool,
+    #[cfg(target_arch = "wasm32")]
+    media: Option<WasmRecentFile>,
+}
+
 #[derive(Clone)]
 pub struct ProgEntry {
     pub name: String,
@@ -89,8 +100,10 @@ pub struct Emu {
     pub selected_prog: usize,
     pub loaded_tape: Option<String>,
     /// The inserted tape as an image file (TZX for the TVC, also when it was
-    /// built from a `.cas`), for Save tape as.
+    /// built from a `.cas`), for saving the tape.
     tape_image: Option<Vec<u8>>,
+    /// The tape image has recordings that are in no file.
+    tape_changed: bool,
     /// The TVC files found on the inserted tape.
     tape_files: Vec<FoundFile>,
     pub loaded_disk: [Option<String>; MAX_DISK_UNITS],
@@ -103,11 +116,7 @@ pub struct Emu {
     #[cfg(target_arch = "wasm32")]
     pub recent_disks_wasm: Vec<WasmRecentFile>,
     #[cfg(target_arch = "wasm32")]
-    loaded_tape_wasm: Option<WasmRecentFile>,
-    #[cfg(target_arch = "wasm32")]
     loaded_disk_wasm: [Option<WasmRecentFile>; MAX_DISK_UNITS],
-    #[cfg(target_arch = "wasm32")]
-    loaded_tape_was_injected: bool,
     /// Media shipped with the web bundle (`bundled/`), listed in `progs`.
     #[cfg(target_arch = "wasm32")]
     bundled_media: Vec<WasmRecentFile>,
@@ -160,6 +169,7 @@ impl Emu {
             selected_prog: 0,
             loaded_tape: None,
             tape_image: None,
+            tape_changed: false,
             tape_files: Vec::new(),
             loaded_disk: Default::default(),
             loaded_tape_file_name: None,
@@ -171,11 +181,7 @@ impl Emu {
             #[cfg(target_arch = "wasm32")]
             recent_disks_wasm: Vec::new(),
             #[cfg(target_arch = "wasm32")]
-            loaded_tape_wasm: None,
-            #[cfg(target_arch = "wasm32")]
             loaded_disk_wasm: Default::default(),
-            #[cfg(target_arch = "wasm32")]
-            loaded_tape_was_injected: false,
             #[cfg(target_arch = "wasm32")]
             bundled_media: Vec::new(),
             typer: KeyTyper::default(),
@@ -410,6 +416,15 @@ impl Emu {
 
     pub fn tape_loading(&self) -> bool {
         self.machine.tape_loading()
+    }
+
+    /// Whether the tape moves: it is being loaded, or the TVC's motor runs
+    /// with REC down. PLAY alone does not tell, since it stays down.
+    pub fn tape_running(&self) -> bool {
+        self.tape_loading()
+            || self
+                .tvc()
+                .is_some_and(|tvc| tvc.bus.tape_recording() && tvc.bus.tape_motor_on())
     }
 
     /// Playing progress of the inserted tape, if any.
@@ -903,12 +918,35 @@ impl Emu {
         self.clear_typed_text();
         self.release_timed_keys();
         self.machine.focus_change(false);
+        if self.tape_recording() {
+            self.set_tape_record(false);
+        }
+        // The media do not go back in time. A snapshot takes the tape out and
+        // marks the disks as saved, so put the tape back and mark them again.
+        let dirty: Vec<usize> = (0..MAX_DISK_UNITS)
+            .filter(|&unit| self.disk_dirty(unit))
+            .collect();
+        let position = self.tape_player().map(TapePlayer::position);
+        let tape = self
+            .tape_image()
+            .and_then(|image| Tape::parse(image).ok())
+            .zip(position);
         let tvc = self
             .machine
             .tvc_mut()
             .ok_or_else(|| "frame history is currently available only for TVC".to_string())?;
-        tvc.load_snapshot(data).map_err(|err| err.to_string())?;
+        let result = tvc.load_snapshot(data).map_err(|err| err.to_string());
         tvc.refresh_framebuffer_from_state();
+        if let Some((tape, position)) = tape {
+            self.machine.insert_tape(tape);
+            if let Some(player) = self.tape_player_mut() {
+                player.seek_segment(position);
+            }
+        }
+        for unit in dirty {
+            self.set_disk_dirty(unit, true);
+        }
+        result?;
         Ok(())
     }
 
@@ -963,9 +1001,7 @@ impl Emu {
         self.loaded_disk_file_name = Default::default();
         #[cfg(target_arch = "wasm32")]
         {
-            self.loaded_tape_wasm = None;
             self.loaded_disk_wasm = Default::default();
-            self.loaded_tape_was_injected = false;
         }
         if let Some(file_name) = snapshot_state
             .selected_prog_file_name
@@ -1101,14 +1137,14 @@ impl Emu {
         self.machine.debug_run_to_interrupt()
     }
 
+    /// Powers on `machine_type`. The inserted disks and tape are carried over
+    /// as they are in memory, unsaved changes included; the tape is rewound.
+    /// Disks stay with their card's slot, see [`Emu::disks_without_drive`] for
+    /// those that are ejected.
     pub fn reload(&mut self, machine_type: MachineType) -> Result<(), String> {
         let fast_boot = self.fast_boot();
-        #[cfg(target_arch = "wasm32")]
-        let loaded_disk = self.loaded_disk_wasm.clone();
-        #[cfg(target_arch = "wasm32")]
-        let loaded_tape = self.loaded_tape_wasm.clone();
-        #[cfg(target_arch = "wasm32")]
-        let tape_was_injected = self.loaded_tape_was_injected;
+        let disks = self.take_disks(&machine_type);
+        let tape = self.take_tvc_tape();
 
         self.machine_type = machine_type;
         self.machine = Machine::Tvc(Tvc::new(machine_type.is_plus));
@@ -1120,82 +1156,154 @@ impl Emu {
         self.roms_loaded = false;
         self.load_roms();
 
-        #[cfg(target_arch = "wasm32")]
-        {
-            let mut errors = Vec::new();
-            for drive in 0..MAX_DISK_UNITS {
-                if let Some(media) = loaded_disk[drive].clone() {
-                    if let Err(err) = self.insert_disk_bytes_drive(drive, &media.name, &media.bytes)
-                    {
-                        self.loaded_disk[drive] = None;
-                        self.loaded_disk_file_name[drive] = None;
-                        self.loaded_disk_wasm[drive] = None;
-                        errors.push(format!("disk {} restore failed: {err}", drive));
-                    }
-                }
-            }
-            if let Some(media) = loaded_tape {
-                let result = if tape_was_injected {
-                    self.inject_tape_bytes(&media.name, &media.bytes)
-                } else {
-                    self.play_tape_bytes(&media.name, &media.bytes)
-                };
-                if let Err(err) = result {
-                    self.loaded_tape = None;
-                    self.loaded_tape_file_name = None;
-                    self.loaded_tape_wasm = None;
-                    self.loaded_tape_was_injected = false;
-                    errors.push(format!("tape restore failed: {err}"));
-                }
-            }
-            if errors.is_empty() {
-                Ok(())
-            } else {
-                Err(errors.join("; "))
+        let mut errors = Vec::new();
+        for (unit, disk) in disks {
+            let name = disk.name.clone();
+            if !self.put_disk(unit, disk) {
+                errors.push(format!("disk restore failed: {name}"));
             }
         }
+        if let Some(tape) = tape {
+            self.machine.insert_tape(tape);
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        }
+    }
 
-        #[cfg(not(target_arch = "wasm32"))]
+    /// Takes every disk out of its drive, with the unit it goes to in
+    /// `machine`; disks with no drive there are dropped.
+    fn take_disks(&mut self, machine: &MachineType) -> Vec<(usize, CarriedDisk)> {
+        let units = self.disk_units_in(machine);
+        let mut disks = Vec::new();
+        for (unit, target) in units.into_iter().enumerate() {
+            if let Some(target) = target
+                && let Some(name) = self.loaded_disk[unit].clone()
+            {
+                disks.push((
+                    target,
+                    CarriedDisk {
+                        name,
+                        file_name: self.loaded_disk_file_name[unit].clone(),
+                        bytes: self.save_disk_bytes(unit),
+                        dirty: self.disk_dirty(unit),
+                        #[cfg(target_arch = "wasm32")]
+                        media: self.loaded_disk_wasm[unit].clone(),
+                    },
+                ));
+            }
+            self.eject_disk(unit);
+        }
+        disks
+    }
+
+    fn put_disk(&mut self, unit: usize, disk: CarriedDisk) -> bool {
+        let Some(bytes) = disk.bytes else {
+            // Chosen while the machine had no drive for it: open it now.
+            #[cfg(target_arch = "wasm32")]
+            return disk.media.is_some_and(|media| {
+                self.insert_disk_bytes_drive(unit, &media.name, &media.bytes)
+                    .is_ok()
+            });
+            #[cfg(not(target_arch = "wasm32"))]
+            return disk
+                .file_name
+                .is_some_and(|name| self.insert_disk_by_file_name_drive(unit, &name));
+        };
+        if self.load_disk_unit(unit, &disk.name, &bytes).is_err() {
+            return false;
+        }
+        self.set_disk_dirty(unit, disk.dirty);
+        self.loaded_disk[unit] = Some(disk.name);
+        self.loaded_disk_file_name[unit] = disk.file_name;
+        #[cfg(target_arch = "wasm32")]
         {
-            let mut errors = Vec::new();
-            for drive in 0..MAX_DISK_UNITS {
-                if let Some(file_name) = self.loaded_disk_file_name[drive].clone() {
-                    if !self.insert_disk_by_file_name_drive(drive, &file_name) {
-                        self.loaded_disk[drive] = None;
-                        self.loaded_disk_file_name[drive] = None;
-                        errors.push(format!("disk {} restore failed: {file_name}", drive));
-                    }
-                }
-            }
+            self.loaded_disk_wasm[unit] = disk.media;
+        }
+        true
+    }
 
-            if let Some(file_name) = self.loaded_tape_file_name.clone() {
-                let was_injected = self
-                    .loaded_tape
-                    .as_ref()
-                    .map(|s| s.contains("(Injected)"))
-                    .unwrap_or(false);
-                let restored = if was_injected {
-                    self.inject_tape_by_file_name(&file_name)
-                } else {
-                    let path = Path::new(&file_name);
-                    if path.exists() && path.is_file() {
-                        self.play_tape_file_path(path).is_ok()
-                    } else {
-                        let path = data_dir("progs").join(&file_name);
-                        self.play_tape_file_path(&path).is_ok()
-                    }
-                };
-                if !restored {
-                    self.loaded_tape = None;
-                    self.loaded_tape_file_name = None;
-                    errors.push(format!("tape restore failed: {file_name}"));
-                }
+    /// The TVC's tape, to put into another TVC. The names, image and file
+    /// list stay; with no TVC tape in, they are cleared.
+    fn take_tvc_tape(&mut self) -> Option<Tape> {
+        if self.tape_recording() {
+            self.set_tape_record(false);
+        }
+        let tape = self
+            .tvc()
+            .and_then(|_| self.tape_image())
+            .and_then(|image| Tape::parse(image).ok());
+        if tape.is_none() {
+            self.eject_machine_tape();
+        }
+        tape
+    }
+
+    /// The disk unit each inserted disk has in `machine`. Disks stay with
+    /// their slot; those of a removed VT-DOS card go to a card that `machine`
+    /// adds, so that moving the card keeps its disks.
+    fn disk_units_in(&self, machine: &MachineType) -> [Option<usize>; MAX_DISK_UNITS] {
+        let old_cards = self.machine_type.slots_with(ExpansionCard::VtDos12);
+        let new_cards = machine.slots_with(ExpansionCard::VtDos12);
+        let mut added = (0..new_cards.len()).filter(|&card| !old_cards.contains(&new_cards[card]));
+        let mut units = [None; MAX_DISK_UNITS];
+        for (card, pair) in units.chunks_mut(2).enumerate() {
+            let used = |drive: usize| self.loaded_disk[card * 2 + drive].is_some();
+            if !used(0) && !used(1) {
+                continue;
             }
-            if errors.is_empty() {
-                Ok(())
-            } else {
-                Err(errors.join("; "))
+            let target = old_cards
+                .get(card)
+                .and_then(|slot| new_cards.iter().position(|new| new == slot))
+                .or_else(|| added.next());
+            for (drive, unit) in pair.iter_mut().enumerate() {
+                *unit = target
+                    .filter(|_| used(drive))
+                    .map(|target| target * 2 + drive);
             }
+        }
+        units
+    }
+
+    /// The units whose disk has no drive in `machine`: [`Emu::reload`] ejects
+    /// them.
+    pub fn disks_without_drive(&self, machine: &MachineType) -> Vec<usize> {
+        let units = self.disk_units_in(machine);
+        (0..MAX_DISK_UNITS)
+            .filter(|&unit| self.loaded_disk[unit].is_some() && units[unit].is_none())
+            .collect()
+    }
+
+    /// Those of `units` whose disk has changes that are in no file. On native,
+    /// disks that came from a `.dsk` file are written back first.
+    pub fn unsaved_disks(&mut self, units: &[usize]) -> Vec<usize> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = self.flush_dirty_disk_files();
+        units
+            .iter()
+            .copied()
+            .filter(|&unit| self.disk_dirty(unit))
+            .collect()
+    }
+
+    /// Refuses a change to `machine` that would lose unsaved disk changes.
+    fn check_unsaved_disks(&mut self, machine: &MachineType) -> Result<(), String> {
+        let lost = self.disks_without_drive(machine);
+        let names: Vec<&str> = self
+            .unsaved_disks(&lost)
+            .into_iter()
+            .filter_map(|unit| self.loaded_disk[unit].as_deref())
+            .collect();
+        if names.is_empty() {
+            Ok(())
+        } else {
+            Err(format!(
+                "Unsaved disk {}: {} has no drive for it. Save or eject it first.",
+                names.join(", "),
+                machine.id()
+            ))
         }
     }
 
@@ -1316,97 +1424,60 @@ impl Emu {
         self.scan_progs();
     }
 
-    /// Bytes of the selected bundled entry (web builds have no `progs/` dir).
+    /// The bundled file of a `progs` entry (web builds have no `progs/` dir).
     #[cfg(target_arch = "wasm32")]
-    fn selected_bundled_media(&self) -> Option<WasmRecentFile> {
-        let entry = self.progs.get(self.selected_prog)?;
+    pub fn built_in_file(&self, index: usize) -> Option<&WasmRecentFile> {
+        let entry = self.progs.get(index)?;
         self.bundled_media
             .iter()
             .find(|media| media.name == entry.file_name)
-            .cloned()
     }
 
-    pub fn load_selected_prog(&mut self) {
-        if self
-            .progs
-            .get(self.selected_prog)
-            .map(|entry| entry.is_disk)
-            .unwrap_or(false)
-        {
-            self.insert_selected_disk();
-        } else {
-            self.inject_selected_tape();
-        }
+    /// The path of a `progs` entry.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn built_in_path(&self, index: usize) -> Option<std::path::PathBuf> {
+        Some(data_dir("progs").join(&self.progs.get(index)?.file_name))
     }
 
-    pub fn inject_selected_tape(&mut self) {
-        if self.progs.is_empty() || self.selected_prog >= self.progs.len() {
-            return;
-        }
-        let entry = &self.progs[self.selected_prog];
-        if !entry.is_cas {
-            return;
-        }
-        #[cfg(target_arch = "wasm32")]
-        let result = match self.selected_bundled_media() {
-            Some(media) => self.inject_tape_bytes(&media.name, &media.bytes),
-            None => return,
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        let result = {
-            let path = data_dir("progs").join(&entry.file_name);
-            self.inject_tape_file_path(&path)
-        };
-        if let Err(err) = result {
-            eprintln!("failed to inject selected tape: {err}");
-        }
-    }
-
+    /// Whether the inserted tape has a TVC file to inject.
     pub fn can_inject_tape(&self) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        if self.loaded_tape_wasm.is_some() {
-            return true;
-        }
-
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.loaded_tape_file_name.is_some() {
-            return true;
-        }
-
-        self.progs
-            .get(self.selected_prog)
-            .map(|entry| entry.is_cas)
-            .unwrap_or(false)
+        self.system() == System::Tvc && !self.tape_files().is_empty()
     }
 
+    /// The inserted tape's file at the tape's position as a CAS image.
+    fn cas_at_tape_position(&self) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+        let position = self.tape_player().map_or(0, TapePlayer::position);
+        let found = file_at(self.tape_files(), position).ok_or("no TVC file on the tape")?;
+        Ok(found.file.to_cas())
+    }
+
+    /// Writes the inserted tape's file at the tape's position into memory.
+    /// The tape and the active device stay as they are.
     pub fn inject_tape(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        #[cfg(target_arch = "wasm32")]
-        if let Some(media) = self.loaded_tape_wasm.clone() {
-            return self.inject_tape_bytes(&media.name, &media.bytes);
-        }
+        let cas = self.cas_at_tape_position()?;
+        self.load_cas(&cas)
+    }
 
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(file_name) = self.loaded_tape_file_name.clone() {
-            return self.inject_tape_file_path(Path::new(&file_name));
-        }
+    /// Cold-boots this machine to the BASIC prompt at once, whatever the fast
+    /// boot setting, then injects the inserted tape. The media stay, and the
+    /// machine runs afterwards.
+    pub fn reboot_and_inject_tape(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        // Read first: the boot may move the tape.
+        let cas = self.cas_at_tape_position()?;
+        let booted = self.cold_boot_to_prompt(self.machine_type);
+        self.running = true;
+        booted?;
+        self.load_cas(&cas)
+    }
 
-        let entry = self
-            .progs
-            .get(self.selected_prog)
-            .filter(|entry| entry.is_cas)
-            .ok_or("No cassette tape is selected")?;
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = entry;
-            let media = self
-                .selected_bundled_media()
-                .ok_or("Selected tape is not available")?;
-            self.inject_tape_bytes(&media.name, &media.bytes)
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let path = data_dir("progs").join(&entry.file_name);
-            self.inject_tape_file_path(&path)
+    fn load_cas(&mut self, cas: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+        let tvc = self
+            .tvc_mut()
+            .ok_or("tape injection is available only on TVC")?;
+        if tvc.load_cas(cas) {
+            Ok(())
+        } else {
+            Err("Failed to inject CAS data into memory".into())
         }
     }
 
@@ -1419,7 +1490,7 @@ impl Emu {
             return;
         }
         #[cfg(target_arch = "wasm32")]
-        let result = match self.selected_bundled_media() {
+        let result = match self.built_in_file(self.selected_prog).cloned() {
             Some(media) => self.insert_disk_bytes_drive(0, &media.name, &media.bytes),
             None => return,
         };
@@ -1433,18 +1504,15 @@ impl Emu {
         }
     }
 
-    pub fn inject_tape_by_file_name(&mut self, file_name: &str) -> bool {
+    /// Inserts the tape saved in the settings: a path, or a name in `progs/`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn insert_tape_by_file_name(&mut self, file_name: &str) -> bool {
         let path = Path::new(file_name);
-        if path.exists() && path.is_file() {
-            if self.inject_tape_file_path(path).is_ok() {
-                return true;
-            }
-        }
-        if self.select_prog_by_file_name(file_name) {
-            self.inject_selected_tape();
-            self.loaded_tape_file_name.as_deref() == Some(file_name)
+        if path.is_file() {
+            self.play_tape_file_path(path).is_ok()
         } else {
-            false
+            self.play_tape_file_path(&data_dir("progs").join(file_name))
+                .is_ok()
         }
     }
 
@@ -1497,7 +1565,7 @@ impl Emu {
             return;
         }
         #[cfg(target_arch = "wasm32")]
-        let result = match self.selected_bundled_media() {
+        let result = match self.built_in_file(self.selected_prog).cloned() {
             Some(media) => self.play_tape_bytes(&media.name, &media.bytes),
             None => return,
         };
@@ -1530,22 +1598,40 @@ impl Emu {
         Ok(())
     }
 
+    /// Injects a tape file and leaves it as the inserted tape.
     pub fn inject_tape_file_path(&mut self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         let file_name = path.file_name().ok_or("Invalid path")?.to_string_lossy();
-        let (display_name, buf) = self.cas_to_inject(&file_name, &std::fs::read(path)?)?;
-        if self
-            .tvc_mut()
-            .ok_or("tape injection is available only on TVC")?
-            .load_cas(&buf)
-        {
-            self.loaded_tape = Some(format!("{} (Injected)", display_name));
-            let path_str = path.to_string_lossy().to_string();
+        self.inject_and_insert(&file_name, &std::fs::read(path)?)?;
+        let path_str = path.to_string_lossy().to_string();
+        if self.tape_player().is_some() {
             self.loaded_tape_file_name = Some(path_str.clone());
-            self.add_recent_tape(path_str);
-            Ok(())
-        } else {
-            Err("Failed to inject CAS data into memory".into())
         }
+        self.add_recent_tape(path_str);
+        Ok(())
+    }
+
+    /// Writes a tape image's program into memory and makes it the inserted
+    /// tape. A tape that is already in stays where it is wound to, and the
+    /// file there is the one injected. An image that memory accepts but no
+    /// tape can be made from leaves the deck empty.
+    fn inject_and_insert(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let inserted = self.tape_image().is_some_and(|image| {
+            tvc_tape_image(name, bytes).is_ok_and(|new| new.as_slice() == image)
+        });
+        let position = match self.tape_player() {
+            Some(player) if inserted => player.position(),
+            _ => 0,
+        };
+        let cas = cas_to_inject(name, bytes, position)?;
+        self.load_cas(&cas)?;
+        if !inserted && self.insert_machine_tape(name, bytes).is_err() {
+            self.eject_machine_tape();
+        }
+        Ok(())
     }
 
     pub fn insert_disk_file_path(&mut self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
@@ -1566,7 +1652,13 @@ impl Emu {
         Ok(())
     }
 
+    /// Takes the disk out of its drive; unsaved changes are lost.
     pub fn eject_disk(&mut self, drive: usize) {
+        if let Some((slot, slot_drive)) = self.disk_unit_target(drive)
+            && let Some(tvc) = self.tvc_mut()
+        {
+            tvc.eject_disk(slot, slot_drive);
+        }
         self.loaded_disk[drive] = None;
         self.loaded_disk_file_name[drive] = None;
         #[cfg(target_arch = "wasm32")]
@@ -1588,16 +1680,6 @@ impl Emu {
     /// Number of disk units provided by the configured HBF cards.
     pub fn disk_unit_count(&self) -> usize {
         (self.machine_type.slots_with(ExpansionCard::VtDos12).len() * 2).min(MAX_DISK_UNITS)
-    }
-
-    /// Menu label for a disk unit: `A:`/`B:`, prefixed by the slot when
-    /// more than one HBF card is configured.
-    pub fn disk_unit_label(&self, unit: usize) -> String {
-        let drive = if unit % 2 == 0 { "A:" } else { "B:" };
-        match self.disk_unit_target(unit) {
-            Some((slot, _)) if self.disk_unit_count() > 2 => format!("ex{slot} {drive}"),
-            _ => drive.to_string(),
-        }
     }
 
     fn load_disk_unit(
@@ -1632,10 +1714,14 @@ impl Emu {
     }
 
     pub fn clear_disk_dirty(&mut self, drive: usize) {
+        self.set_disk_dirty(drive, false);
+    }
+
+    fn set_disk_dirty(&mut self, drive: usize, dirty: bool) {
         if let Some((slot, drive)) = self.disk_unit_target(drive)
             && let Some(tvc) = self.tvc_mut()
         {
-            tvc.clear_disk_dirty(slot, drive);
+            tvc.set_disk_dirty(slot, drive, dirty);
         }
     }
 
@@ -1690,35 +1776,6 @@ impl Emu {
         errors
     }
 
-    /// The CAS image to inject from a `.cas`, ZIP or `.tvt` file. From a
-    /// `.tvt` that is the inserted tape, it is the file at the tape's
-    /// position; otherwise the first file.
-    fn cas_to_inject(
-        &self,
-        file_name: &str,
-        data: &[u8],
-    ) -> Result<(String, Vec<u8>), Box<dyn std::error::Error>> {
-        if !file_name.to_lowercase().ends_with(".tvt") {
-            return unpack_cas_bytes(file_name, data);
-        }
-        let (files, _) = decode_files(&Tape::parse(data)?);
-        let position = self
-            .tape_player()
-            .filter(|_| {
-                self.loaded_tape_file_name.as_deref().is_some_and(|loaded| {
-                    Path::new(loaded).file_name() == Some(std::ffi::OsStr::new(file_name))
-                })
-            })
-            .map_or(0, TapePlayer::position);
-        let found = files
-            .iter()
-            .rev()
-            .find(|found| found.segment <= position)
-            .or(files.first())
-            .ok_or("no TVC file on the tape")?;
-        Ok((found.file.name_text(), found.file.to_cas()))
-    }
-
     /// Inserts a tape with PLAY pressed: on the TVC a `.tvt`, or a `.cas`
     /// or ZIP made into a tape; on the Zx82 and CPC a TZX, CDT, or TAP
     /// image. Callers that load from a file add it to the recent-tape list.
@@ -1735,8 +1792,15 @@ impl Emu {
         } else {
             Vec::new()
         };
+        // Changing the cassette releases REC, or what the motor is recording
+        // would go onto the new tape.
+        if let Some(tvc) = self.tvc_mut() {
+            tvc.bus.set_tape_record(false);
+            tvc.bus.take_tape_recordings();
+        }
         self.machine.insert_tape(tape);
         self.tape_image = Some(image);
+        self.tape_changed = false;
         self.loaded_tape = Some(name.to_string());
         Ok(())
     }
@@ -1770,6 +1834,7 @@ impl Emu {
         self.loaded_tape = None;
         self.loaded_tape_file_name = None;
         self.tape_image = None;
+        self.tape_changed = false;
         self.tape_files.clear();
     }
 
@@ -1799,6 +1864,7 @@ impl Emu {
         if on && self.tape_player().is_none() {
             self.machine.insert_tape(Tape::default());
             self.tape_image = Some(blank_tzx());
+            self.tape_changed = false;
             self.tape_files.clear();
             self.loaded_tape = Some("new tape.tvt".to_string());
             self.loaded_tape_file_name = None;
@@ -1812,6 +1878,31 @@ impl Emu {
     /// Whether REC is down.
     pub fn tape_recording(&self) -> bool {
         self.tvc().is_some_and(|tvc| tvc.bus.tape_recording())
+    }
+
+    /// Whether the inserted tape has recordings that are in no file.
+    pub fn tape_unsaved(&self) -> bool {
+        self.tape_player().is_some()
+            && (self.tape_changed
+                || self
+                    .tvc()
+                    .is_some_and(|tvc| tvc.bus.tape_has_new_recording()))
+    }
+
+    /// The tape image was saved, to `path` where there is one: that is the
+    /// file of a TVC tape from now on.
+    pub fn tape_saved(&mut self, path: Option<&Path>) {
+        self.tape_changed = false;
+        if let Some(path) = path
+            && self.system() == System::Tvc
+        {
+            let path_str = path.to_string_lossy().to_string();
+            if let Some(name) = path.file_name() {
+                self.loaded_tape = Some(name.to_string_lossy().into_owned());
+            }
+            self.loaded_tape_file_name = Some(path_str.clone());
+            self.add_recent_tape(path_str);
+        }
     }
 
     /// Writes the motor runs recorded since the last call onto the tape
@@ -1842,6 +1933,7 @@ impl Emu {
             player.seek_segment(position);
         }
         self.tape_image = Some(image);
+        self.tape_changed = true;
         // The tape no longer matches the file it came from.
         if let Some(name) = &self.loaded_tape
             && !name.to_lowercase().ends_with(".tvt")
@@ -1933,44 +2025,24 @@ impl Emu {
         self.loaded_tape_file_name = Some(name.to_string());
         #[cfg(target_arch = "wasm32")]
         {
-            let media = WasmRecentFile {
-                name: name.to_string(),
-                bytes: bytes.to_vec(),
-            };
-            self.loaded_tape_wasm = Some(media.clone());
-            self.loaded_tape_was_injected = false;
-            self.add_recent_tape_wasm(media.name, media.bytes);
+            self.add_recent_tape_wasm(name.to_string(), bytes.to_vec());
         }
         Ok(())
     }
 
+    /// Injects a tape image and leaves it as the inserted tape.
     pub fn inject_tape_bytes(
         &mut self,
         name: &str,
         bytes: &[u8],
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let (display_name, buf) = self.cas_to_inject(name, bytes)?;
-        if self
-            .tvc_mut()
-            .ok_or("tape injection is available only on TVC")?
-            .load_cas(&buf)
-        {
-            self.loaded_tape = Some(format!("{} (Injected)", display_name));
+        self.inject_and_insert(name, bytes)?;
+        if self.tape_player().is_some() {
             self.loaded_tape_file_name = Some(name.to_string());
-            #[cfg(target_arch = "wasm32")]
-            {
-                let media = WasmRecentFile {
-                    name: name.to_string(),
-                    bytes: bytes.to_vec(),
-                };
-                self.loaded_tape_wasm = Some(media.clone());
-                self.loaded_tape_was_injected = true;
-                self.add_recent_tape_wasm(media.name, media.bytes);
-            }
-            Ok(())
-        } else {
-            Err("Failed to inject CAS data into memory".into())
         }
+        #[cfg(target_arch = "wasm32")]
+        self.add_recent_tape_wasm(name.to_string(), bytes.to_vec());
+        Ok(())
     }
 
     pub fn insert_disk_bytes(
@@ -2120,9 +2192,7 @@ impl Emu {
         self.loaded_disk_file_name = Default::default();
         #[cfg(target_arch = "wasm32")]
         {
-            self.loaded_tape_wasm = None;
             self.loaded_disk_wasm = Default::default();
-            self.loaded_tape_was_injected = false;
         }
         self.finish_boot_to_prompt(fast_boot)
     }
@@ -2184,7 +2254,8 @@ impl Emu {
     /// The IDE's Run: injects a built CAS image and types `RUN`. With a
     /// `machine`, cold-boots it to the prompt first, keeping the inserted
     /// media; without one the program goes into the current machine, which
-    /// must be a TVC at the BASIC prompt.
+    /// must be a TVC at the BASIC prompt. The inserted tape stays: the
+    /// program may load from it.
     pub fn run_program(
         &mut self,
         name: &str,
@@ -2192,7 +2263,7 @@ impl Emu {
         machine: Option<MachineType>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.prepare_run(machine)?;
-        self.inject_tape_bytes(name, cas)?;
+        self.load_cas(&cas_to_inject(name, cas, 0)?)?;
         self.finish_gamebase_start("RUN\r");
         Ok(())
     }
@@ -2239,7 +2310,10 @@ impl Emu {
 
     fn prepare_run(&mut self, machine: Option<MachineType>) -> Result<(), String> {
         match machine {
-            Some(machine) => self.cold_boot_to_prompt(machine),
+            Some(machine) => {
+                self.check_unsaved_disks(&machine)?;
+                self.cold_boot_to_prompt(machine)
+            }
             None if self.tvc().is_none() => Err("Run without reset needs a TVC machine".into()),
             None => Ok(()),
         }
@@ -2269,6 +2343,30 @@ impl Emu {
     pub fn read_raw_bank(&self, bank: &str, addr: usize, len: usize) -> Option<Vec<u8>> {
         self.tvc()?.bus.mmu.read_raw_bank(bank, addr, len)
     }
+}
+
+/// The file a tape at `position` is in or past, else the first one.
+fn file_at(files: &[FoundFile], position: usize) -> Option<&FoundFile> {
+    files
+        .iter()
+        .rev()
+        .find(|found| found.segment <= position)
+        .or(files.first())
+}
+
+/// The CAS image to inject from a `.cas`, ZIP or `.tvt` file; from a `.tvt`
+/// the file at `position`.
+fn cas_to_inject(
+    file_name: &str,
+    data: &[u8],
+    position: usize,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    if !file_name.to_lowercase().ends_with(".tvt") {
+        return Ok(unpack_cas_bytes(file_name, data)?.1);
+    }
+    let (files, _) = decode_files(&Tape::parse(data)?);
+    let found = file_at(&files, position).ok_or("no TVC file on the tape")?;
+    Ok(found.file.to_cas())
 }
 
 fn load_zx82_rom(zx82: &mut Zx82) -> Result<(), String> {

@@ -441,6 +441,53 @@ fn save_records_onto_a_blank_tape_that_loads_back() {
     assert_eq!(load_next(&mut emu, 8), saved);
 }
 
+/// A recording is unsaved from its first edge until it is saved, also when
+/// the debugger goes back to an earlier frame.
+#[test]
+fn a_recording_is_unsaved_until_it_is_saved() {
+    let mut emu = tvc_at_prompt();
+    let earlier = emu.save_snapshot();
+    emu.set_tape_record(true);
+    assert!(!emu.tape_unsaved(), "a blank tape");
+    emu.type_text("10 PRINT 7\rSAVE \"REC\"\r");
+    let mut frames = 0;
+    while !emu.tape_unsaved() {
+        emu.tick();
+        frames += 1;
+        assert!(frames < 800);
+    }
+    assert!(emu.tape_files().is_empty(), "still being recorded");
+    run_frames(&mut emu, 800);
+    assert_eq!(emu.tape_files().len(), 1);
+    assert!(emu.tape_unsaved());
+
+    emu.restore_debug_snapshot(&earlier).unwrap();
+    assert!(emu.tape_player().is_some() && emu.tape_unsaved());
+
+    emu.tape_saved(Some(std::path::Path::new("/tapes/mine.tvt")));
+    assert!(!emu.tape_unsaved());
+    assert_eq!(emu.loaded_tape.as_deref(), Some("mine.tvt"));
+    assert_eq!(emu.recent_tapes, ["/tapes/mine.tvt"]);
+}
+
+/// The motor keeps running when the cassette is changed, but not onto the new
+/// tape.
+#[test]
+fn a_new_tape_is_not_recorded_over() {
+    let mut emu = tvc_at_prompt();
+    emu.set_tape_record(true);
+    emu.type_text("10 PRINT 7\rSAVE \"REC\"\r");
+    while !emu.tape_unsaved() {
+        emu.tick();
+    }
+    let image = encode_tzx(&[program("10 PRINT 1\n")], None);
+    emu.insert_machine_tape("other.tvt", &image).unwrap();
+    assert!(!emu.tape_recording() && !emu.tape_unsaved());
+    run_frames(&mut emu, 800);
+    assert_eq!(emu.tape_image(), Some(&image[..]));
+    assert!(!emu.tape_unsaved());
+}
+
 /// A buffered file written with REC down reads back with `INPUT#`.
 #[test]
 fn buffered_data_records_and_reads_back() {

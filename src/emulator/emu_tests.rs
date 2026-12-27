@@ -267,8 +267,7 @@ fn recent_tapes_are_filtered_by_system() {
 #[test]
 fn gamebase_cas_starts_from_clean_boot_and_queues_run() {
     let mut emu = Emu::new(MachineType::standard(false, RomVersion::V2_2, false));
-    let mut cas = vec![0; 145];
-    cas[0] = 0x11;
+    let cas = small_cas("10 PRINT 1\n");
 
     emu.start_gamebase_media_bytes("TEST.CAS", &cas).unwrap();
 
@@ -278,7 +277,7 @@ fn gamebase_cas_starts_from_clean_boot_and_queues_run() {
     );
     assert!(emu.running);
     assert_eq!(emu.typer.queued(), "RUN\r");
-    assert_eq!(emu.loaded_tape.as_deref(), Some("TEST.CAS (Injected)"));
+    assert_eq!(emu.loaded_tape.as_deref(), Some("TEST.CAS"));
 }
 
 #[test]
@@ -635,7 +634,6 @@ fn two_hbf_cards_get_separate_disk_units() {
     emu.load_roms();
     assert_eq!(emu.disk_unit_count(), 4);
     assert_eq!(emu.disk_unit_target(3), Some((2, 1)));
-    assert_eq!(emu.disk_unit_label(2), "ex2 A:");
     let disk = formatted_disk(DiskGeometry::TVC_360K);
     emu.insert_disk_bytes_drive(2, "second.dsk", &disk).unwrap();
     assert_eq!(emu.save_disk_bytes(2).unwrap(), disk);
@@ -1436,4 +1434,194 @@ fn screen_capture_reads_the_displayed_screen() {
             "line 0 is the first 64 bytes"
         );
     }
+}
+
+fn small_cas(source: &str) -> Vec<u8> {
+    crate::studio::build(&crate::files::MemoryRoot::new(), "x.bas", source)
+        .unwrap()
+        .cas
+}
+
+fn hbf_machine(slots: &[usize]) -> MachineType {
+    slots.iter().fold(
+        MachineType::standard(true, RomVersion::V1_2, false),
+        |machine, &slot| machine.with_slot(slot, Some(ExpansionCard::VtDos12)),
+    )
+}
+
+/// Writes one sector through the controller, as the TVC does.
+fn write_root_dir_sector(emu: &mut Emu, slot: usize) {
+    let hbf = emu
+        .tvc_mut()
+        .unwrap()
+        .bus
+        .extensions
+        .hbf_at_mut(slot)
+        .unwrap();
+    let fdc = hbf.get_fdc_mut();
+    fdc.write(4, 0x01);
+    fdc.write(1, 0);
+    fdc.write(2, 6);
+    fdc.write(0, 0xA0);
+    for byte in root_dir_sector_with_file() {
+        fdc.write(3, byte);
+    }
+}
+
+#[test]
+fn eject_empties_the_drive() {
+    let mut emu = Box::new(Emu::new(hbf_machine(&[0])));
+    emu.load_roms();
+    emu.insert_empty_disk_drive(0, DiskGeometry::TVC_360K)
+        .unwrap();
+    write_root_dir_sector(&mut emu, 0);
+    assert!(emu.disk_dirty(0));
+
+    emu.eject_disk(0);
+    assert!(emu.loaded_disk[0].is_none());
+    assert!(emu.save_disk_bytes(0).is_none(), "the drive is empty");
+    assert!(!emu.disk_dirty(0));
+}
+
+#[test]
+fn going_back_a_frame_keeps_the_disk_unsaved() {
+    let mut emu = Box::new(Emu::new(hbf_machine(&[0])));
+    emu.load_roms();
+    emu.insert_empty_disk_drive(0, DiskGeometry::TVC_360K)
+        .unwrap();
+    let earlier = emu.save_snapshot();
+    write_root_dir_sector(&mut emu, 0);
+    let written = emu.save_disk_bytes(0);
+
+    emu.restore_debug_snapshot(&earlier).unwrap();
+    assert_eq!(emu.save_disk_bytes(0), written);
+    assert!(emu.disk_dirty(0));
+}
+
+#[test]
+fn unsaved_disk_changes_survive_a_machine_change() {
+    let mut emu = Box::new(Emu::new(hbf_machine(&[0])));
+    emu.load_roms();
+    emu.insert_empty_disk_drive(1, DiskGeometry::TVC_720K)
+        .unwrap();
+    emu.insert_empty_disk_drive(0, DiskGeometry::TVC_360K)
+        .unwrap();
+    write_root_dir_sector(&mut emu, 0);
+    let written = emu.save_disk_bytes(0).unwrap();
+    let second = emu.save_disk_bytes(1).unwrap();
+    let name = emu.loaded_disk[0].clone();
+
+    let mut other_rom = emu.machine_type;
+    other_rom.rom_version = RomVersion::V2_2;
+    // The card moves to another slot in the second change.
+    for machine in [other_rom, hbf_machine(&[2])] {
+        assert!(emu.check_unsaved_disks(&machine).is_ok());
+        emu.reload(machine).unwrap();
+        assert_eq!(emu.save_disk_bytes(0).unwrap(), written);
+        assert_eq!(emu.save_disk_bytes(1).unwrap(), second);
+        assert_eq!(emu.loaded_disk[0], name);
+        assert!(emu.disk_dirty(0), "still to be saved");
+        assert!(!emu.disk_dirty(1));
+    }
+}
+
+#[test]
+fn disks_stay_with_their_slot() {
+    let first = formatted_disk(DiskGeometry::TVC_360K);
+    let second = formatted_disk(DiskGeometry::TVC_720K);
+    let mut emu = Box::new(Emu::new(hbf_machine(&[0, 2])));
+    emu.load_roms();
+    emu.insert_disk_bytes_drive(0, "first.dsk", &first).unwrap();
+    emu.insert_disk_bytes_drive(2, "second.dsk", &second)
+        .unwrap();
+
+    // Without the ex0 card, only its own disk goes.
+    let only_second = hbf_machine(&[2]);
+    assert_eq!(emu.disks_without_drive(&only_second), [0]);
+    emu.reload(only_second).unwrap();
+    assert_eq!(emu.loaded_disk[0].as_deref(), Some("second.dsk"));
+    assert_eq!(emu.save_disk_bytes(0).unwrap(), second);
+    assert!(emu.loaded_disk[1..].iter().all(Option::is_none));
+
+    // A card added before it does not take its disk.
+    emu.reload(hbf_machine(&[0, 2])).unwrap();
+    assert!(emu.save_disk_bytes(0).is_none());
+    assert_eq!(emu.loaded_disk[2].as_deref(), Some("second.dsk"));
+    assert_eq!(emu.save_disk_bytes(2).unwrap(), second);
+}
+
+#[test]
+fn losing_an_unsaved_disk_is_refused() {
+    let mut emu = Box::new(Emu::new(hbf_machine(&[0])));
+    emu.load_roms();
+    emu.insert_empty_disk_drive(0, DiskGeometry::TVC_360K)
+        .unwrap();
+    let no_card = hbf_machine(&[]);
+    assert!(
+        emu.check_unsaved_disks(&no_card).is_ok(),
+        "nothing written yet"
+    );
+    write_root_dir_sector(&mut emu, 0);
+    assert!(emu.check_unsaved_disks(&no_card).is_err());
+    assert_eq!(emu.unsaved_disks(&[0, 1]), [0]);
+
+    let cas = small_cas("10 PRINT 1\n");
+    assert!(emu.run_program("x.cas", &cas, Some(no_card)).is_err());
+    assert!(emu.save_disk_bytes(0).is_some(), "Run left the disk alone");
+}
+
+#[test]
+fn inject_leaves_its_tape_in_the_deck() {
+    let machine = hbf_machine(&[0]);
+    let mut emu = Box::new(Emu::new(machine));
+    emu.boot_to_prompt(machine).unwrap();
+    let active = emu.active_device();
+    let (one, two) = (small_cas("10 PRINT 1\n"), small_cas("20 PRINT 22\n"));
+    emu.play_tape_bytes("one.cas", &one).unwrap();
+    emu.inject_tape_bytes("two.cas", &two).unwrap();
+
+    assert_eq!(emu.loaded_tape.as_deref(), Some("two.cas"));
+    assert_eq!(emu.tape_files()[0].file.to_cas(), two);
+    assert_eq!(emu.active_device(), active, "the device does not change");
+    let program = emu.read_raw_bank("u0", 0x19EF, 8).unwrap();
+    assert_eq!(program, two[144..152]);
+
+    // The IDE's Run puts its program in memory only.
+    emu.run_program("built.cas", &one, None).unwrap();
+    assert_eq!(emu.loaded_tape.as_deref(), Some("two.cas"));
+    assert_eq!(emu.read_raw_bank("u0", 0x19EF, 8).unwrap(), one[144..152]);
+
+    // The tape goes along to another machine.
+    emu.reload(hbf_machine(&[])).unwrap();
+    assert_eq!(emu.loaded_tape.as_deref(), Some("two.cas"));
+    assert!(emu.can_inject_tape());
+
+    emu.eject_machine_tape();
+    assert!(!emu.can_inject_tape());
+    assert!(emu.inject_tape().is_err());
+}
+
+#[test]
+fn reboot_and_inject_starts_from_a_clean_prompt() {
+    let machine = hbf_machine(&[0]);
+    let mut emu = Box::new(Emu::new(machine));
+    emu.boot_to_prompt(machine).unwrap();
+    emu.set_fast_boot(false);
+    emu.insert_empty_disk_drive(0, DiskGeometry::TVC_360K)
+        .unwrap();
+    let cas = small_cas("10 POKE 12288,99\n");
+    emu.play_tape_bytes("poke.cas", &cas).unwrap();
+    emu.write_raw_bank("u0", 0x3000, b"OLD").unwrap();
+
+    emu.reboot_and_inject_tape().unwrap();
+    assert!(emu.running);
+    assert!(!emu.fast_boot(), "the setting is restored");
+    assert_ne!(emu.read_raw_bank("u0", 0x3000, 3).unwrap(), b"OLD");
+    assert!(emu.save_disk_bytes(0).is_some(), "the disk stays");
+    assert_eq!(emu.loaded_tape.as_deref(), Some("poke.cas"));
+    assert_eq!(emu.typer.queued(), "", "RUN is left to the user");
+
+    emu.type_text("RUN\r");
+    run_frames(&mut emu, 200);
+    assert_eq!(emu.read_raw_bank("u0", 0x3000, 1).unwrap(), [99]);
 }

@@ -5,22 +5,22 @@ gép-specifikációért lásd a [TVC Műszaki Referencia](tvc.md) dokumentumot.
 
 ## Tartalomjegyzék
 
-- [Projektarchitektúra](#project-architecture)
-- [Fordítási célok](#build-targets)
-- [Gép végrehajtás](#machine-execution)
-- [Videóemuláció](#video-emulation)
-- [Hangemuláció](#sound-emulation)
-- [Billentyűzetbemenet](#keyboard-input)
-- [Média kezelése](#media-handling)
-- [Parancssori BASIC-fordító](#command-line-basic-compiler)
-- [Parancssori CAS-konverter](#command-line-cas-converter)
-- [ROM betöltés és gyors rendszerindítás](#rom-loading-and-fast-boot)
-- [Pillanatkép formátum](#snapshot-format)
-- [Natív és webes felhasználói felület](#native-and-web-ui)
-- [Hibakereső](#debugger)
-- [ROM szimbólum adatbázis](#rom-symbol-database)
-- [Konfiguráció és perzisztencia](#configuration-and-persistence)
-- [Tesztelés és validáció](#testing-and-validation)
+- [Projektarchitektúra](#projektarchitektúra)
+- [Fordítási célok](#fordítási-célok)
+- [Gép végrehajtás](#gép-végrehajtás)
+- [Videóemuláció](#videóemuláció)
+- [Hangemuláció](#hangemuláció)
+- [Billentyűzetbemenet](#billentyűzetbemenet)
+- [Média kezelése](#média-kezelése)
+- [Parancssori BASIC-fordító](#parancssori-basic-fordító)
+- [Parancssori CAS-konverter](#parancssori-cas-konverter)
+- [ROM betöltés és gyors rendszerindítás](#rom-betöltés-és-gyors-rendszerindítás)
+- [Pillanatkép formátum](#pillanatkép-formátum)
+- [Natív és webes felhasználói felület](#natív-és-webes-felhasználói-felület)
+- [Hibakereső](#hibakereső)
+- [ROM szimbólum adatbázis](#rom-szimbólum-adatbázis)
+- [Konfiguráció és perzisztencia](#konfiguráció-és-perzisztencia)
+- [Tesztelés és validáció](#tesztelés-és-validáció)
 
 ## Projektarchitektúra
 
@@ -29,33 +29,33 @@ Az `rtvc` egy Rust library crate natív, fej nélküli, könnyűsúlyú WebAssem
 
 | Fájl | Felelősség |
 | --- | --- |
-| [src/z80.rs](../src/z80.rs) | Z80 végrehajtó mag |
-| [src/bus.rs](../src/bus.rs) | CPU busz trait és lapos teszt busz |
-| [src/mmu.rs](../src/mmu.rs) | TVC bankváltás és ROM elhelyezés |
+| [src/emulator/z80.rs](../src/emulator/z80.rs) | Z80 végrehajtó mag |
+| [src/emulator/bus.rs](../src/emulator/bus.rs) | CPU busz trait és lapos teszt busz |
+| [src/emulator/mmu.rs](../src/emulator/mmu.rs) | TVC bankváltás és ROM elhelyezés |
 | [src/emulator/crtc.rs](../src/emulator/crtc.rs) | közös 6845 CRTC számlálók és regiszterek (MC6845 és HD6845S változat) |
 | [src/emulator/tvc_vid.rs](../src/emulator/tvc_vid.rs) | TVC videójel-generátor, televízió-vevő, megjelenítők |
-| [src/tvc.rs](../src/tvc.rs) | TVC gép busz, időzítés, megszakítások, eszközök |
-| [src/zx82.rs](../src/zx82.rs) | kezdeti Spectrum 48K memória, ULA, képkocka időzítés és teljes képkockás megjelenítő |
-| [src/key.rs](../src/key.rs) | billentyűzetmátrix és host-billentyű adaptáció |
-| [src/sound.rs](../src/sound.rs) | hangosztó, időzítő, DAC, PCM generálás |
-| [src/cas.rs](../src/cas.rs) | CAS tároló kódolás és CAS-ból impulzus-intervallum konverzió |
+| [src/emulator/tvc.rs](../src/emulator/tvc.rs) | TVC gép busz, időzítés, megszakítások, eszközök |
+| [src/emulator/zx82.rs](../src/emulator/zx82.rs) | kezdeti Spectrum 48K memória, ULA, képkocka időzítés és teljes képkockás megjelenítő |
+| [src/emulator/key.rs](../src/emulator/key.rs) | billentyűzetmátrix és host-billentyű adaptáció |
+| [src/emulator/sound.rs](../src/emulator/sound.rs) | hangosztó, időzítő, DAC, PCM generálás |
+| [src/emulator/cas.rs](../src/emulator/cas.rs) | CAS tároló kódolás és CAS-ból impulzus-intervallum konverzió |
 | [src/emulator/basic.rs](../src/emulator/basic.rs) | TVC BASIC tokenizáló és visszafejtő |
-| [src/tape.rs](../src/tape.rs) | kazetta szállítás és jelmintavételezés |
+| [src/emulator/tape.rs](../src/emulator/tape.rs) | kazetta szállítás és jelmintavételezés |
 | [src/emulator/expansion.rs](../src/emulator/expansion.rs) | `SlotDevice` kártyafelület, `Card` enum, négyfoglalatos útválasztás és slot interruptok |
 | [src/emulator/hbf.rs](../src/emulator/hbf.rs) | HBF kártya memória és regiszterek |
 | [src/emulator/host_file.rs](../src/emulator/host_file.rs) | gazdagépes fájlkártya, portprotokoll, névleképezés és fájltárolók |
 | [roms/RTVC-HOSTFILE.asm](../roms/RTVC-HOSTFILE.asm) | a gazdagépes fájlkártya saját fejlesztésű `FILE` eszköz ROM-ja |
-| [src/fd1793.rs](../src/fd1793.rs) | FD1793 floppy vezérlő kétmeghajtós írási/olvasási támogatással |
-| [src/emu.rs](../src/emu.rs) | gépválasztás, média, futási állapot |
-| [src/machine.rs](../src/machine.rs) | explicit TVC/Zx82 gép határfelület és közös hibakereső műveletek |
-| [src/ui.rs](../src/ui.rs) | közös natív/teljes-webes egui alkalmazás |
-| [src/workspace.rs](../src/workspace.rs) | egyszerű/fejlesztői elrendezések |
-| [src/debug_ui.rs](../src/debug_ui.rs) | integrált hibakereső panelek |
-| [src/debugger.rs](../src/debugger.rs) | natív TCP hibakereső |
-| [src/snapshot.rs](../src/snapshot.rs) | általános chunk olvasó/író |
-| [src/tvc_snapshot.rs](../src/tvc_snapshot.rs) | TVC pillanatkép sorosítás |
-| [src/wasm.rs](../src/wasm.rs) | könnyűsúlyú és teljes-webes kötések |
-| [src/zx82_main.rs](../src/zx82_main.rs) | kísérleti natív/fej nélküli Zx82 futtató |
+| [src/emulator/fd1793.rs](../src/emulator/fd1793.rs) | FD1793 floppy vezérlő kétmeghajtós írási/olvasási támogatással |
+| [src/emulator/emu.rs](../src/emulator/emu.rs) | gépválasztás, média, futási állapot |
+| [src/emulator/machine.rs](../src/emulator/machine.rs) | explicit TVC/Zx82 gép határfelület és közös hibakereső műveletek |
+| [src/ui/ui.rs](../src/ui/ui.rs) | közös natív/teljes-webes egui alkalmazás |
+| [src/ui/workspace.rs](../src/ui/workspace.rs) | egyszerű/fejlesztői elrendezések |
+| [src/debugger/debug_ui.rs](../src/debugger/debug_ui.rs) | integrált hibakereső panelek |
+| [src/debugger/debugger.rs](../src/debugger/debugger.rs) | natív TCP hibakereső |
+| [src/emulator/snapshot.rs](../src/emulator/snapshot.rs) | általános chunk olvasó/író |
+| [src/emulator/tvc_snapshot.rs](../src/emulator/tvc_snapshot.rs) | TVC pillanatkép sorosítás |
+| [src/emulator/wasm.rs](../src/emulator/wasm.rs) | könnyűsúlyú és teljes-webes kötések |
+| [src/bin/zx82_main.rs](../src/bin/zx82_main.rs) | kísérleti natív/fej nélküli Zx82 futtató |
 
 A CPU csak a `CpuBus` interfészt látja. A `FakeBus` lapos memóriát biztosít a CPU
 tesztekhez; a `TvcBus` a valódi TVC memória és I/O viselkedést kínálja. Ez a Z80
@@ -219,9 +219,9 @@ A TVC `TapeInterface`-e a Zx82-höz és a CPC-hez hasonlóan `TapePlayer`-t
 tartalmaz. Ez lenyomott PLAY mellett játszik, amíg a `05H` port egyik
 motorbitje be van állítva; a `59H` port a szintjét olvassa. A
 `decode_files` a ROM olvasójához hasonlóan méri az éleket, ellenőrzi a
-blokkok CRC-jét, és megtalálja a szalagon a TVC-fájlokat. Így az Eszközök >
-Szalag menü listázni tudja őket: **Wind to** (tekerés egy fájlhoz vagy az
-elejére), **Extract file** (`.cas`-ként) és **Save tape as...** (`.tvt`). A
+blokkok CRC-jét, és megtalálja a szalagon a TVC-fájlokat. Így a Devices >
+Tape panel listázni tudja őket: egy kattintás a fájlhoz tekeri a szalagot, az
+**Extract** `.cas`-ként, a **Save as...** az egész szalagot `.tvt`-ként menti. A
 befecskendezés a szalagpozíción álló fájlt veszi. Egy `.tvt` behúzása
 betölti és elindítja az első fájlját (`LOAD ""`, `RUN`); a begépelt
 billentyűk megvárják, amíg a motor leáll.
@@ -236,8 +236,10 @@ egyetlen érvényes TVC-blokként dekódolhatók, különben a mért hosszúság
 `13H` impulzussorozat (`recording_to_tzx`, `splice_recording`,
 `TapeBlock::offset`). Utána a szalag a felvétel végére tekeredik. Ha nincs
 szalag, a Record üres szalagot tesz be („new tape.tvt”); a `.cas`-ból
-készült szalag neve `.tvt`-re változik. Lemezre csak a Save tape as... ír. A
-Stop, az Eject és a pillanatkép betöltése felengedi a REC-et. A REC
+készült szalag neve `.tvt`-re változik. Lemezre csak a Save as... ír. A
+Stop, az Eject, egy másik szalag behelyezése és a pillanatkép betöltése
+felengedi a REC-et. Ha a szalagon mentetlen felvétel, vagy egy lemezen mentetlen
+változás van, az rtvc rákérdez, mielőtt kiveszi vagy lecseréli. A REC
 lenyomása alatt az állapotsor `REC`-et mutat.
 
 A pillanatkép a motor és a kimenet állapotát és a szalagpozíciót menti, a
@@ -268,7 +270,9 @@ Az opcionális gyors befecskendezési útvonal egy emulátoros kényelmi funkci�
 6. visszaállítja az előző leképezést.
 
 Nem nulla CAS autostart bájt esetén a `-i` / `--inject` a befecskendezés után begépeli a `RUN`-t,
-ugyanúgy, mint a Gamebase. A Tape menü Inject művelete a promptnál hagy. Sok gépi kódú program
+ugyanúgy, mint a Gamebase. Az eszközpanel **Inject** gombja a promptnál hagy;
+a **Reboot + inject** előbb azonnali hidegindítással a BASIC promptig viszi a gépet. A befecskendezett
+fájl lesz a behelyezett kazetta, az aktív eszköz nem változik. Sok gépi kódú program
 tartalmaz egy kis BASIC betöltőt, amely a `0x1B00` közelében hív kódot.
 
 ### Floppy és archívumok
@@ -276,8 +280,8 @@ tartalmaz egy kis BASIC betöltőt, amely a `0x1B00` közelében hív kódot.
 A DSK bájtok egy HBF kártya A: (0) és B: (1) meghajtóihoz csatlakoztathatók.
 Több HBF kártya esetén az `Emu` kártyánként két lemezegységet számoz slot
 sorrendben: a 0. és 1. egység az első kártya A: és B: meghajtója, a 2. és 3. a
-másodiké, és így tovább. A Lemez menü és az állapotsor ilyenkor `ex<slot> A:`
-formában nevezi meg az egységeket. A lemez
+másodiké, és így tovább. Az eszközpanel és az állapotsor minden
+kártyát a saját A: és B: meghajtójával mutat. A lemez
 modell FAT12 boot szektor geometriát elemez, és támogatja a mellékelt szoftverek által
 igényelt vezérlő útvonalakat, beleértve a visszaállítást, keresést, befelé léptetést, kifelé léptetést,
 szektor olvasást, szektor írást, cím olvasást és kényszerített megszakítást. Az FD1793 viselkedés
@@ -288,12 +292,18 @@ boot szektora nem tartalmazza a PC-s `55 AA` aláírást, és a későbbi BPB b�
 kódra használja fel.
 
 A parancssor legfeljebb két `-d` argumentumot fogad el: az elsőt az A: meghajtóra, a
-másodikat a B: meghajtóra csatlakoztatja. A Lemez menü meghajtónként Megnyitás, Új 360K lemez,
-Új 720K lemez, Mentés és Kivétel alműveleteket kínál az A: és B: meghajtókhoz.
+másodikat a B: meghajtóra csatlakoztatja. Az eszközpanelen meghajtónként az **Open file...**,
+**New 360K**, **New 720K**, **Save as...** és **Eject** gomb érhető el.
 Az új lemezek TVC-kompatibilis boot szektor bájtokkal rendelkező FAT12 lemezképekként formázódnak.
 A meglévő host elérési útról betöltött natív `.dsk` fájlok automatikusan visszaíródnak
 az emulált szektor írások után. A böngészőből betöltött lemezek, ZIP tagok
-és a nem mentett üres lemezek memóriában maradnak, amíg a felhasználó a Lemez mentése lehetőséget nem választja.
+és a nem mentett üres lemezek memóriában maradnak, amíg a felhasználó a **Save as...** gombbal el nem menti őket.
+Az Eject kiüríti a meghajtót; nem mentett változásnál előbb rákérdez.
+
+Gépváltáskor a lemezek és a kazetta a memóriabeli állapotukban, a nem mentett változásokkal együtt
+kerülnek át. A lemezek a saját bővítőhelyükön maradnak; a kivett VT-DOS kártya lemezei az ugyanakkor
+betett kártyába kerülnek, ilyen híján a gép kiadja őket. A Machine settings ablak rákérdez,
+ha a váltás nem mentett lemezt adna ki; az IDE Run parancsa nem hajtja végre.
 
 A natív fordítások képesek ZIP archívumokat megnyitni és rekurzívan kiválasztani a CAS vagy DSK tagokat.
 A könnyűsúlyú WASM mag nem tartalmaz zip támogatást.
@@ -382,7 +392,7 @@ meghaladó programokat; a határ a lezáróbájtot is tartalmazza. A futásidej�
 foglalások és a gép memóriabeállításai kisebb programot tehetnek szükségessé.
 
 A memóriabeli sorformátumot és a tokenizálási szabályokat a
-[basic.md](basic.md#tokenizalt-programformatum) ismerteti.
+[basic.md](basic.md#tokenizált-programformátum) ismerteti.
 
 ## Parancssori CAS-konverter
 
@@ -480,7 +490,7 @@ A `cargo xtask bundle-web-full` a teljes webes felhasználói felületet építi
 
 ### Módok és panelek
 
-Az Egyszerű mód a 4:3-as TVC képernyőt mutatja. A Fejlesztői mód az `egui_dock`-ot használja; az
+A Play nézet a 4:3-as TVC képernyőt mutatja. A Developer nézet az `egui_dock`-ot használja; az
 alapértelmezett elrendezés a Képernyőt az I/O Napló fölé helyezi.
 
 A Hibakereső Elrendezés megnyitja a CPU, Disassembly, Memória, Töréspontok, ROM Szimbólumok,
@@ -563,16 +573,22 @@ pedig egy konstans címeltolásra.
 
 ## Konfiguráció és perzisztencia
 
-A Gép menü Preset almenüje öt TVC előbeállítást tart meg: 64K+ BASIC 1.2 vagy
-2.2, a HBF kártyával a 0. bővítőhelyen, és a három kártya nélküli gépet (64K
-1.2, 64K+ 1.2, 64K+ 2.2). Az alatta lévő sorok a memóriát (64K vagy 64K+) és a
-rendszer-ROM párt (BASIC 1.2 vagy 2.2, a SYS és az EXTH együtt) írják felül; a
-Cartridge almenü a programmodult (`roms/*.crt` vagy üres), az Expansion almenü
-pedig a négy bővítőcsatlakozó mindegyikére külön a benne lévő kártyát
-választja: nincs, VT-DOS 1.2 HBF kártya vagy gazdagépes fájlkártya. Több HBF kártya is lehet. Az `ex0` hely az `0x10-0x1F` I/O
-tartomány, a CH1 csatlakozó.
+A **Machine > Machine settings...** ablak (az állapotsorban a gép nevére
+kattintva is megnyílik) fogja össze mindazt, amihez újraindítás kell. A Preset
+öt TVC előbeállítást kínál: 64K+ BASIC 1.2 vagy 2.2, a HBF kártyával a 0.
+bővítőhelyen, és három kártya nélküli gépet (64K 1.2, 64K+ 1.2, 64K+ 2.2). Az
+alatta lévő sorok külön állítják a memóriát (64K vagy 64K+), a rendszer-ROM
+párt (BASIC 1.2 vagy 2.2, a SYS és az EXTH együtt), a programmodult
+(`roms/*.crt` vagy üres), a négy bővítőcsatlakozó kártyáját (nincs, VT-DOS 1.2
+HBF kártya vagy gazdagépes fájlkártya) és a reset után beállított eszközt. Több
+HBF kártya is lehet. Az `ex0` hely az `0x10-0x1F` I/O tartomány, a CH1
+csatlakozó.
 
-Amíg a gép egy előbeállításnak megfelel, az marad kijelölve. Minden más
+A **Save and reboot** az összes módosítást egyetlen újraindítással érvényesíti,
+a Cancel és az Escape elveti. Az ablak előre kiírja, melyik lemez kerül ki a
+gépből; ha azon mentetlen változás van, mentés előtt rákérdez.
+
+Amíg a gép egy előbeállításnak megfelel, az állapotsor annak a nevét mutatja. Minden más
 összeállítás az azonosítójával jelenik meg, például
 `64k,tvc12,ex1:vtdos12,cart:pack_man`. Az azonosító vesszővel tagolt: modell
 (`64k` vagy `64kplus`), BASIC ROM (`tvc12` vagy `tvc22`), majd minden kártya
@@ -580,7 +596,7 @@ egy `ex<slot>:<kártya>` mezőt ad hozzá (`vtdos12` vagy `hostfile`), a modul
 pedig `cart:<név>` mezőt. Ugyanez a `machine_type` az `rtvc.toml`-ban és a
 `--machine` értéke. A 0.8.11-ig használt `+`-os azonosítókat
 (`64k+tvc12+ex0:vtdos12`, ahol a `64k+` a modell) továbbra is beolvassa. Az `rtvc.toml` a gépazonosító
-mellett a `host_file_dir` (natív mappa) és a `default_device` (a reset után
+mellett a `root_dir` (natív gyökérmappa) és a `default_device` (a reset után
 beállított betöltő-mentő eszköz: `auto`, `tape` vagy `ex<n>`; a régi
 `host_file_default` kulcsot átalakítja) kulcsot is tárolja. A programmodul 16 KiB-os `.crt` fájl
 a `roms/` könyvtárban. A BASIC automatikusan elindítja azt a modult, amelynek

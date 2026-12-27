@@ -204,23 +204,29 @@ app can save compressed `.rtvcsnap.zip` files, load `.rtvcsnap` or
 
 On the TVC, **Devices > Tape** opens `.cas`, `.zip` and `.tvt` files. A `.tvt`
 holds several files, as a cassette does; `.cas` files and the `.cas` files of
-a ZIP become one tape. **Wind to** moves the tape to a file, **Extract file**
-saves one as `.cas`, and **Save tape as...** saves the tape as `.tvt`.
+a ZIP become one tape. Under **On this tape**, a click winds
+to a file and **Extract** saves it as `.cas`; **Save as...** saves the tape as
+`.tvt`. **Inject** writes the program into memory, and **Reboot + inject**
+boots to the BASIC prompt first.
 
 **Record** presses REC and PLAY: `SAVE` and `OPEN OUTPUT` write onto the tape
 at its position and record over what follows (with no tape in, a blank one
-goes in). Save the tape with **Save tape as...** afterwards.
+goes in). Save the tape with **Save as...** afterwards; rtvc asks
+before an unsaved recording or disk is ejected or replaced, but not when you
+quit.
 
 ### Host files
 
 The **Host files** expansion card loads and saves programs in a folder on your
-computer instead of on tape. In **Machine > Expansion**, pick an empty slot
-(for example `ex1`) and choose **Host files**. The machine id then
-contains `+ex1:hostfile`. The card makes itself the LOAD/SAVE device at
+computer instead of on tape. In **Machine > Machine settings...**,
+set an empty slot (for example `ex1`) to **Host files** and press **Save and
+reboot**. The machine id then
+contains `ex1:hostfile`. The card makes itself the LOAD/SAVE device at
 boot, so BASIC's `LOAD "NAME"` and `SAVE "NAME"` and the other cassette
-commands use the folder instead of the tape. The **Devices** menu and the
-status bar show which device is active and switch between Tape, VT-DOS and
-the folder; **Make default after reset** keeps the choice across resets:
+commands use the folder instead of the tape. The **Devices** panel, which
+the status bar opens too, shows which device is active and switches between
+Tape, VT-DOS and the folder; **Device after reset** in **Machine settings...**
+keeps the choice across resets:
 
 - `SAVE "HELLO"` writes `hello.cas`, a normal CAS image that also loads as a
   tape.
@@ -230,12 +236,13 @@ the folder; **Make default after reset** keeps the choice across resets:
   stored without the 128-byte CAS container block.
 
 The card serves one folder inside the rtvc root folder (`~/Documents/rtvc`
-by default, changed with **Choose root folder...** in the same submenu): the
+by default, changed with **Choose root folder...** at the card's
+entry in the **Devices** panel): the
 open IDE project's folder, or `A` when no project is open. A leading `A:` or
 `B:` in a name is ignored. A folder saved with an older version (`files/`,
 or the folder in `host_file_dir`) is still used when no project is open.
 The browser version stores the files in the browser and offers **Upload
-file...** and **Download** in the Expansion submenu. A changed default-device
+file...** and **Download** in the same entry. A changed default-device
 setting applies after reset.
 
 ### IDE and projects
@@ -348,11 +355,8 @@ case-insensitive and treats Hungarian accented vowels as their unaccented
 equivalents; press Escape to close the dialog. The web emulator can also open
 local CAS, DSK, ZIP, and snapshot files. CAS, DSK, or ZIP files placed in
 `docs/bundled/` before running `cargo xtask bundle-web-full docs` are shipped
-with the web build and listed in its Tape and Disk menus; prefer ZIP so large
-disk images are committed compressed. Add `?run=<file>` to the page URL to
-start a game straight away, for example `index.html?run=lasersqd_tvc.zip`;
-`<file>` can be a bundled name, a path relative to the page, or a URL on a
-server that allows cross-origin requests. On phones and tablets the web
+with the web build and listed in its **Devices** panel; prefer ZIP so large
+disk images are committed compressed. On phones and tablets the web
 emulator shows an on-screen joystick (D-pad, Fire, Acc) that can be hidden
 with the joystick button, and Bluetooth or USB gamepads work in both web
 builds (press a button to wake one up); `?joy=9` moves them to the second
@@ -364,6 +368,35 @@ title automatically boots a clean TVC 1.2 VT-DOS machine to the BASIC prompt,
 attaches or injects its media, and types `RUN` for CAS or `LOAD "*"` for DSK.
 Dragging a CAS, DSK, or ZIP onto the emulator window starts it the same way;
 dropped snapshots load directly.
+
+### Linking to a program
+
+Add `?run=<file>` to the web emulator's address to make a link that starts a
+program as soon as the page opens:
+
+```text
+https://teki.one/rtvc/?run=https://example.com/mygame.cas
+https://teki.one/rtvc/?run=https://example.com/mydisk.dsk
+```
+
+`<file>` can be a URL, a path relative to the page, or the name of a file
+bundled with the web build (`?run=lasersqd_tvc.zip`). What happens depends on
+its type:
+
+- `.cas`: loaded into memory and started with `RUN`.
+- `.dsk`: attached to drive A: and started with `LOAD "*"`.
+- `.zip`: the first `.rtvcsnap` in it is used, otherwise the first `.cas` or
+  `.dsk`.
+- `.rtvcsnap`, `.z80`: the saved state is restored directly.
+
+A file on another site must be served over `https`, and its server must allow
+cross-origin requests (the `Access-Control-Allow-Origin` header), otherwise
+the browser blocks the download. `raw.githubusercontent.com` links work;
+GitHub release downloads usually do not.
+
+If the file's URL contains `&`, `#`, `+`, `%` or spaces, URL-encode it, for
+example with `encodeURIComponent(fileUrl)` in JavaScript. For Gamebase titles,
+the details pane shows a ready-made `Web:` link.
 
 ## Developer Notes
 
