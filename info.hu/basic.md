@@ -312,7 +312,7 @@ A$ = INKEY$
 ```
 
 A legutóbb lenyomott, még be nem olvasott billentyű karakterét adja
-egykarakteres stringként, vagy `""`-t, ha nincs karakter. Az `INPUT-tól
+egykarakteres stringként, vagy `""`-t, ha nincs karakter. Az `INPUT`-tól
 eltérően nem vár, nem jelzi ki a karaktert, és minden kódot (0–255) elfogad.
 
 ### GET
@@ -475,7 +475,8 @@ Grafikus üzemmód kiválasztása. Az `üzemmód` a színek száma (2, 4 vagy 16
 | 16 színű | 16 | 128 | 240 |
 
 Alapértelmezés a 4 színű mód. A képernyő 24 sorból áll. Új üzemmód
-beállításakor a színek alaphelyzetbe állnak és a képernyő törlődik.
+beállításakor a színek alaphelyzetbe állnak és a képernyő törlődik. Színek csak
+színes tévén vagy monitoron látszanak, máskülönben szürke árnyalatok.
 
 ### PLOT
 
@@ -646,6 +647,13 @@ eredmény = USR(cím [, param])
 Gépi kódú szubrutin hívása a megadott címen. `param` a HL regiszterpárba
 kerül a hívás előtt. Az eredmény a HL regiszterpár végső tartalma előjeles
 egészként értelmezve.
+
+A Z80 verme a programszöveg alatt van: a ROM az SP-t `16ACH`-ra állítja, és a
+rutin hidegen indított BASIC 1.2 gépen `1698H` körüli SP-vel indul. A program
+vége és a `HIMEM` közötti RAM felülírása ezért nem bántja a vermet és a
+rendszerváltozókat. A BASIC-be visszatérő rutin nem írhatja felül a
+programszöveget és az utána következő változóterületet, mert a BASIC oda
+tárolja az eredményt.
 
 ---
 

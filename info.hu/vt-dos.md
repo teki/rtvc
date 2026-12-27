@@ -95,6 +95,11 @@ SAVE"PROG1"           ' mentés PROG1.CAS néven az aktuális meghajtóra
 SAVE"B:\KONY\PROG1"  ' mentés a B:\KONY\PROG1.CAS fájlba
 ```
 
+A lemezen a `.CAS` fájl egy 128 bájtos tárolóblokkal kezdődik, amelyet a
+VT-DOS ír, utána a kazettás bájtsorozat következik. Ugyanez a `.cas` formátum
+használatos a kazettaképekhez is; lásd
+[A CAS kazettaformátum](tvc.md#a-cas-kazettaformátum).
+
 ### Ellenőrzés
 
 ```basic
@@ -263,7 +268,8 @@ COPY forrás [/A] [/H] [cél [/A] [/T]]
 
 `forrás` és `cél` lehet `filespec` vagy `device`. `/A` ASCII mód (CTRL-Z-ig
 olvas/ír). `/H` rejtett fájlokat is figyelembe vesz. `/T` az aktuális
-dátumot/időt használja a célfájlnál.
+dátumot/időt használja a célfájlnál, a forrásfájl időbélyegének átvétele
+helyett.
 
 Példák:
 ```

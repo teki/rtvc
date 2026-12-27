@@ -1318,6 +1318,11 @@ a zero-fill and skips the firmware boot screen while preserving the calling
 contract expected by BASIC. Patches are applied only when both filename and
 original bytes match, and disabling the option restores the original bytes.
 
+| ROM | RAM-clear routine | Boot screen skip |
+| --- | --- | --- |
+| `TVC12_D4.64K` | offset `0x0348` | offset `0x1A19`: `11 15` becomes `18 5C` |
+| `TVC22_D6.64K` | offset `0x0357` | offset `0x0F21`: `20 73` (`JR NZ`) becomes `18 73` (`JR`) |
+
 Fast boot also warps cold boots: after power-on, and after a reset that boots
 cold, frames run back to back (as tape warp does, `Emu::warp_active`) until
 the CPU sits in the BASIC ROM's keyboard wait loop (`KB_CHIN_WAIT`: sys

@@ -78,6 +78,7 @@ megjeleníteni:
 | --- | --- | --- |
 | `rtvc-dsk` | TVC FAT12 lemezképek létrehozása, vizsgálata és módosítása. | `rtvc-dsk dir lemez.dsk` |
 | `rtvc-asm` | Kis Z80 források fordítása TOML, CAS vagy nyers bináris formátumba. | `rtvc-asm --format cas demo.asm -o demo.cas` |
+| `rtvc-c80` | (Kísérleti, fejlesztés alatt.) C80 források vagy projektleíró fordítása assemblyre, `rtvc-asm-v1` szegmensekre vagy nyers bináris formátumba. | `rtvc-c80 build main.c80 --origin 0x8000 --emit-asm out.asm` |
 | `rtvc-basic` | Számozott TVC BASIC forrás fordítása CAS vagy nyers programbájtokká. | `rtvc-basic demo.bas -o demo.cas` |
 | `rtvc-tocas` | `.bas`, `.asm` és `rtvc-asm-v1` TOML források fordítása melléjük írt `.cas` fájlokká. | `rtvc-tocas demo.bas helper.asm program.toml` |
 | `rtvc-disasm` | Bináris vagy ROM-adatok visszafordítása újra lefordítható assembly forrássá. | `rtvc-disasm --origin C000H rom.bin -o rom.asm` |
@@ -178,7 +179,7 @@ alkalmazás tud tömörített `.rtvcsnap.zip` fájlokat menteni, `.rtvcsnap` és
 
 ### Szalagok
 
-TVC-n az **Devices > Tape** panel `.cas`, `.zip` és `.tvt` fájlokat nyit meg.
+TVC-n a **Devices > Tape** panel `.cas`, `.zip` és `.tvt` fájlokat nyit meg.
 A `.tvt` egy kazettához hasonlóan több fájlt tartalmaz; a `.cas` fájlokból és
 egy ZIP `.cas` fájljaiból egy szalag lesz. Az **On this tape**
 listában egy kattintás a fájlhoz tekeri a szalagot, az **Extract** `.cas`-ként
@@ -337,7 +338,10 @@ a képernyőképek és a kiválasztott játékarchívum igény szerint töltődi
 névszűrő nem érzékeny a kis- és nagybetűkre, a magyar ékezetes magánhangzókat
 pedig az ékezet nélküli megfelelőikkel azonosként kezeli; az ablak az Escape
 billentyűvel zárható be. A webes emulátor helyi CAS, DSK, ZIP és snapshot
-fájlokat is meg tud nyitni. Telefonon és táblagépen képernyős botkormány
+fájlokat is meg tud nyitni. A `docs/bundled/` könyvtárba tett CAS, DSK vagy
+ZIP fájlok a `cargo xtask bundle-web-full docs` futtatásakor bekerülnek a webes
+csomagba, és a **Devices** panelen jelennek meg; nagy lemezképekhez érdemes ZIP-et
+használni. Telefonon és táblagépen képernyős botkormány
 (iránykereszt, Fire, Acc) jelenik meg, amely a botkormány gombbal elrejthető,
 és mindkét webes változat kezeli a Bluetooth- vagy USB-játékvezérlőket is
 (egy gombnyomás után jelennek meg); a `?joy=9` URL-paraméter a második
@@ -417,18 +421,12 @@ A teljes fejlesztési munkafolyamathoz lásd:
 - [C80 tutorial (angol)](info/c80/tutorial.md) — fejlesztés alatt.
 - [rtvc assembler referencia](info.hu/assembler.md)
 - [Az rtvc implementációja és használata (angol)](info/rtvc.md)
-- [Részletes TVC hardverreferencia (angol)](info/tvc.md)
+- [TVC műszaki referencia](info.hu/tvc.md) — a gép részletes leírása
+  emulátorszerzőknek és alacsony szintű programozóknak: memória, I/O,
+  megszakítások, videó, hang, kazetta, csatlakozók és firmware.
 - [TVC BASIC referencia (magyar)](info.hu/basic.md)
 - [VT-DOS kompatibilis floppy diszkes rendszer (magyar)](info.hu/vt-dos.md)
 - [Snapshotformátum és webes csomagok (angol)](info/rtvc.md#snapshot-format)
-- [TVC gépmag](info.hu/tvc.md)
-- [Z80 CPU és busz (angol)](info/tvc.md#cpu-and-bus-conventions)
-- [Memóriakezelés (angol)](info/tvc.md#memory-map)
-- [Videorendszer (angol)](info/tvc.md#video-system)
-- [Hang (angol)](info/tvc.md#sound-and-timer)
-- [Billentyűzetmátrix (angol)](info/tvc.md#keyboard)
-- [Kazettatámogatás (angol)](info/tvc.md#cassette-interface)
-- [HBF floppy kártya és FD1793 vezérlő (angol)](info/tvc.md#hbf-floppy-interface)
 - [Socket hibakereső (angol)](info/rtvc.md#tcp-debugger)
 - [Könyvek](books/README.md): három klasszikus TVC-könyv a szkennelt
   oldalakkal összeolvasott, javított Markdown-kiadásban:
@@ -448,9 +446,9 @@ reprodukciót: géptípust, médiafájlt, snapshotot, a TVC-n beírt parancsot,
 valamint minden releváns port- vagy interruptnaplót.
 
 Kérjük, az emulátor viselkedését érintő változtatásokat ahol ésszerű, fedd le
-célzott tesztekkel, és frissítsd az `info/` dokumentációt, ha az
-alaparchitektúra, a snapshotformátum, a médiakezelés vagy a buildfolyamat
-változik.
+célzott tesztekkel, és frissítsd az `info/` dokumentációt, ha a TVC
+viselkedése, az alaparchitektúra, a snapshotformátum, a médiakezelés vagy a
+buildfolyamat változik.
 
 ## Köszönetnyilvánítás
 

@@ -360,7 +360,7 @@ LINE_END:
 
 - The condition is either one comparison between two expressions or a single
   expression that must be nonzero. Comparisons are `=` or `==`, `!=` or `<>`,
-  `<`, `<=`, `>`, and `>=`.
+  `<`, `<=`, `>`, and `>=`. `<<` and `>>` are shifts, not comparisons.
 - Assertions are checked in the second pass, after every symbol is defined, so
   they may refer to labels later in the source. `$` is the address of the
   `ASSERT` line.

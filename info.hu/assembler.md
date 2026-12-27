@@ -37,13 +37,17 @@ Segédforrás fordítása TOML formátumba:
 rtvc-asm --origin 8000H helper.asm -o helper.toml
 ```
 
-A `-` bemeneti útvonal a szabványos bemenetről olvas. A `-o` elhagyásakor a
-kimenet a szabványos kimenetre kerül.
+A `-` bemeneti útvonal a szabványos bemenetről olvas, a `-o` elhagyásakor pedig a
+kimenet a szabványos kimenetre kerül:
+
+```bash
+printf 'ORG 8000H\nSTART: NOP\n' | rtvc-asm --origin 7000H -
+```
 
 | Opció | Jelentés |
 | --- | --- |
 | `--origin <cím>` | Kezdő fordítási cím a forrásbeli `ORG` előtt; alapértéke `0`. |
-| `--format <toml\|cas\|bin>` | Kimeneti formátum; alapértéke `toml`. A `cas` egy összefüggő szegmenst vár: `BASIC_START` programot, vagy bármely `ORG` címet `1A3EH` és `BFFFH` között. A `bin` egy összefüggő szegmenst vár. |
+| `--format <toml\|cas\|bin>` | Kimeneti formátum; alapértéke `toml`. A `cas` egy összefüggő szegmenst vár: `BASIC_START` programot, vagy bármely `ORG` címet `1A3EH` és `BFFFH` között (lásd [Futtatható TVC BASIC programok](#futtatható-tvc-basic-programok)). A `bin` egy összefüggő szegmenst vár. |
 | `-d <NÉV=ÉRTÉK>`, `--define <NÉV=ÉRTÉK>` | Fordítás előtt lecseréli az assembly kódban lévő `%NÉV%` helyőrzőket. Többször is megadható; a hiányzó érték hiba. |
 | `--no-breakpoints` | Kihagyja a kimenetből a [`BREAK`](#töréspontok) jelöléseket. |
 | `--entry <szimbólum>` | `--format cas` esetén a címke, amelyre a másolórutin ugrik; alapértéke `START`, vagy az első bájt. |
@@ -102,7 +106,9 @@ Az `rtvc-disasm` az emulátor saját Z80 disassemblerét használja, és minden
 kiírt utasítást visszaellenőriz az `assemble_line()` függvénnyel. A nem
 támogatott vagy bemeneti határt átlépő alakok `DB` sorokká válnak, ezért a
 generált forrás bájtpontosan újrafordítható. A bemeneti tartományon belüli ugrás-
-és híváscélok `Lxxxx` címkét kapnak.
+és híváscélok `Lxxxx` címkét kapnak, akkor is, ha szándékosan egy
+utasítás közepére mutatnak. A címekhez rendelt megjegyzések közönséges
+pontosvesszős megjegyzések lesznek, és nem befolyásolják a visszafordítást.
 
 ### Hibakereső kliens
 
@@ -163,7 +169,7 @@ FILL:   LD B,C
 | Direktíva | Alak | Megjegyzés |
 | --- | --- | --- |
 | `ORG` | `ORG kifejezés[, név, leképezett-cím ...]` | Beállítja az aktuális címet; a név/cím párok tartós címleképezéseket definiálnak erről az eredetről. Több `ORG` több kimeneti szegmenst hoz létre. |
-| `BASIC_START` | `BASIC_START` | Tokenizált TVC BASIC autorun sort ír `19EFH` címre, `1A30H`-ig kitölt, és ott definiálja a `BASIC_START` címkét. |
+| `BASIC_START` | `BASIC_START` | Tokenizált TVC BASIC autorun sort ír `19EFH` címre, `1A30H`-ig kitölt, és ott definiálja a `BASIC_START` címkét, a `USR(6704)` által hívott első gépi kódú utasítás címét. |
 | `EQU` | `CÍMKE EQU kifejezés` vagy `CÍMKE: EQU kifejezés` | Konstans szimbólumot definiál. |
 | `DB`, `DEFB` | `DB érték[, érték...]` | Bájtokat, illetve ASCII szövegeket ír ki. |
 | `DW`, `DEFW` | `DW érték[, érték...]` | Little-endian 16 bites szavakat ír ki. |
@@ -424,7 +430,7 @@ GLYPH:  INCBIN "font.bin", 64*3, 64      ; 192-es eltolás, 64 bájt
   megjegyzést kezd. Minden sprite-hoz definiálja a `NÉV_W`, `NÉV_H`
   (képpont) és `NÉV_BW` (bájt soronként) konstansokat, majd a `NÉV:`
   címkét és soronként egy `DB` sort, a videóhardver bájtelrendezésében
-  ([tvc.md](tvc.md)). A névvel ellátott paletta `NÉV: DB` sor lesz a négy
+  ([tvc.md](tvc.md#videomód-0x06-port-0-1-bit)). A névvel ellátott paletta `NÉV: DB` sor lesz a négy
   palettaport-értékkel (`IxGxRxB`), amely közvetlenül kiírható a
   `60H`-`63H` portokra. A teljes bájtot ki nem töltő szélesség (8, 4 vagy 2
   képpont többszöröse kell), a tartományon kívüli képpont, a hibás
@@ -452,7 +458,8 @@ GLYPH:  INCBIN "font.bin", 64*3, 64      ; 192-es eltolás, 64 bájt
   száma) konstanst, majd a `NÉV:` címkét és lépésenként egy 4 bájtos
   bejegyzést (`DB időtartam,hangerő` és `DW pitch`), a végén `DB 0`. A
   szünet `0FFFH` pitch, 0 hangerő. A ROM akkor indítja a következő hangot,
-  amikor az előzőből egy ütem van hátra ([tvc.md](tvc.md)), ezért a
+  amikor az előzőből egy ütem van hátra
+  ([tvc.md](tvc.md#a-firmware-hangjai)), ezért a
   táblában minden lépés, amelyet másik követ, egy ütemmel hosszabb. A
   hibák a `.sfx` sorára mutatnak: `jump.sfx:3: volume must be 0-15`. Ez a
   rutin a ROM-on keresztül játssza le a táblát, és az utolsó hang
@@ -483,7 +490,8 @@ GLYPH:  INCBIN "font.bin", 64*3, 64      ; 192-es eltolás, 64 bájt
   Az első hang két megszakítás között indul, ezért legfeljebb egy ütemmel
   rövidebben szól, ahogy a BASIC `SOUND` utasításánál is.
 - Az `INCMUS "dal.mus"` egy `.mus` dalt ír ki (ezt a formátumot írja az IDE
-  zeneszerkesztője) az `engine=` által megnevezett lejátszó adataként. A
+  zeneszerkesztője, leírása:
+  [rtvc.md, angol](../info/rtvc.md#music-songs)) az `engine=` által megnevezett lejátszó adataként. A
   címkék a dal nevével kezdődnek (`song DAL` esetén `DAL`), csak
   effektusokat tartalmazó fájlnál a fájl nevével: `NÉV_ENGINE` (0 Tier 0,
   1 `3ch_adsr`), `NÉV_DATA` és `NÉV_SIZE` (az adatok első bájtja és
@@ -633,12 +641,15 @@ TABLE_PAGE  EQU HIGH(TABLE)        ; 0B0H
             OUT (60H+INDEX),A
 ```
 
+### Zárójelek és memóriaoperandusok
+
 Ha egy operandus teljes szövege egyetlen zárójeles csoport, az Z80
 memóriaoperandus: `LD A,(TABLE+4)` a `TABLE+4` címről tölt, az
 `OUT (60H+1),A` a `61H` portra ír. A csak zárójellel kezdődő és végződő
 operandus, például `(2+1)*(1+1)`, kifejezés. Zárójeles konstans közvetlen
 értékként `+` vagy `0+` előtaggal írható: `LD A,+(X+1)`. A direktíváknak
-(`DB`, `DW`, `EQU` stb.) nincs memóriaoperandusa.
+(`DB`, `DW`, `EQU` stb.) nincs memóriaoperandusa, ezért a `DB (X+1)*2` mindig
+kifejezés.
 
 A [struktúra](#struktúrák) mezője szám, így ugyanez a szabály érvényes: a
 `LD A,(SPRITE.X)` a mező eltolásával egyenlő címről tölt. Bázist kell
@@ -655,7 +666,8 @@ második menet minden szimbólum ismeretében értékel.
 ## Futtatható TVC BASIC programok
 
 Kis, automatikusan induló TVC BASIC programhoz `ORG` helyett `BASIC_START`
-használható:
+használható. A direktíva ugyanolyan egysoros indítóprogramot ír ki, mint
+amilyen a `TVBALL.CAS` fájlban van:
 
 ```asm
         BASIC_START
@@ -803,6 +815,17 @@ leképezéseket. A sima `TABLE` továbbra is `C100H`.
 
 A leképezésnevek egy assemblált modulon belül egyediek. Ismeretlen vagy
 ismételten definiált leképezés assemblerhibát okoz.
+
+A leképezett hivatkozás minden címkifejezésben használható: utasítások
+operandusában, valamint `EQU`, `DB` és `DW` értékekben is.
+
+A TVC BASIC 1.2 ROM-készlet szokásos leképezései:
+
+| Csip | Bankeltolás | Elsődleges CPU-kezdőcím | Másik CPU-cím |
+| --- | ---: | ---: | ---: |
+| `TVC12_D4.64K` | `0000H` | `C000H` | `0000H` |
+| `TVC12_D3.64K` | `2000H` | `E000H` | `2000H` |
+| `TVC12_D7.64K` | `0000H` | `E000H` | — |
 
 ## Tipikus munkafolyamat
 
