@@ -553,6 +553,11 @@ impl TvcBus {
         self.tape.is_recording()
     }
 
+    /// Whether the deck has recorded something that is not on the tape yet.
+    pub fn tape_has_new_recording(&self) -> bool {
+        self.tape.has_new_recording()
+    }
+
     /// The output edges of each motor run recorded since the last call.
     pub fn take_tape_recordings(&mut self) -> Vec<Vec<u64>> {
         self.tape.take_recordings()

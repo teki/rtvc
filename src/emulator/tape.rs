@@ -110,6 +110,15 @@ impl TapeInterface {
         self.record
     }
 
+    /// Whether a motor run is being recorded or waits to be taken.
+    pub(crate) fn has_new_recording(&self) -> bool {
+        !self.recordings.is_empty()
+            || self
+                .record_edges
+                .as_ref()
+                .is_some_and(|edges| !edges.is_empty())
+    }
+
     fn finish_recording(&mut self) {
         if let Some(edges) = self.record_edges.take()
             && !edges.is_empty()

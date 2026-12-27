@@ -179,7 +179,7 @@ Open issues and planned improvements for the TVC emulator.
 - [ ] Add UPM cartridge support.
 
 - [ ] Host file card: check where BASIC 2.2 keeps its card table, and test
-  the Devices menu's host folder options and the web upload and download
+  the device panel's host folder options and the web upload and download
   by hand.
 
 - [ ] TVC tapes: import WAV recordings of real tapes, and resume the tape

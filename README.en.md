@@ -204,12 +204,16 @@ app can save compressed `.rtvcsnap.zip` files, load `.rtvcsnap` or
 
 On the TVC, **Devices > Tape** opens `.cas`, `.zip` and `.tvt` files. A `.tvt`
 holds several files, as a cassette does; `.cas` files and the `.cas` files of
-a ZIP become one tape. **Wind to** moves the tape to a file, **Extract file**
-saves one as `.cas`, and **Save tape as...** saves the tape as `.tvt`.
+a ZIP become one tape. Under **On this tape**, a click winds
+to a file and **Extract** saves it as `.cas`; **Save as...** saves the tape as
+`.tvt`. **Inject** writes the program into memory, and **Reboot + inject**
+boots to the BASIC prompt first.
 
 **Record** presses REC and PLAY: `SAVE` and `OPEN OUTPUT` write onto the tape
 at its position and record over what follows (with no tape in, a blank one
-goes in). Save the tape with **Save tape as...** afterwards.
+goes in). Save the tape with **Save as...** afterwards; rtvc asks
+before an unsaved recording or disk is ejected or replaced, but not when you
+quit.
 
 ### Host files
 
@@ -219,9 +223,10 @@ set an empty slot (for example `ex1`) to **Host files** and press **Save and
 reboot**. The machine id then
 contains `+ex1:hostfile`. The card makes itself the LOAD/SAVE device at
 boot, so BASIC's `LOAD "NAME"` and `SAVE "NAME"` and the other cassette
-commands use the folder instead of the tape. The **Devices** menu and the
-status bar show which device is active and switch between Tape, VT-DOS and
-the folder; **Make default after reset** keeps the choice across resets:
+commands use the folder instead of the tape. The **Devices** panel, which
+the status bar opens too, shows which device is active and switches between
+Tape, VT-DOS and the folder; **Device after reset** in **Machine settings...**
+keeps the choice across resets:
 
 - `SAVE "HELLO"` writes `hello.cas`, a normal CAS image that also loads as a
   tape.
@@ -231,8 +236,8 @@ the folder; **Make default after reset** keeps the choice across resets:
   stored without the 128-byte CAS container block.
 
 The card serves one folder inside the rtvc root folder (`~/Documents/rtvc`
-by default, changed with **Choose root folder...** in the card's
-entry in the **Devices** menu): the
+by default, changed with **Choose root folder...** at the card's
+entry in the **Devices** panel): the
 open IDE project's folder, or `A` when no project is open. A leading `A:` or
 `B:` in a name is ignored. A folder saved with an older version (`files/`,
 or the folder in `host_file_dir`) is still used when no project is open.

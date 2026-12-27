@@ -178,15 +178,19 @@ alkalmazás tud tömörített `.rtvcsnap.zip` fájlokat menteni, `.rtvcsnap` és
 
 ### Szalagok
 
-TVC-n az **Eszközök > Tape** menü `.cas`, `.zip` és `.tvt` fájlokat nyit meg.
+TVC-n az **Devices > Tape** panel `.cas`, `.zip` és `.tvt` fájlokat nyit meg.
 A `.tvt` egy kazettához hasonlóan több fájlt tartalmaz; a `.cas` fájlokból és
-egy ZIP `.cas` fájljaiból egy szalag lesz. A **Wind to** egy fájlhoz tekeri a
-szalagot, az **Extract file** egy fájlt `.cas`-ként ment, a **Save tape
-as...** a szalagot `.tvt`-ként menti.
+egy ZIP `.cas` fájljaiból egy szalag lesz. Az **On this tape**
+listában egy kattintás a fájlhoz tekeri a szalagot, az **Extract** `.cas`-ként
+menti a fájlt, a **Save as...** pedig a szalagot `.tvt`-ként. Az **Inject**
+a memóriába írja a programot, a **Reboot + inject** előbb a BASIC promptig
+indítja újra a gépet.
 
 A **Record** lenyomja a REC és a PLAY gombot: a `SAVE` és az `OPEN OUTPUT` a
 szalag pozíciójától ír, és felülírja az utána következőket (ha nincs szalag,
-üres szalag kerül be). Utána a szalagot a **Save tape as...** menti el.
+üres szalag kerül be). Utána a szalagot a **Save as...** menti el. Az rtvc
+rákérdez, mielőtt egy mentetlen felvételt vagy lemezt kivesz vagy lecserél, de
+kilépéskor nem.
 
 ### Gazdagépes fájlok
 
@@ -197,9 +201,10 @@ files** kártyát, majd nyomd meg a **Save and reboot** gombot.
 A gépazonosítóban ekkor megjelenik a `+ex1:hostfile` rész. A kártya
 induláskor magát teszi meg betöltő-mentő eszköznek, így a BASIC `LOAD "NÉV"`
 és `SAVE "NÉV"` utasításai és a többi kazettás parancs a mappát használják a
-kazetta helyett. A **Devices** menü és az állapotsor mutatja, melyik eszköz
-az aktív, és ott lehet váltani a kazetta, a VT-DOS és a mappa között; a
-**Make default after reset** a választást reset után is megtartja:
+kazetta helyett. A **Devices** panel, amelyet az állapotsor is megnyit,
+mutatja, melyik eszköz az aktív, és ott lehet váltani a kazetta, a VT-DOS és a
+mappa között; a **Machine settings...** ablak **Device after reset** sora a
+választást reset után is megtartja:
 
 - `SAVE "HELLO"` a `hello.cas` fájlt írja, amely szabályos CAS kép, így
   kazettaként is betölthető.
@@ -209,7 +214,7 @@ az aktív, és ott lehet váltani a kazetta, a VT-DOS és a mappa között; a
   marad, és a fájl a 128 bájtos CAS-tárolóblokk nélkül kerül mentésre.
 
 A kártya egy mappát szolgál ki az rtvc gyökérmappájában (alapértelmezésben
-`~/Documents/rtvc`, a **Devices** menüben a kártya almenüjének
+`~/Documents/rtvc`, a **Devices** panelen a kártya
 **Choose root folder...** gombjával módosítható): a megnyitott IDE-projekt mappáját, projekt nélkül az
 `A` mappát. A név elején álló `A:` vagy `B:` figyelmen kívül marad. A korábbi
 változatok mappája (`files/`, vagy a `host_file_dir` beállítás) projekt

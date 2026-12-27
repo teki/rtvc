@@ -160,6 +160,8 @@ pub struct Ide {
     /// its mark belong to it.
     music_file: Option<String>,
     files_changed: bool,
+    /// A disk image to boot from, see [`Ide::take_boot_disk`].
+    boot_disk: Option<(String, Vec<u8>)>,
     /// The open project; Build and Run use its entry file.
     project: Option<Project>,
     /// A project folder to open when the pane is first drawn.
@@ -233,11 +235,10 @@ impl Ide {
         }
     }
 
-    /// The projects to open, for a menu outside the pane (Devices > host
-    /// folder). Returns whether the project changed.
+    /// The projects to open, for the device panel's host folder. Returns whether the project changed.
     pub fn draw_project_choices(&mut self, ui: &mut egui::Ui, emu: &mut Emu) -> bool {
         let place = Place::of(emu);
-        self.open_project_items(ui, &place);
+        self.open_project_items(ui, &place, false);
         let changed = self.sync_host_folder;
         self.sync(emu);
         changed
@@ -309,6 +310,12 @@ impl Ide {
     /// When the preview taken last reaches the speakers.
     pub fn sound_preview_started(&mut self, at: crate::sfx_editor::Instant) {
         self.sound.set_play_start(at);
+    }
+
+    /// The disk image that **Boot this disk** asked for, by name. The app
+    /// boots it, as that may replace an unsaved disk.
+    pub fn take_boot_disk(&mut self) -> Option<(String, Vec<u8>)> {
+        self.boot_disk.take()
     }
 
     pub fn take_files_changed(&mut self) -> bool {
@@ -680,7 +687,9 @@ impl Ide {
                 self.pane.new_project = Some((String::new(), Starter::Asm));
                 ui.close();
             }
-            ui.menu_button("Open project", |ui| self.open_project_items(ui, place));
+            ui.menu_button("Open project", |ui| {
+                self.open_project_items(ui, place, true)
+            });
             ui.menu_button("Open file", |ui| {
                 if let Some(path) = browse_menu(ui, place.store.as_ref(), "") {
                     self.open(place, path);
@@ -700,7 +709,9 @@ impl Ide {
     }
 
     /// The projects to open, and the folders that can be made one.
-    fn open_project_items(&mut self, ui: &mut egui::Ui, place: &Place) {
+    /// The projects to open. In a menu, a choice closes it; elsewhere
+    /// (`in_menu` false) nothing closes and no submenu opens.
+    fn open_project_items(&mut self, ui: &mut egui::Ui, place: &Place, in_menu: bool) {
         let store = place.store.as_ref();
         let projects = project::find_projects(store);
         if projects.is_empty() {
@@ -719,7 +730,8 @@ impl Ide {
         let folders = project::plain_folders(store);
         if !folders.is_empty() {
             ui.separator();
-            ui.menu_button("Make project from folder", |ui| {
+            let title = "Make project from folder";
+            let items = |ui: &mut egui::Ui| {
                 for folder in folders {
                     if ui
                         .button(format!("{folder}/"))
@@ -729,17 +741,19 @@ impl Ide {
                         chosen = Some(Project::make(store, &folder));
                     }
                 }
-            });
+            };
+            if in_menu {
+                ui.menu_button(title, items);
+            } else {
+                ui.collapsing(title, items);
+            }
+        }
+        if in_menu && chosen.is_some() {
+            ui.close();
         }
         match chosen {
-            Some(Ok(project)) => {
-                self.set_project(place, project);
-                ui.close();
-            }
-            Some(Err(err)) => {
-                self.pane.status = err;
-                ui.close();
-            }
+            Some(Ok(project)) => self.set_project(place, project),
+            Some(Err(err)) => self.pane.status = err,
             None => {}
         }
     }
@@ -784,17 +798,10 @@ impl Ide {
                     .clicked()
                 {
                     let name = files::file_name(&path).to_string();
-                    let result = place
-                        .store
-                        .read(&path)
-                        .map_err(|err| err.to_string())
-                        .and_then(|bytes| {
-                            emu.boot_disk(&name, &bytes).map_err(|err| err.to_string())
-                        });
-                    self.pane.status = match result {
-                        Ok(()) => format!("Booting {name}"),
-                        Err(err) => format!("Boot failed: {err}"),
-                    };
+                    match place.store.read(&path) {
+                        Ok(bytes) => self.boot_disk = Some((name, bytes)),
+                        Err(err) => self.pane.status = format!("Boot failed: {err}"),
+                    }
                     ui.close();
                 }
             }
@@ -829,7 +836,9 @@ impl Ide {
             if ui.button("New project...").clicked() {
                 self.pane.new_project = Some((String::new(), Starter::Asm));
             }
-            ui.menu_button("Open project", |ui| self.open_project_items(ui, place));
+            ui.menu_button("Open project", |ui| {
+                self.open_project_items(ui, place, true)
+            });
         });
     }
 

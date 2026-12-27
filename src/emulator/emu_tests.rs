@@ -1485,6 +1485,21 @@ fn eject_empties_the_drive() {
 }
 
 #[test]
+fn going_back_a_frame_keeps_the_disk_unsaved() {
+    let mut emu = Box::new(Emu::new(hbf_machine(&[0])));
+    emu.load_roms();
+    emu.insert_empty_disk_drive(0, DiskGeometry::TVC_360K)
+        .unwrap();
+    let earlier = emu.save_snapshot();
+    write_root_dir_sector(&mut emu, 0);
+    let written = emu.save_disk_bytes(0);
+
+    emu.restore_debug_snapshot(&earlier).unwrap();
+    assert_eq!(emu.save_disk_bytes(0), written);
+    assert!(emu.disk_dirty(0));
+}
+
+#[test]
 fn unsaved_disk_changes_survive_a_machine_change() {
     let mut emu = Box::new(Emu::new(hbf_machine(&[0])));
     emu.load_roms();

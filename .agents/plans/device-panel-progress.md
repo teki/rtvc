@@ -7,7 +7,11 @@ Plan: [device-panel.md](device-panel.md).
 - Step 1 (emulator fixes): done, not tried by hand in the window or a browser.
 - Step 2 (Machine settings dialog, short Machine menu): done, tried in the full
   web build; the native window was not tried by hand.
-- Steps 3-6: not started.
+- Step 3 (device panel): done, tried in the full web build at desktop and phone
+  size; the native window was not tried by hand.
+- Step 4 (host folder, narrow layout, unsaved media): done, tried in the full web
+  build; the native window was not tried by hand.
+- Step 5: not started, except the Machine button. Step 6: kept up with each step.
 
 ## Done in Step 1
 
@@ -37,21 +41,44 @@ Plan: [device-panel.md](device-panel.md).
 - The root folder chooser (native) and Upload/Download (web) moved to the host
   folder entry of the Devices menu.
 
-## Interim UI, to be replaced
+## Done in Step 3
 
-- The Devices menu has **Reboot + inject**. Eject asks about an unsaved disk in
-  a modal (`draw_disk_eject_prompt`), which the panel can keep instead of a
-  strip.
-- Run refuses a change that would lose an unsaved disk.
-- The Devices menu still has its own default-device items, beside the dialog's
-  Device after reset.
+- `src/ui/device_panel.rs` replaces `devices_menu.rs`. Free functions draw from
+  `&Emu` and return one `Action`; `apply_device_action` carries it out. The tests
+  click through them headless.
+- One popup id per button: with one id, the click that moves the panel from one
+  button to the other counts as a click outside and closes it.
+- `DevicePanel::order` freezes the order of the recent files while the panel is
+  open. Built-in files are left out of Recent.
+- `Emu::built_in_path` (native) and `built_in_file` (web) replace the use of
+  `selected_prog`, which the panel no longer touches.
+- The unsaved-disk question is drawn after the panel, which ignores clicks and
+  Escape while it is up.
+- In the Developer view a click in the panel releases the keyboard, as any click
+  outside the Screen pane does.
+
+## Done in Step 4
+
+- `src/ui/unsaved_media.rs`: `EmuApp::replace_media` takes the media a step
+  drops and the step as a closure, and asks first when needed. A dialog instead
+  of the planned strip, since a step can come from outside the panel.
+- A listed file is looked up before the question: saving adds a recent file,
+  which moves the indexes.
+- `Emu::tape_unsaved` also covers a recording under way. Inserting a tape
+  releases REC; before, the rest of the recording went onto the new tape.
+- `Save as...` makes the saved file the inserted tape (native), as for disks.
+- Going back in Frame History took the tape out and cleared the disks' dirty
+  flags. Now the media stay as they are.
+- The IDE's Run still refuses a machine change that would lose an unsaved disk.
 
 ## Notes
 
-- Replacing an unsaved disk or tape still does not ask (step 4).
+- Quitting, or leaving the web page, does not ask about unsaved media; that is
+  fine as it is (user's decision).
+- On the web a new disk is listed under Recent as the blank disk it was.
 - Changing to a machine without VT-DOS ejects saved disks too; before, their
   names were kept and they came back with the card.
 
 ## Next
 
-Step 3: the device panel.
+Step 5: the status bar shows one device, and the tape by its motor.

@@ -100,8 +100,10 @@ pub struct Emu {
     pub selected_prog: usize,
     pub loaded_tape: Option<String>,
     /// The inserted tape as an image file (TZX for the TVC, also when it was
-    /// built from a `.cas`), for Save tape as.
+    /// built from a `.cas`), for saving the tape.
     tape_image: Option<Vec<u8>>,
+    /// The tape image has recordings that are in no file.
+    tape_changed: bool,
     /// The TVC files found on the inserted tape.
     tape_files: Vec<FoundFile>,
     pub loaded_disk: [Option<String>; MAX_DISK_UNITS],
@@ -167,6 +169,7 @@ impl Emu {
             selected_prog: 0,
             loaded_tape: None,
             tape_image: None,
+            tape_changed: false,
             tape_files: Vec::new(),
             loaded_disk: Default::default(),
             loaded_tape_file_name: None,
@@ -906,12 +909,35 @@ impl Emu {
         self.clear_typed_text();
         self.release_timed_keys();
         self.machine.focus_change(false);
+        if self.tape_recording() {
+            self.set_tape_record(false);
+        }
+        // The media do not go back in time. A snapshot takes the tape out and
+        // marks the disks as saved, so put the tape back and mark them again.
+        let dirty: Vec<usize> = (0..MAX_DISK_UNITS)
+            .filter(|&unit| self.disk_dirty(unit))
+            .collect();
+        let position = self.tape_player().map(TapePlayer::position);
+        let tape = self
+            .tape_image()
+            .and_then(|image| Tape::parse(image).ok())
+            .zip(position);
         let tvc = self
             .machine
             .tvc_mut()
             .ok_or_else(|| "frame history is currently available only for TVC".to_string())?;
-        tvc.load_snapshot(data).map_err(|err| err.to_string())?;
+        let result = tvc.load_snapshot(data).map_err(|err| err.to_string());
         tvc.refresh_framebuffer_from_state();
+        if let Some((tape, position)) = tape {
+            self.machine.insert_tape(tape);
+            if let Some(player) = self.tape_player_mut() {
+                player.seek_segment(position);
+            }
+        }
+        for unit in dirty {
+            self.set_disk_dirty(unit, true);
+        }
+        result?;
         Ok(())
     }
 
@@ -1389,14 +1415,19 @@ impl Emu {
         self.scan_progs();
     }
 
-    /// Bytes of the selected bundled entry (web builds have no `progs/` dir).
+    /// The bundled file of a `progs` entry (web builds have no `progs/` dir).
     #[cfg(target_arch = "wasm32")]
-    fn selected_bundled_media(&self) -> Option<WasmRecentFile> {
-        let entry = self.progs.get(self.selected_prog)?;
+    pub fn built_in_file(&self, index: usize) -> Option<&WasmRecentFile> {
+        let entry = self.progs.get(index)?;
         self.bundled_media
             .iter()
             .find(|media| media.name == entry.file_name)
-            .cloned()
+    }
+
+    /// The path of a `progs` entry.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn built_in_path(&self, index: usize) -> Option<std::path::PathBuf> {
+        Some(data_dir("progs").join(&self.progs.get(index)?.file_name))
     }
 
     /// Whether the inserted tape has a TVC file to inject.
@@ -1450,7 +1481,7 @@ impl Emu {
             return;
         }
         #[cfg(target_arch = "wasm32")]
-        let result = match self.selected_bundled_media() {
+        let result = match self.built_in_file(self.selected_prog).cloned() {
             Some(media) => self.insert_disk_bytes_drive(0, &media.name, &media.bytes),
             None => return,
         };
@@ -1525,7 +1556,7 @@ impl Emu {
             return;
         }
         #[cfg(target_arch = "wasm32")]
-        let result = match self.selected_bundled_media() {
+        let result = match self.built_in_file(self.selected_prog).cloned() {
             Some(media) => self.play_tape_bytes(&media.name, &media.bytes),
             None => return,
         };
@@ -1762,8 +1793,15 @@ impl Emu {
         } else {
             Vec::new()
         };
+        // Changing the cassette releases REC, or what the motor is recording
+        // would go onto the new tape.
+        if let Some(tvc) = self.tvc_mut() {
+            tvc.bus.set_tape_record(false);
+            tvc.bus.take_tape_recordings();
+        }
         self.machine.insert_tape(tape);
         self.tape_image = Some(image);
+        self.tape_changed = false;
         self.loaded_tape = Some(name.to_string());
         Ok(())
     }
@@ -1797,6 +1835,7 @@ impl Emu {
         self.loaded_tape = None;
         self.loaded_tape_file_name = None;
         self.tape_image = None;
+        self.tape_changed = false;
         self.tape_files.clear();
     }
 
@@ -1826,6 +1865,7 @@ impl Emu {
         if on && self.tape_player().is_none() {
             self.machine.insert_tape(Tape::default());
             self.tape_image = Some(blank_tzx());
+            self.tape_changed = false;
             self.tape_files.clear();
             self.loaded_tape = Some("new tape.tvt".to_string());
             self.loaded_tape_file_name = None;
@@ -1839,6 +1879,31 @@ impl Emu {
     /// Whether REC is down.
     pub fn tape_recording(&self) -> bool {
         self.tvc().is_some_and(|tvc| tvc.bus.tape_recording())
+    }
+
+    /// Whether the inserted tape has recordings that are in no file.
+    pub fn tape_unsaved(&self) -> bool {
+        self.tape_player().is_some()
+            && (self.tape_changed
+                || self
+                    .tvc()
+                    .is_some_and(|tvc| tvc.bus.tape_has_new_recording()))
+    }
+
+    /// The tape image was saved, to `path` where there is one: that is the
+    /// file of a TVC tape from now on.
+    pub fn tape_saved(&mut self, path: Option<&Path>) {
+        self.tape_changed = false;
+        if let Some(path) = path
+            && self.system() == System::Tvc
+        {
+            let path_str = path.to_string_lossy().to_string();
+            if let Some(name) = path.file_name() {
+                self.loaded_tape = Some(name.to_string_lossy().into_owned());
+            }
+            self.loaded_tape_file_name = Some(path_str.clone());
+            self.add_recent_tape(path_str);
+        }
     }
 
     /// Writes the motor runs recorded since the last call onto the tape
@@ -1869,6 +1934,7 @@ impl Emu {
             player.seek_segment(position);
         }
         self.tape_image = Some(image);
+        self.tape_changed = true;
         // The tape no longer matches the file it came from.
         if let Some(name) = &self.loaded_tape
             && !name.to_lowercase().ends_with(".tvt")

@@ -55,8 +55,7 @@ nyúl ki belőle.
 | Böngésző | magában a böngészőben tárolva, csak ehhez az oldalhoz |
 
 Ha az asztali változatban másik mappát szeretnél, tegyél a gépbe egy **Host
-files** kártyát (lásd lent), és válaszd a **Devices** menüben a kártya
-almenüjének **Choose root folder...** pontját. A választott mappát az rtvc megjegyzi. Egyetlen
+files** kártyát (lásd lent), és válaszd a **Devices** panelen a kártya **Choose root folder...** pontját. A választott mappát az rtvc megjegyzi. Egyetlen
 futtatáshoz indítsd az rtvc-t a `--root-dir <mappa>` kapcsolóval; ezt a mappát
 nem jegyzi meg.
 
@@ -101,7 +100,7 @@ Megnyitott projektnél tehát a TVC-n kiadott `SAVE "TEST"` a projekt mappájáb
 írja a `test.cas` fájlt, a `LOAD "MAIN"` pedig betölti a Build által oda írt
 programot. A kis- és nagybetű nem számít. A kiterjesztéses név, például
 `SAVE "SCORES.DAT"`, ilyen nevű közönséges fájlként kerül a mappába. Az
-állapotsor és a **Devices** menü mutatja, melyik eszközt használja a `LOAD` és
+állapotsor és a **Devices** panel mutatja, melyik eszközt használja a `LOAD` és
 a `SAVE`, és itt lehet váltani a kazetta, egy lemezmeghajtó és a host mappa
 között.
 
@@ -123,7 +122,7 @@ video_model = "interleaved"                   # Machine > Video
 fast_boot = true                              # Machine > Fast boot
 warp_loading = false                          # teljes sebesség kazettatöltés közben
 root_dir = "/Users/te/Documents/rtvc"         # Choose root folder...
-default_device = "ex1"                        # Devices > Make default after reset
+default_device = "ex1"                        # Machine > Machine settings
 project = "hello"                             # a megnyitott projekt
 project_file = "hello/main.asm"               # az IDE-ben nyitott fájl
 run_full_screen = false                       # Run > Always run full screen
@@ -197,7 +196,7 @@ Bizonyos dolgokat a TVC éppen használ, ezeket a fájlkezelő védi:
 - a meghajtóban lévő lemezképet nem lehet törölni vagy áthelyezni, és nem
   lehet rá másolni.
 
-Előbb vedd ki a lemezt a meghajtóból (Devices menü). A TVC által mentett
+Előbb vedd ki a lemezt a meghajtóból (Devices). A TVC által mentett
 fájlok egy másodpercen belül megjelennek a panelekben, így láthatod, ahogy egy
 `SAVE` megérkezik.
 

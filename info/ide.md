@@ -48,8 +48,8 @@ reaches outside it.
 | Browser | stored in the browser itself, for this site only |
 
 To use another folder on the desktop, fit a **Host files** card (see below)
-and choose **Choose root folder...** in the card's entry in the **Devices**
-menu. The folder you pick is remembered. For a single run, start rtvc with
+and choose **Choose root folder...** at the card's
+entry in the **Devices** panel. The folder you pick is remembered. For a single run, start rtvc with
 `--root-dir <folder>`; that folder is not remembered.
 
 In the browser the files stay in the browser's storage: clearing the site's
@@ -92,7 +92,7 @@ So with a project open, `SAVE "TEST"` at the TVC prompt writes `test.cas`
 into the project folder, and `LOAD "MAIN"` loads the program Build wrote
 there. Names are not case sensitive. A name with an extension, such as
 `SAVE "SCORES.DAT"`, is stored as a plain file of that name. The status bar
-and the **Devices** menu show which device `LOAD` and `SAVE` use, and switch
+and the **Devices** panel show which device `LOAD` and `SAVE` use, and switch
 between the tape, a disk drive and the host folder.
 
 ### The settings file: rtvc.toml
@@ -113,7 +113,7 @@ video_model = "interleaved"                   # Machine > Video
 fast_boot = true                              # Machine > Fast boot
 warp_loading = false                          # run at full speed while a tape loads
 root_dir = "/Users/you/Documents/rtvc"        # Choose root folder...
-default_device = "ex1"                        # Devices > Make default after reset
+default_device = "ex1"                        # Machine > Machine settings
 project = "hello"                             # the open project
 project_file = "hello/main.asm"               # the file open in the IDE
 run_full_screen = false                       # Run > Always run full screen
@@ -188,7 +188,7 @@ Some things are in use by the TVC, and the file manager keeps them safe:
 - a floppy image that is in a disk drive cannot be deleted or moved, and
   nothing can be copied into it.
 
-Take the disk out of the drive (Devices menu) first. Files that the TVC saves
+Take the disk out of the drive (Devices) first. Files that the TVC saves
 appear in the panels within a second, so you can watch a `SAVE` arrive.
 
 ### What to do with the files you find

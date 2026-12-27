@@ -95,7 +95,7 @@ This skill provides step-by-step instructions and references for compiling, exec
     positional argument, or TCP `load_snapshot`) switches to the machine it
     was saved on. `cargo test --lib snapshot_round_trip` checks that restored
     Zx82 and CPC machines run on identically.
-  - Use the Devices menu (Tape, then each VT-DOS or host folder card) to load cassette and floppy media and to choose the active LOAD/SAVE device (either from local list or by browsing for any file). Selecting an entry immediately loads it.
+  - Use the Devices panel (menu bar or status bar) to insert tapes and disks, inject tapes and choose the active LOAD/SAVE device. A click on a file inserts it at once; the panel stays open.
   - Gamebase launches boot a clean TVC 1.2 VT-DOS machine (`GAMEBASE_MACHINE`) to the BASIC prompt with `Emu::boot_to_prompt`, attach or inject the selected media, start emulation, and type `RUN` for CAS or `LOAD "*"` for DSK.
   - Dropping a CAS, DSK, or ZIP onto the native or full web window uses the same Gamebase launch path; dropped `.rtvcsnap`, `.rtvcsnap.zip`, and `.z80` files load as states. `cargo test --lib dropped` covers the classification.
   - The bottom status bar shows the active LOAD/SAVE device (click it to switch), tape activity and playback percentage, run state, FPS, ROM state, audio status, and recent file status, plus a Reset button in the bottom right corner.
@@ -110,7 +110,8 @@ This skill provides step-by-step instructions and references for compiling, exec
   cargo build --profile fast
   ./target/fast/rtvc
   ```
-  - The `fast` profile inherits release but drops LTO and uses 16 codegen units, so incremental rebuilds take seconds instead of ~70s; the emulator runs roughly 45% slower than `--release`.
+  - The `fast` profile inherits release but turns LTO off (`lto = false` would keep thin-local LTO) and compiles this crate in 256 codegen units, so with `--bin rtvc` an edit rebuilds in about 2 s. With interleaved video the emulator takes roughly 25-40% longer per frame than `--release`, still under 1 ms.
+  - Use it for development, tests included: `cargo test --profile fast --lib` rebuilds in about 2 s after an edit and runs the whole library suite in about 35 s.
   - Use `--release` for benchmarks, releases, and tools whose `target/release/` path scripts depend on (e.g. `rtvc-asm` in the ROM listing checks). Add `--bin <name>` to skip linking the other binaries.
 
 - **Profile the native emulator with samply:**

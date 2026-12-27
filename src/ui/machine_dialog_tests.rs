@@ -121,7 +121,7 @@ fn unsaved_disks_are_asked_about() {
     current.ejected = &names;
     current.unsaved = &names;
     for (text, choice) in [
-        ("Save disk...", Choice::SaveDisk),
+        ("Save...", Choice::SaveMedia),
         ("Discard and reboot", Choice::Discard),
         ("Back", Choice::Back),
     ] {

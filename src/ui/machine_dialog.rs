@@ -1,6 +1,7 @@
 //! The Machine settings dialog: everything that needs a reboot, edited as a
 //! draft and applied at once.
 
+use super::unsaved_media::unsaved_media;
 use super::*;
 use crate::devices::{Device, devices};
 
@@ -12,7 +13,7 @@ pub(super) struct MachineDraft {
     default_device: Option<Device>,
     /// Stems of the `roms/*.crt` images, read once when the dialog opens.
     carts: Vec<String>,
-    /// Save was pressed while unsaved disks would be ejected: the buttons ask
+    /// Save was pressed while unsaved media would be ejected: the buttons ask
     /// what to do with them.
     asking: bool,
 }
@@ -33,7 +34,7 @@ struct Current<'a> {
 enum Choice {
     Cancel,
     Save,
-    SaveDisk,
+    SaveMedia,
     Discard,
     Back,
 }
@@ -101,7 +102,7 @@ impl MachineDraft {
     fn draw_buttons(&self, ui: &mut egui::Ui, current: &Current) -> Option<Choice> {
         let buttons: &[(&str, Choice)] = if self.asking {
             &[
-                ("Save disk...", Choice::SaveDisk),
+                ("Save...", Choice::SaveMedia),
                 ("Discard and reboot", Choice::Discard),
                 ("Back", Choice::Back),
             ]
@@ -272,34 +273,29 @@ impl EmuApp {
         ));
     }
 
-    /// The disk units that saving `draft` ejects.
-    fn units_lost_by(&self, draft: &MachineDraft) -> Vec<usize> {
-        if self.emu.system() != System::Tvc {
-            Vec::new()
-        } else if draft.system == System::Tvc {
-            self.emu.disks_without_drive(&draft.machine)
-        } else {
-            (0..self.emu.loaded_disk.len())
-                .filter(|&unit| self.emu.loaded_disk[unit].is_some())
-                .collect()
+    /// The media that saving `draft` ejects.
+    fn media_lost_by(&self, draft: &MachineDraft) -> Vec<Target> {
+        if draft.system != self.emu.system() {
+            return Target::all();
         }
+        let units = self.emu.disks_without_drive(&draft.machine);
+        units.into_iter().map(Target::Disk).collect()
     }
 
     pub(super) fn draw_machine_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut draft) = self.machine_dialog.take() else {
             return;
         };
-        let lost = self.units_lost_by(&draft);
-        let name = |unit: &usize| self.emu.loaded_disk[*unit].clone().unwrap_or_default();
-        let mut ejected: Vec<String> = lost.iter().map(name).collect();
-        if draft.system != self.emu.system() {
-            ejected.extend(self.emu.loaded_tape.clone());
-        }
-        let unsaved: Vec<String> = lost
+        let lost = self.media_lost_by(&draft);
+        let ejected: Vec<String> = lost
             .iter()
-            .filter(|&&unit| self.emu.disk_dirty(unit))
-            .map(name)
+            .filter_map(|&target| match target {
+                Target::Tape => self.emu.loaded_tape.clone(),
+                Target::Disk(unit) => self.emu.loaded_disk[unit].clone(),
+            })
             .collect();
+        let unsaved = unsaved_media(&self.emu, &lost);
+        let names: Vec<String> = unsaved.iter().map(|(_, name)| name.clone()).collect();
         let choice = draft.show(
             ctx,
             &Current {
@@ -307,7 +303,7 @@ impl EmuApp {
                 machine: self.emu.machine_type,
                 default_device: self.emu.default_device(),
                 ejected: &ejected,
-                unsaved: &unsaved,
+                unsaved: &names,
                 // The Zx82 and CPC are game-conversion aids, so the choice is
                 // a developer tool. It also shows while one of them runs, as
                 // the way back. The web build has neither.
@@ -320,17 +316,18 @@ impl EmuApp {
             Some(Choice::Cancel) => return,
             Some(Choice::Back) => draft.asking = false,
             Some(Choice::Discard) => return self.apply_machine_draft(&draft),
-            Some(Choice::SaveDisk) => {
-                if let Some(&unit) = self.emu.unsaved_disks(&lost).first() {
-                    self.save_disk_dialog(unit);
-                }
-                // Disks left over, or a cancelled file dialog, keep asking.
-                if self.emu.unsaved_disks(&lost).is_empty() {
+            Some(Choice::SaveMedia) => {
+                // A cancelled file dialog keeps asking.
+                if unsaved.iter().all(|&(target, _)| self.save_media(target)) {
                     return self.apply_machine_draft(&draft);
                 }
             }
             Some(Choice::Save) => {
-                if self.emu.unsaved_disks(&lost).is_empty() {
+                #[cfg(not(target_arch = "wasm32"))]
+                for error in self.emu.flush_dirty_disk_files() {
+                    self.file_status = Some(error);
+                }
+                if unsaved_media(&self.emu, &lost).is_empty() {
                     return self.apply_machine_draft(&draft);
                 }
                 draft.asking = true;

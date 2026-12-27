@@ -228,7 +228,7 @@ pauses.
 
 These tapes go through `Emu::insert_machine_tape`. Tapes opened from
 Devices > Tape join the recent-tape list that TVC CAS files use; each machine's
-Tape submenu lists only the entries it can load (`.cas`/`.zip`/`.tvt` on the TVC,
+list shows only the entries it can load (`.cas`/`.zip`/`.tvt` on the TVC,
 `.tzx`/`.tap` on the Zx82, `.tzx`/`.cdt` on the CPC). Unlike CAS files they
 are not restored at startup. Native `--tape` mounts them after `--cpc` or
 `--zx82`, and Devices > Tape offers Open, the recent tapes, Play, Stop,
@@ -507,8 +507,8 @@ The TVC's `TapeInterface` holds a `TapePlayer`, the same as the Zx82 and CPC.
 It plays with PLAY down while a motor bit of port `05H` is set; port `59H`
 reads its level. `decode_files` finds the TVC files on the tape again,
 measuring edges as the ROM reader does and checking each block's CRCs, so
-Devices > Tape can list them: **Wind to** a file or the start, **Extract
-file** as `.cas`, and **Save tape as...** `.tvt`. Injection takes the file at
+Devices > Tape can list them: a click winds to a file,
+**Extract** saves it as `.cas`, and **Save as...** saves the tape as `.tvt`. Injection takes the file at
 the tape position (see [Direct cassette injection](#direct-cassette-injection)). Dropping a `.tvt` loads and runs its first file
 (`LOAD ""`, `RUN`); typed keys wait while the motor runs.
 
@@ -522,8 +522,8 @@ sequences of the measured lengths otherwise (`recording_to_tzx`,
 `splice_recording`, using `TapeBlock::offset`). The tape is then wound to the
 end of the recording. With no tape in, Record inserts a blank one, "new
 tape.tvt"; a tape that came from a `.cas` is renamed to `.tvt`. Nothing is
-written to disk until Save tape as.... Stop, Eject and loading a snapshot
-release REC. The status bar shows `REC` while it is down.
+written to disk until Save as.... Stop, Eject, inserting
+another tape and loading a snapshot release REC. The status bar shows `REC` while it is down.
 
 Snapshots keep the motor, output and the tape position, but not the tape;
 loading one takes the tape out.
@@ -603,9 +603,9 @@ with Open, New 360K Disk, New 720K Disk, Save, and Eject actions per drive.
 New disks are formatted as FAT12 images with TVC-compatible boot-sector bytes.
 Native `.dsk` files loaded from an existing host path are written back
 automatically after emulated sector writes. Browser-loaded disks, ZIP members,
-and unsaved empty disks remain in memory until the user chooses Save Disk.
-Eject empties the drive, which then reads not ready; with unsaved changes it
-asks first (Save, Eject Without Saving, Cancel).
+and unsaved empty disks remain in memory until the user chooses Save as....
+Eject empties the drive, which then reads not ready. Unsaved changes are asked
+about first, see [Device Panel and Active Device](#device-panel-and-active-device).
 
 A machine change (`Emu::reload`) carries the disks and the tape over as they are
 in memory, unsaved changes included, and rewinds the tape. Disks stay with their
@@ -723,12 +723,12 @@ files, the name buffer and the parameter register are saved in the card's
 snapshot chunk; the store contents and folder are not, so a restored card
 uses the current folder.
 
-When a host file card is fitted, its Devices menu entry (`ex<n>: Host
-folder`) shows `Host folder: <folder>` and an **Open project** submenu, the
-same list as the IDE's. The card always claims the LOAD/SAVE device at its
+When a host file card is fitted, its entry in the device panel
+(`ex<n>: Host folder`) shows the folder and the projects to open, the same
+list as the IDE's. The card always claims the LOAD/SAVE device at its
 init; the boot default (see
-[Devices Menu and Active Device](#devices-menu-and-active-device)) overrides
-it. The card's entry in the Devices menu also has:
+[Device Panel and Active Device](#device-panel-and-active-device)) overrides
+it. The entry also has:
 
 - Native: the root folder and a Choose root folder button.
 - Full web: Upload file (into the host folder) and Download (any root
@@ -1436,7 +1436,7 @@ the status bar.
 
 ## Native and Web UI
 
-### Devices Menu and Active Device
+### Device Panel and Active Device
 
 The TVC's **active device** is the one BASIC's `LOAD`, `SAVE`, `OPEN` and
 `VERIFY` use: the class 5 selectors at U0 `0B05H` (input) and `0B0DH`
@@ -1446,28 +1446,55 @@ each repaint, so a change by card init, a program or a `POKE` shows at once.
 It is `Single`, `Mixed` (input and output differ) or `Unknown` (a byte names
 no device of this machine, as before the OS has set up its table).
 
-The **Devices** menu replaces the Tape and Disk menus
-([devices_menu.rs](../src/ui/devices_menu.rs)):
+**Devices** in the menu bar and the device button in the status bar open the
+same panel ([device_panel.rs](../src/ui/device_panel.rs)). It holds what can
+change while the machine runs and stays open between clicks; the button, a click
+outside or Escape (which the TVC does not get) closes it. The machine runs on
+and, in the Play view, host keys still reach it. The Developer view releases the
+keyboard on a click outside the Screen pane, so there they do not.
 
-- **Default after reset** (TVC): *Card decides* or a device. The default is
-  `default_device` in `rtvc.toml` (`auto`, `tape` or `ex<n>`). After each
-  reset, cold or warm, `Emu` waits for the BASIC keyboard wait (the same
-  per-instruction watch as fast boot) and then sets the device, however long that takes (a cold boot
-  without fast boot waits on the splash screen for a key). A cartridge is
-  left alone. It replaces `host_file_default`, which is migrated: `true` becomes
-  `auto` and `false` the device that was active without the host file card
-  (the highest other card, or the tape).
-- One submenu per device, marked ● when active: **Tape**, then one entry per
-  fitted card, `ex1: VT-DOS` or `ex2: Host folder`, with a summary of what is
-  inserted. Each starts with **Active device** (enabled once the selectors
-  are set up; it writes both bytes) and **Make default after reset** (sets
-  the default and the active device), then the media items: tape
-  Open/recent/built-in/Inject/Reboot + inject/Play/Stop, the VT-DOS drive submenus and
-  built-in disks, or the host folder drives.
-- On the Zx82 and CPC the menu holds only Tape.
+- The left side lists the devices, **Tape** and one entry per fitted card, with
+  what is inserted. The radio button makes a device active (enabled once the
+  selectors are set up; it writes both bytes). The name only shows its media.
+  `in` and `out` tag the two devices of a mixed setting. The panel opens on the
+  active device. On the Zx82 and CPC there is only the tape and no list; below
+  520 points of width the list is above the media.
+- Clicking a file inserts it and changes nothing else. **Insert + use** also
+  makes the device active, and **Inject** on a tape also writes it into memory.
+  The mark shows the file that is inserted. Recent files keep their order while
+  the panel is open, so that inserting one does not move the rows.
+- **On this tape** lists the tape's files, or its blocks on the Zx82 and CPC. A
+  click winds there; **Extract** saves a `.cas`.
+- A VT-DOS card has **A:** and **B:** to choose the drive that everything below
+  acts on.
+- Media with changes that are in no file are not dropped without asking (see
+  below).
+- Nothing in the panel may call `ui.close()` or open a submenu: either closes
+  it. Drawing returns one `Action`, which `apply_device_action` carries out.
 
-The status bar's device section shows the active device and opens the same
-list when clicked: the tape LED, name, progress and Warp for Tape; the card
+**Unsaved media.** A disk is unsaved when it is dirty and not written back to a
+`.dsk` file by itself: a new one, one from a ZIP, or any on the web. A tape is
+unsaved from the first recorded edge until **Save as...** (`Emu::tape_unsaved`).
+Every step in the UI that ejects or replaces media goes through
+`EmuApp::replace_media` ([unsaved_media.rs](../src/ui/unsaved_media.rs)) with the
+drives it affects and the step as a closure. If one of them holds unsaved media,
+a dialog offers **Save...**, **Discard** and **Cancel**, and the step waits for
+the answer. Dropped files, Gamebase games, snapshots and `.z80` files replace all
+media; the IDE's Boot this disk replaces the first drive's. The TCP debugger, the
+command line and quitting do not ask.
+
+The device after reset is set in the Machine settings dialog and tagged
+`default after reset` in the panel. It is `default_device` in `rtvc.toml`
+(`auto`, `tape` or `ex<n>`). After each reset, cold or warm, `Emu` waits for the
+BASIC keyboard wait (the same per-instruction watch as fast boot) and then sets
+the device, however long that takes (a cold boot without fast boot waits on the
+splash screen for a key). A cartridge is
+left alone. It replaces `host_file_default`, which is migrated: `true` becomes
+`auto` and `false` the device that was active without the host file card
+(the highest other card, or the tape).
+
+The status bar's device section shows the active device and opens the panel when
+clicked: the tape LED, name, progress and Warp for Tape; the card
 and its media; `In: … Out: …` when mixed; `Device: —` while unknown. A
 playing tape is shown after a card device as well, since a game's own loader
 reads the cassette port whatever the selectors say. The hover text gives the
@@ -1501,7 +1528,7 @@ in. The Assembly tab's T-states were checked against the Z80 core.
 The status bar starts with the controls and speed so they stay visible on a
 portrait phone: Reset, a Run/Pause button, and `FPS: <emulated frames/s>
 (<repaints/s> Hz, <ms emulation per TVC frame>)`. Then come the device
-section (see [Devices Menu and Active Device](#devices-menu-and-active-device)),
+section (see [Device Panel and Active Device](#device-panel-and-active-device)),
 the machine, and audio or file messages.
 
 rtvc is a TVC emulator; the Zx82 and CPC 464 are aids for converting games.
@@ -1775,7 +1802,7 @@ the value of `--machine`. The `+`-separated ids of 0.8.11 and older
 
 `rtvc.toml` also stores `default_device` (`auto` when absent, `tape` or
 `ex<n>`; set after each reset, see
-[Devices Menu and Active Device](#devices-menu-and-active-device)) and the
+[Device Panel and Active Device](#device-panel-and-active-device)) and the
 host file card settings beside the machine id: `root_dir` (native) and the
 IDE's `project`, which is also the host folder. The legacy `host_file_dir`
 (absolute) is served when there is no project; `drive_a` is migrated (see

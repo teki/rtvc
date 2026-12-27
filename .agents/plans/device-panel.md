@@ -103,9 +103,9 @@ The folder served, the projects to open as rows, **Choose root folder...**
 
 A disk is unsaved when it is dirty and will not be auto-saved: a new disk, one
 from a ZIP, or any disk on the web. A tape is unsaved after a recording that
-**Save as...** has not stored. Ejecting or replacing unsaved media shows a
-strip in the panel: *"new disk has unsaved changes"* with **Save...**,
-**Discard** and **Cancel**. Other media are replaced without asking.
+**Save as...** has not stored. Ejecting or replacing unsaved media opens a
+dialog, as the step may come from outside the panel (a dropped file, a snapshot):
+*"new disk has unsaved changes"* with **Save...**, **Discard** and **Cancel**. Other media are replaced without asking.
 On native, a `.dsk` file is written back within a frame of each change, so it
 is never unsaved unless the write fails. A tape recording is not written to a
 file until **Save as...**.

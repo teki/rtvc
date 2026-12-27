@@ -219,9 +219,9 @@ A TVC `TapeInterface`-e a Zx82-höz és a CPC-hez hasonlóan `TapePlayer`-t
 tartalmaz. Ez lenyomott PLAY mellett játszik, amíg a `05H` port egyik
 motorbitje be van állítva; a `59H` port a szintjét olvassa. A
 `decode_files` a ROM olvasójához hasonlóan méri az éleket, ellenőrzi a
-blokkok CRC-jét, és megtalálja a szalagon a TVC-fájlokat. Így az Eszközök >
-Szalag menü listázni tudja őket: **Wind to** (tekerés egy fájlhoz vagy az
-elejére), **Extract file** (`.cas`-ként) és **Save tape as...** (`.tvt`). A
+blokkok CRC-jét, és megtalálja a szalagon a TVC-fájlokat. Így a Devices >
+Tape panel listázni tudja őket: egy kattintás a fájlhoz tekeri a szalagot, az
+**Extract** `.cas`-ként, a **Save as...** az egész szalagot `.tvt`-ként menti. A
 befecskendezés a szalagpozíción álló fájlt veszi. Egy `.tvt` behúzása
 betölti és elindítja az első fájlját (`LOAD ""`, `RUN`); a begépelt
 billentyűk megvárják, amíg a motor leáll.
@@ -236,8 +236,10 @@ egyetlen érvényes TVC-blokként dekódolhatók, különben a mért hosszúság
 `13H` impulzussorozat (`recording_to_tzx`, `splice_recording`,
 `TapeBlock::offset`). Utána a szalag a felvétel végére tekeredik. Ha nincs
 szalag, a Record üres szalagot tesz be („new tape.tvt”); a `.cas`-ból
-készült szalag neve `.tvt`-re változik. Lemezre csak a Save tape as... ír. A
-Stop, az Eject és a pillanatkép betöltése felengedi a REC-et. A REC
+készült szalag neve `.tvt`-re változik. Lemezre csak a Save as... ír. A
+Stop, az Eject, egy másik szalag behelyezése és a pillanatkép betöltése
+felengedi a REC-et. Ha a szalagon mentetlen felvétel, vagy egy lemezen mentetlen
+változás van, az rtvc rákérdez, mielőtt kiveszi vagy lecseréli. A REC
 lenyomása alatt az állapotsor `REC`-et mutat.
 
 A pillanatkép a motor és a kimenet állapotát és a szalagpozíciót menti, a
