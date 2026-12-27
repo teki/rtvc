@@ -831,7 +831,7 @@ A 6845-ös család nem egységes, és a raszteridőzített vagy regisztereket á
 programok láthatják a különbségeket. Az alábbi pontok a Motorola MC6845 és
 közeli rokonai viselkedését írják le, valódi IBM CGA, BBC Micro és Amstrad CPC
 hardveren mért eredmények alapján. A legrészletesebb forrás az *Amstrad CPC CRTC
-Compendium*, amely az MC6845-öt a CPC „2-es típusú CRTC”-jeként tárgyalja.
+Compendium* (a v1.8 alapján ellenőrizve), amely az MC6845-öt a CPC „2-es típusú CRTC”-jeként tárgyalja.
 TVC-n még egyik sincs megerősítve, ezért várható modellként kell kezelni őket,
 nem igazolt TVC-tényként. A források a
 [Külső alkatrész-hivatkozások](#külső-alkatrész-hivatkozások) részben vannak.
@@ -899,6 +899,9 @@ R7-tel, nem csak a sor elején:
   úgy számol, mintha annak a képsornak az elején kezdődött volna, ezért az
   impulzus a sorból már eltelt résszel hamarabb ér véget.
 - A függőleges kiegészítés alatt elért sor is egyezhet az R7-tel.
+- A C4=R7 egyezés egyetlen impulzust ad. Újabb csak azután jöhet, hogy a kettő
+  már eltért egymástól, ezért az a képkocka, amely végig az R7 sorában marad,
+  nem kap második VSYNC-et.
 
 **Szellem-VSYNC a HSYNC alatt.** Ha az R7-egyezés aktív HSYNC alatt történik
 (C0=R2-től C0=R2+R3-ig), az MC6845 „szellem” VSYNC-et indít. Ez elindítja a 16
@@ -911,17 +914,24 @@ dokumentált kivétel: ott a VSYNC megmarad.
 
 **A HSYNC további hatásai az MC6845-ön:**
 
-- Ha a HSYNC lefedi a C0=0 helyet, a display enable nem kapcsol vissza a sor
+- Ha a HSYNC a C0=0 helyen aktív, a display enable nem kapcsol vissza a sor
   elején.
-- Ha a HSYNC lefedi a C0=0 helyet, a képkockavég-vizsgálat kimarad, így a C4
+- Ha a HSYNC a C0=0 helyen aktív, a képkockavég-vizsgálat kimarad, így a C4
   túlfut az R4-en, és nem tér vissza 0-ra.
 - A HSYNC alatti R4- vagy R9-írás nem tudja élesíteni a képkockavég-állapotot.
+
+Ehhez `R2 + R3 > R0 + 1` vagy R2=0 kell. A VSYNC egy karakterrel hamarabb, már
+`R2 + R3 = R0 + 1` esetén elvész.
 
 **A képkocka végének eldöntése.** C0=0-nál az MC6845 „utolsó sor” állapotba
 kerül, ha C4=R4 és C9=R9. Ez utána nem vonható vissza: a következő sor
 C4=C9=0-val indul, akkor is, ha az R4 vagy az R9 a sor hátralévő részében
 megváltozik. HSYNC-en kívül egy sor közbeni R4- vagy R9-írás is beállíthatja ezt
-az állapotot, a képkocka első sorát kivéve. A Hitachi alkatrészeken végzett BBC
+az állapotot, a képkocka első sorát kivéve. Egy sor nem zárhatja le a
+képkockát, ha a C4=R4 és C9=R9 egyezés az előző sor utolsó HSYNC-karakterénél
+még fennállt. Ezért az egysoros képkockák (R4=R9=0) nem működnek, és a C4
+túlfut, hacsak az R9 vagy az R4 annál a karakternél el nem tér, és utána vissza
+nem áll. A Hitachi alkatrészeken végzett BBC
 Micro-kutatás hasonló ablakot talált: a döntés az utolsó képsor kezdete után
 körülbelül két karakterórajellel tárolódik el.
 
@@ -937,7 +947,8 @@ szabad levágnia őket.
 **Függőleges kiegészítés.** Az MC6845 a kiegészítő sorokat külön C5 számlálóval
 számolja, és a C4 közben tovább lép. A TVC értékeivel (R4=77, R9=3, R5=2) a két
 kiegészítő sorban C4=78 és C9=0-1. Az a sor, amely a kiegészítés alatt egyezik
-az R7-tel vagy az R6-tal, ugyanúgy viselkedik, mint bármely más sor. Ha az R5 a
+az R7-tel vagy az R6-tal, ugyanúgy viselkedik, mint bármely más sor. Ha az R4 vagy az R9 a
+kiegészítés előtti utolsó sorban változik meg, a C9 az új R9-et követi. Ha az R5 a
 kiegészítés alatt C5+1-re változik, a kiegészítés azonnal véget ér. Kisebb
 értéknél a C5 körbefordul.
 
@@ -961,6 +972,11 @@ címtől (MA) külön tart egy sorkezdet-mutatót (VMA'):
   elkésett, így az új cím egy képkockával később jelenik meg.
 - Ha R1 > R0, a C0 soha nem éri el az R1-et. A mutató nem lép, az R12-R13 nem
   töltődik be, így minden sor ugyanazt a címet ismétli.
+- R1=0 esetén a C0 még azelőtt eléri az R1-et, hogy az „utolsó sor” állapot
+  eldőlne. A mutató ilyenkor a következő képkocka első soránál veszi át az
+  R12-R13-at, és egy hiba miatt csak ÉS művelettel: a régi cím bitjei
+  törölhetők, de nem állíthatók be. R1=0 mellett a nulla cím nulla marad,
+  bármi van az R12-R13-ban.
 - Más alkatrészek C4=C9=C0=0-nál közvetlenül az R12-R13-ból töltenek. Az UM6845R
   ezt a teljes 0. sor alatt teszi, a TVC hardvere viszont nem.
 
@@ -971,7 +987,10 @@ címtől (MA) külön tart egy sorkezdet-mutatót (VMA'):
   aktuális soron belül hat.
 - A C4=R6 a következő képkockáig kikapcsolja a képterületet, és felülírja az
   R1-et. Kivétel a képkocka első sora, ahol R6=0 mellett a display enable minden
-  karakteren belül váltakozik.
+  karakter első felében magas, a második felében alacsony. A TVC a második
+  felet mintavételezi, ezért ez a sor várhatóan keret. Ha az R6 ebben a sorban
+  megnő, a képterület visszatér, de amint a C0 eléri az R1-et, a megjelenítés a
+  képkocka végéig kikapcsol.
 - R1 > R0 esetén az MC6845 a display enable-t mégis elejti fél karakterre,
   mielőtt a C0 visszatér 0-ra. A CPC-n ez egy bájtnyi keret.
 - Az MC6845 R8 regiszterében csak a váltottsoros bitek vannak. Megjelenítés- és
@@ -1028,6 +1047,37 @@ az R1=0 és az R1=255 másképp viselkedik a Hitachi és a VLSI alkatrészein. E
 Hitachi alkatrészek soha nem jelenítik meg a sor utolsó karakterét, a VL68C45
 igen. Az MC6845-re ezek az esetek a fent leírtakon túl nincsenek
 feltérképezve.
+
+**Mit mond maga az adatlap.** A Motorola MC6845 adatlapjának két kiadását
+vettük alapul: az 1977-est (Advance Information) és egy későbbit. Ezek megadják
+a regiszterek jelentését és szélességét, a rögzített 16 képsoros VSYNC-et, és
+azt, hogy az R12-R13 a függőleges kioltás utáni első cím. Feltételük R1 < R0,
+R2 > R1, R2+R3 < R0, R6 < R4 és R6 <= R7 <= R4. Azt nem írják le, mi történik e
+határokon kívül, vagy ha a regiszterek futó képkocka közben változnak. Az erre
+adott fenti válaszok a Compendiumból és a többi kutatásból származnak.
+
+A kiadások két helyen eltérnek egymástól vagy a kutatástól:
+
+- Az 1977-es kiadás szerint az áramkör a függőleges visszafutás alatt az
+  R1 x R6 címen befagyasztja az MA-t, de már tervezik a módosítását. A későbbi
+  szerint az MA és az RA tovább számol.
+- A későbbi kiadás szerint az R3 0 szélessége nem ad HSYNC-et. A Compendium 16
+  karaktert mért.
+
+**Kérdések egy valódi TVC-n végzett próbához.** Ha az áramkör a visszafutás
+alatt is lépteti az MA-t, ezek egyike sem érinti a firmware képét.
+
+1. Számol-e az MA a függőleges visszafutás alatt? Ha az áramkör befagyasztja, a
+   firmware beállításával az MA `0x0F00` marad, így az MA9 magas, és egyáltalán
+   nincs függőleges kioltás.
+2. R3=0 esetén nincs HSYNC, vagy 16 karakteres?
+3. Melyik sorban töltődik be az R12-R13, ha az R5 nem 0: az utolsó kiegészítő
+   sorban, vagy az R4 sorának utolsó képsorában? A Compendium „a képkocka utolsó
+   sorát” írja, amelyet a C4=R4 és C9=R9 egyezéssel határoz meg, de a
+   kiegészítés esetét nem mutatja be. A két sor közötti írás eldönti. A C0=R1
+   utáni írás mindkét sorban elkésett.
+4. Alacsony-e a CURSOR a megjelenített területen kívül? Ettől függ, hogy a
+   keretbe eső kurzorcím ad-e megszakítást.
 
 ### Váltottsoros mód, késleltetés és fényceruza
 
@@ -2426,8 +2476,10 @@ A fent leírt hardver gyakorlati következményei:
 ## Külső alkatrész-hivatkozások
 
 - [Zilog Z80 CPU User Manual](https://www.zilog.com/docs/z80/um0080.pdf)
-- A Motorola vagy kompatibilis MC6845 adatlapja a CRTC számlálóinak és
-  regisztereinek általános viselkedéséhez
+- A Motorola MC6845 adatlapja a CRTC számlálóinak és regisztereinek általános
+  viselkedéséhez:
+  [1977-es Advance Information](https://www.shot.org/mirrors/misc/mindcandydvd.com/pub/drivers/Motorola/mc6845.pdf)
+  és egy [későbbi kiadás](https://cdn.hackaday.io/files/1670897148735776/6845.pdf)
 - VileR, [CGA: the 6845 CRTC phantom VSYNC glitch](https://int10h.org/blog/2023/03/cga-6845-crtc-phantom-vsync-glitch/)
   és [More CRTC glitching: HD6845 vs. MC6845](https://int10h.org/blog/2023/04/more-crtc-glitching-hd6845-vs-mc6845/):
   az R7 átírásának mérései IBM CGA kártyákon, és jegyzetek a változatokról
@@ -2435,8 +2487,9 @@ A fent leírt hardver gyakorlati következményei:
   BBC Micro-eredmények a képkockavég tárolásáról, a kis R0-értékekről és az R1/R6
   szélső eseteiről; kapcsolódó tesztek: [tom-seddon/6845-tests](https://github.com/tom-seddon/6845-tests)
   és a [beebjit képernyőtesztjei](https://github.com/scarybeasts/beebjit/tree/master/test/display)
-- Longshot / Logon System, *The Amstrad CPC CRTC Compendium* (v1.3, 2022.
-  november; [archivált PDF](https://web.archive.org/web/20230220193942/http://logonsystem.fr/down/ACCC1.3-EN.pdf)):
+- Longshot / Logon System, *The Amstrad CPC CRTC Compendium* (v1.8, 2024.
+  április, [PDF](https://www.cpcwiki.eu/imgs/4/4a/ACCC1.8-EN.pdf); v1.3, 2022.
+  november, [archivált PDF](https://web.archive.org/web/20230220193942/http://logonsystem.fr/down/ACCC1.3-EN.pdf)):
   típusonként mért CRTC-viselkedés, az MC6845 a 2-es típus. A 10-21. fejezet
   tárgyalja a számlálókat, a szinkront, a display enable-t és a regiszterek
   olvasását. A v1.5 [szintén archiválva van](https://web.archive.org/web/20230531002502/http://logonsystem.fr/down/ACCC1.5-EN.pdf),
