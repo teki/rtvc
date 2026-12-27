@@ -24,7 +24,9 @@ További történeti háttér a
 [VIDEOTON TVC weboldalon](http://tvc.hu/html/tvc_attekintes.html) olvasható.
 
 A gép felépítését a [TVC blokkvázlat](https://raw.githubusercontent.com/teki/rtvc/refs/heads/master/info/tvc-block-diagram.svg) mutatja, amely a
-TVC hardverkönyv ábrái alapján készült.
+TVC hardverkönyv ábrái alapján készült. A hardver részletes leírása (memória,
+I/O, időzítés, videó, hang, kazetta, csatlakozók) a
+[TVC műszaki referenciában](info.hu/tvc.md) található.
 
 ## Funkciók
 

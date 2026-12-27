@@ -810,7 +810,7 @@ rtvc-tocas path/to/program.toml
 
 A `--auto` a CAS autostart bájtot állítja; a `--format bin` fejléc nélküli
 nyers programbájtokat ír. A parancssori opciókat az
-[rtvc.md](rtvc.md#parancssori-basic-fordító) ismerteti.
+[rtvc.md (angol)](../info/rtvc.md#command-line-basic-compiler) ismerteti.
 
 ### Színsorszámok és palettakódok
 

@@ -25,7 +25,7 @@ Refer to the following resources for detailed documentation on the system:
 - [Release Skill](.agents/skills/release/SKILL.md) — Release workflow for version bumps, concise `CHANGES.md` updates, manual review, commits, tags, and pushes.
 - [OpenCode Orchestrator Skill](.agents/skills/opencode-orchestrator/SKILL.md) — Optional local task-spec handoff to the OpenCode implementation agent.
 - [ROM Annotation Skill](.agents/skills/rom-annotation/SKILL.md) — Workflow, style, emulator checks, pitfalls, and progress for annotating the `roms/` listings (TVC BASIC 1.2, VT-DOS).
-- [info.hu](info.hu/) — Hungarian user guides and hardware references, kept in step with [info/](info/): [tvc.md](info.hu/tvc.md) (a full translation, same headings in the same order), [zx82.md](info.hu/zx82.md), [ide.md](info.hu/ide.md), [assembler.md](info.hu/assembler.md), [basic.md](info.hu/basic.md) and [vt-dos.md](info.hu/vt-dos.md). Developer documentation is English only: [rtvc.md](info.hu/rtvc.md) is an older partial translation and is not kept up to date.
+- [info.hu](info.hu/) — Hungarian user guides and hardware references, kept in step with [info/](info/): [tvc.md](info.hu/tvc.md) (a full translation, same headings in the same order), [zx82.md](info.hu/zx82.md), [ide.md](info.hu/ide.md), [assembler.md](info.hu/assembler.md), [basic.md](info.hu/basic.md) and [vt-dos.md](info.hu/vt-dos.md). Developer documentation, such as [info/rtvc.md](info/rtvc.md), is English only.
 
 ## Documentation Maintenance Policy
 

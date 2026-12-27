@@ -23,7 +23,9 @@ More historical background is available on the
 [VIDEOTON TVC website](http://tvc.hu/html/tvc_attekintes.html) (Hungarian).
 
 The [TVC block diagram](https://raw.githubusercontent.com/teki/rtvc/refs/heads/master/info/tvc-block-diagram.svg) shows how the machine is
-built, based on the figures of the TVC hardware book.
+built, based on the figures of the TVC hardware book. For the details of the
+hardware (memory, I/O, timing, video, sound, cassette, connectors), see the
+[TVC Technical Reference](info/tvc.md).
 
 ## Features
 
