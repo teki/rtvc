@@ -11,7 +11,9 @@ Plan: [device-panel.md](device-panel.md).
   size; the native window was not tried by hand.
 - Step 4 (host folder, narrow layout, unsaved media): done, tried in the full web
   build; the native window was not tried by hand.
-- Step 5: not started, except the Machine button. Step 6: kept up with each step.
+- Step 5 (status bar): done, tried in the full web build; the native window was
+  not tried by hand.
+- Step 6 (docs): done with each step.
 
 ## Done in Step 1
 
@@ -71,6 +73,14 @@ Plan: [device-panel.md](device-panel.md).
   flags. Now the media stay as they are.
 - The IDE's Run still refuses a machine change that would lose an unsaved disk.
 
+## Done in Step 5
+
+- `Emu::tape_running`: the tape is loading, or the TVC's motor runs with REC
+  down. `TapeShown` holds the tape in the bar for a second after that.
+- The tape LED follows the motor, no longer PLAY, which stays down.
+- The bar listed the disks of every VT-DOS card behind the active one; now only
+  its own, with A: and B:. `Emu::disk_unit_label` is gone.
+
 ## Notes
 
 - Quitting, or leaving the web page, does not ask about unsaved media; that is
@@ -81,4 +91,6 @@ Plan: [device-panel.md](device-panel.md).
 
 ## Next
 
-Step 5: the status bar shows one device, and the tape by its motor.
+Try the native window by hand: the panel's outside click and Escape, the file
+dialogs (Open, Save as, Extract, Save in the unsaved-media question) and the
+Machine settings dialog. Then remove this plan and its TODO entry.

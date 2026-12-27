@@ -13,6 +13,7 @@ Release notes start here. Older release history is intentionally not backfilled.
   device, then reboot once. Root folder and web upload moved to Devices.
 - Devices is a panel that stays open, so a tape can be picked, injected and
   made active in one go.
+- The status bar shows only the active device, and the tape while it moves.
 - **Reboot + inject** for tapes; an injected tape stays in the deck.
 - Eject really empties the disk drive.
 - rtvc asks before an unsaved disk or tape recording is ejected or replaced.

@@ -58,12 +58,14 @@ together although one is active; each machine change reboots by itself.
 
 ### Device list (left)
 
-- The radio button makes a device active. The name only shows its media, so a
+- The active device is marked **in use**; **Use** makes another one active and
+  shows its media (at
+  first a radio button, whose dot did not explain itself). The name only shows its media, so a
   disk can be changed while `LOAD` stays on the tape.
-- While the selectors are unknown (booting) the radio buttons and **Insert +
+- While the selectors are unknown (booting) the **Use** buttons and **Insert +
   use** are disabled with "Available once the system has booted".
-- When input and output differ, no radio is selected and the two devices are
-  tagged `in` and `out`. Clicking a radio sets both.
+- When input and output differ, none is **in use** and the two devices are
+  tagged `in` and `out`. **Use** sets both.
 - The device set in the dialog is tagged `default after reset`.
 - Zx82 and CPC have only the tape, so there the list is left out.
 

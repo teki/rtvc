@@ -280,8 +280,8 @@ tartalmaz egy kis BASIC betöltőt, amely a `0x1B00` közelében hív kódot.
 A DSK bájtok egy HBF kártya A: (0) és B: (1) meghajtóihoz csatlakoztathatók.
 Több HBF kártya esetén az `Emu` kártyánként két lemezegységet számoz slot
 sorrendben: a 0. és 1. egység az első kártya A: és B: meghajtója, a 2. és 3. a
-másodiké, és így tovább. A Lemez menü és az állapotsor ilyenkor `ex<slot> A:`
-formában nevezi meg az egységeket. A lemez
+másodiké, és így tovább. Az eszközpanel és az állapotsor minden
+kártyát a saját A: és B: meghajtójával mutat. A lemez
 modell FAT12 boot szektor geometriát elemez, és támogatja a mellékelt szoftverek által
 igényelt vezérlő útvonalakat, beleértve a visszaállítást, keresést, befelé léptetést, kifelé léptetést,
 szektor olvasást, szektor írást, cím olvasást és kényszerített megszakítást. Az FD1793 viselkedés

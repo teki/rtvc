@@ -182,6 +182,11 @@ fn a_device_name_shows_its_media_and_leaves_the_active_device() {
         click("Tape", 0, |ui| device_list(ui, &emu, Device::Card(0))),
         Some(Action::Show(Device::Tape))
     );
+    // The card is in use, so the only button is the tape's.
+    assert_eq!(
+        click("Use", 0, |ui| device_list(ui, &emu, Device::Card(0))),
+        Some(Action::Activate(Device::Tape))
+    );
 }
 
 #[test]
@@ -192,4 +197,61 @@ fn nothing_can_be_made_active_before_the_system_has_booted() {
         click("Insert + use", 0, |ui| tape_media(ui, &emu, &[])),
         None
     );
+}
+
+#[test]
+fn the_status_bar_names_only_the_active_card_and_its_disks() {
+    let mut emu = emu("64kplus,tvc12,ex0:vtdos12,ex2:vtdos12");
+    for unit in [1, 2] {
+        emu.insert_empty_disk_drive(unit, DiskGeometry::TVC_360K)
+            .unwrap();
+        emu.loaded_disk[unit] = Some(format!("disk{unit}.dsk"));
+    }
+    assert_eq!(
+        device_summary(&emu, Device::Card(0)),
+        "ex0: VT-DOS  B: disk1.dsk"
+    );
+    assert_eq!(
+        device_summary(&emu, Device::Card(2)),
+        "ex2: VT-DOS  A: disk2.dsk"
+    );
+}
+
+/// PLAY stays down on an inserted tape, which must not keep it in the bar.
+#[test]
+fn the_tape_shows_beside_another_device_while_its_motor_runs() {
+    let mut emu = booted("64kplus,tvc12,ex0:vtdos12");
+    let tape = built_in(&emu, "TVBALL.CAS");
+    insert_file(&mut emu, Target::Tape, tape);
+    emu.running = true;
+    emu.tick();
+    assert!(emu.tape_player().unwrap().is_playing() && !emu.tape_running());
+
+    emu.set_active_device(Device::Tape).unwrap();
+    emu.type_text("LOAD\r");
+    let mut frames = 0;
+    while !emu.tape_running() {
+        emu.tick();
+        frames += 1;
+        assert!(frames < 200);
+    }
+
+    // On an empty tape the player is at its end, but REC moves the tape.
+    let mut emu = booted("64kplus,tvc12");
+    emu.set_tape_record(true);
+    assert!(!emu.tape_running());
+    emu.running = true;
+    emu.type_text("10 REM\rSAVE \"A\"\r");
+    let mut frames = 0;
+    while !emu.tape_running() {
+        emu.tick();
+        frames += 1;
+        assert!(frames < 200);
+    }
+
+    let mut shown = TapeShown::default();
+    assert!(!shown.update(false, 0.0));
+    assert!(shown.update(true, 5.0));
+    assert!(shown.update(false, 5.9), "a gap between blocks");
+    assert!(!shown.update(false, 6.1));
 }

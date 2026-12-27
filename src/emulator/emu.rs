@@ -418,6 +418,15 @@ impl Emu {
         self.machine.tape_loading()
     }
 
+    /// Whether the tape moves: it is being loaded, or the TVC's motor runs
+    /// with REC down. PLAY alone does not tell, since it stays down.
+    pub fn tape_running(&self) -> bool {
+        self.tape_loading()
+            || self
+                .tvc()
+                .is_some_and(|tvc| tvc.bus.tape_recording() && tvc.bus.tape_motor_on())
+    }
+
     /// Playing progress of the inserted tape, if any.
     pub fn tape_progress_percent(&self) -> Option<u8> {
         self.tape_player().map(TapePlayer::progress_percent)
@@ -1671,16 +1680,6 @@ impl Emu {
     /// Number of disk units provided by the configured HBF cards.
     pub fn disk_unit_count(&self) -> usize {
         (self.machine_type.slots_with(ExpansionCard::VtDos12).len() * 2).min(MAX_DISK_UNITS)
-    }
-
-    /// Menu label for a disk unit: `A:`/`B:`, prefixed by the slot when
-    /// more than one HBF card is configured.
-    pub fn disk_unit_label(&self, unit: usize) -> String {
-        let drive = if unit % 2 == 0 { "A:" } else { "B:" };
-        match self.disk_unit_target(unit) {
-            Some((slot, _)) if self.disk_unit_count() > 2 => format!("ex{slot} {drive}"),
-            _ => drive.to_string(),
-        }
     }
 
     fn load_disk_unit(

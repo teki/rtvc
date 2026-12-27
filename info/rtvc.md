@@ -568,9 +568,9 @@ Many machine-code programs include a small BASIC loader that calls code near
 DSK bytes can be attached to drives A: (0) and B: (1) of an HBF card. With
 several HBF cards, `Emu` numbers disk units two per card in slot order: units
 0 and 1 are the first card's A: and B:, units 2 and 3 the second card's, and so
-on. Single-card behavior and the drive-based APIs are unchanged. The Disk menu
-and status bar label the units `ex<slot> A:` when more than one card is
-present, and `EMUI` stores one media name per unit. The disk
+on. Single-card behavior and the drive-based APIs are unchanged. The
+device panel and the status bar show each card with its own A: and B:, and
+`EMUI` stores one media name per unit. The disk
 model parses FAT12 boot-sector geometry and supports the controller paths
 needed by the included software, including restore, seek, step in, step out,
 read sector, write sector, read address, and force interrupt. FD1793 behavior
@@ -1454,8 +1454,9 @@ and, in the Play view, host keys still reach it. The Developer view releases the
 keyboard on a click outside the Screen pane, so there they do not.
 
 - The left side lists the devices, **Tape** and one entry per fitted card, with
-  what is inserted. The radio button makes a device active (enabled once the
-  selectors are set up; it writes both bytes). The name only shows its media.
+  what is inserted. The active one is marked **in use**; **Use** makes
+  another one active and shows its media (enabled once the selectors are set up;
+  it writes both bytes). The name only shows its media.
   `in` and `out` tag the two devices of a mixed setting. The panel opens on the
   active device. On the Zx82 and CPC there is only the tape and no list; below
   520 points of width the list is above the media.
@@ -1493,11 +1494,14 @@ left alone. It replaces `host_file_default`, which is migrated: `true` becomes
 `auto` and `false` the device that was active without the host file card
 (the highest other card, or the tape).
 
-The status bar's device section shows the active device and opens the panel when
-clicked: the tape LED, name, progress and Warp for Tape; the card
-and its media; `In: … Out: …` when mixed; `Device: —` while unknown. A
-playing tape is shown after a card device as well, since a game's own loader
-reads the cassette port whatever the selectors say. The hover text gives the
+The status bar's device section shows only the active device and opens the panel
+when clicked: the tape LED, name, progress and Warp for Tape; the card and its
+own media; `In: … Out: …` when mixed; `Device: —` while unknown. The tape is
+added after another active device while it moves, since a game's own loader reads
+the cassette port whatever the selectors say. `Emu::tape_running` decides that by
+the motor, as PLAY stays down, and the tape stays for a second after it stops so
+that the gaps between blocks do not make the bar jump. The tape LED is lit while
+the tape moves. The hover text gives the
 selector bytes and the boot default.
 
 A VT-DOS card has a floppy LED: green while bit 6 (motor on) of its drive

@@ -98,7 +98,7 @@ This skill provides step-by-step instructions and references for compiling, exec
   - Use the Devices panel (menu bar or status bar) to insert tapes and disks, inject tapes and choose the active LOAD/SAVE device. A click on a file inserts it at once; the panel stays open.
   - Gamebase launches boot a clean TVC 1.2 VT-DOS machine (`GAMEBASE_MACHINE`) to the BASIC prompt with `Emu::boot_to_prompt`, attach or inject the selected media, start emulation, and type `RUN` for CAS or `LOAD "*"` for DSK.
   - Dropping a CAS, DSK, or ZIP onto the native or full web window uses the same Gamebase launch path; dropped `.rtvcsnap`, `.rtvcsnap.zip`, and `.z80` files load as states. `cargo test --lib dropped` covers the classification.
-  - The bottom status bar shows the active LOAD/SAVE device (click it to switch), tape activity and playback percentage, run state, FPS, ROM state, audio status, and recent file status, plus a Reset button in the bottom right corner.
+  - The bottom status bar shows the active LOAD/SAVE device (click it for the Devices panel) with its media, another device only while its motor runs, run state, FPS, ROM state, audio status, and recent file status, plus a Reset button in the bottom right corner.
   - Native emulator preferences are stored in `rtvc.toml`, checked in the
     current working directory first and then beside the executable. The
     versioned dock layout is stored separately in `rtvc-workspace.json` beside

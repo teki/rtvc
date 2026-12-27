@@ -428,6 +428,8 @@ pub struct EmuApp {
     file_status: Option<String>,
     /// Floppy activity LEDs, one per expansion slot.
     disk_leds: [DiskLed; 4],
+    /// The tape's place in the status bar while another device is active.
+    tape_shown: device_panel::TapeShown,
     audio: Option<NativeAudioSink>,
     audio_status: Option<String>,
     /// The sound editor's samples still to play, mixed into the TVC's.
@@ -506,6 +508,7 @@ impl EmuApp {
             screen_captured: false,
             file_status: None,
             disk_leds: Default::default(),
+            tape_shown: Default::default(),
             audio,
             audio_status,
             app_state_file,
@@ -1681,11 +1684,19 @@ impl EmuApp {
                         self.toggle_running();
                     }
                     ui.separator();
-                    ui.label(format!(
+                    let text = format!(
                         "FPS: {} ({} Hz, {:.1} ms)",
                         self.fps, self.repaint_hz, self.emu_ms_per_frame
-                    ))
-                    .on_hover_text(
+                    );
+                    // The device panel hangs on a button after this, which
+                    // must not move as the figures change. A narrow screen has
+                    // no room to spare, and the panel fills it anyway.
+                    let widest = if ui.ctx().content_rect().width() < 600.0 {
+                        ""
+                    } else {
+                        "FPS: 000 (000 Hz, 00.0 ms)"
+                    };
+                    fixed_width_label(ui, &text, widest).on_hover_text(
                         "Emulated frames per second (repaints per second, \
                          emulation time per TVC frame)",
                     );
@@ -2606,6 +2617,20 @@ mod machine_dialog;
 
 #[path = "help.rs"]
 mod help;
+
+/// A label that takes at least the width of `widest`, so that what follows it
+/// stays in place while its text changes.
+fn fixed_width_label(ui: &mut egui::Ui, text: &str, widest: &str) -> egui::Response {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let width = ui
+        .painter()
+        .layout_no_wrap(widest.to_string(), font, Color32::WHITE)
+        .size()
+        .x;
+    let label = ui.label(text);
+    ui.add_space((width - label.rect.width()).max(0.0));
+    label
+}
 
 fn draw_tape_led(ui: &mut egui::Ui, active: bool, level: f32) {
     let color = if active {

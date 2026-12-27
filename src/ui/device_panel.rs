@@ -264,7 +264,50 @@ fn load_file(emu: &mut Emu, target: Target, file: &MediaFile, inject: bool) -> R
     .map_err(|error| error.to_string())
 }
 
-/// The devices: the radio button makes one active, the name shows its media.
+/// Device name and what is inserted, such as `ex1: VT-DOS  A: x.dsk`.
+fn device_summary(emu: &Emu, device: Device) -> String {
+    let label = device.label(&emu.machine_type);
+    match device {
+        Device::Card(slot) if emu.machine_type.slots[slot] == Some(ExpansionCard::HostFile) => {
+            format!("{label}: {}", host_folder_label(emu))
+        }
+        _ => std::iter::once(label)
+            .chain(device_media(emu, device))
+            .collect::<Vec<_>>()
+            .join("  "),
+    }
+}
+
+fn host_folder_label(emu: &Emu) -> String {
+    match emu.host_folder_root_path() {
+        Some(path) if path.is_empty() => "(root)".to_string(),
+        Some(path) => path,
+        None => emu.host_folder().to_string(),
+    }
+}
+
+/// Decides when the status bar has the tape beside another active device: a
+/// game's own loader reads the cassette port whatever the selectors say.
+#[derive(Default)]
+pub(super) struct TapeShown {
+    until: f64,
+}
+
+impl TapeShown {
+    /// How long the tape stays after its motor stopped, in seconds, so that
+    /// the stops between blocks do not make the bar jump.
+    const HOLD: f64 = 1.0;
+
+    fn update(&mut self, running: bool, now: f64) -> bool {
+        if running {
+            self.until = now + Self::HOLD;
+        }
+        now < self.until
+    }
+}
+
+/// The devices: **Use** makes one active and shows its media, the name only
+/// shows them.
 fn device_list(ui: &mut egui::Ui, emu: &Emu, shown: Device) -> Option<Action> {
     let mut action = None;
     let active = emu.active_device();
@@ -272,19 +315,6 @@ fn device_list(ui: &mut egui::Ui, emu: &Emu, shown: Device) -> Option<Action> {
     ui.weak("LOAD/SAVE device");
     for device in emu.devices() {
         ui.horizontal(|ui| {
-            let selected = active == ActiveDevice::Single(device);
-            if ui
-                .add_enabled(
-                    active != ActiveDevice::Unknown,
-                    egui::RadioButton::new(selected, ""),
-                )
-                .on_hover_text("LOAD, SAVE, OPEN and VERIFY use this device")
-                .on_disabled_hover_text(NOT_BOOTED)
-                .clicked()
-                && !selected
-            {
-                action = Some(Action::Activate(device));
-            }
             if ui
                 .selectable_label(shown == device, device.label(&machine))
                 .on_hover_text("Show its media")
@@ -292,13 +322,27 @@ fn device_list(ui: &mut egui::Ui, emu: &Emu, shown: Device) -> Option<Action> {
             {
                 action = Some(Action::Show(device));
             }
-            if let ActiveDevice::Mixed { input, output } = active {
-                for (used, tag) in [(input, "in"), (output, "out")] {
-                    if used == device {
-                        ui.weak(tag);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if active == ActiveDevice::Single(device) {
+                    ui.colored_label(LED_ON, "in use")
+                        .on_hover_text("LOAD, SAVE, OPEN and VERIFY use this device");
+                } else if ui
+                    .add_enabled(active != ActiveDevice::Unknown, egui::Button::new("Use"))
+                    .on_hover_text("Make LOAD, SAVE, OPEN and VERIFY use this device")
+                    .on_disabled_hover_text(NOT_BOOTED)
+                    .clicked()
+                {
+                    action = Some(Action::Activate(device));
+                }
+                if let ActiveDevice::Mixed { input, output } = active {
+                    // Right to left, so that it reads "in out".
+                    for (used, tag) in [(output, "out"), (input, "in")] {
+                        if used == device {
+                            ui.weak(tag);
+                        }
                     }
                 }
-            }
+            });
         });
         let mut lines = device_media(emu, device);
         if emu.default_device() == Some(device) {
@@ -747,7 +791,7 @@ impl EmuApp {
     /// The host folder card: its folder, which is the open project's, and the
     /// projects to switch to.
     fn draw_host_folder(&mut self, ui: &mut egui::Ui) {
-        ui.strong(self.host_folder_label());
+        ui.strong(host_folder_label(&self.emu));
         ui.weak("The open project's folder; A without a project.");
         ui.separator();
         #[cfg(not(target_arch = "wasm32"))]
@@ -768,7 +812,10 @@ impl EmuApp {
     fn apply_device_action(&mut self, action: Action, ctx: &egui::Context) {
         match action {
             Action::Show(device) => self.device_panel.shown = device,
-            Action::Activate(device) => self.activate_device(device),
+            Action::Activate(device) => {
+                self.activate_device(device);
+                self.device_panel.shown = device;
+            }
             Action::Drive { slot, drive } => self.device_panel.drive[slot] = drive,
             Action::Open(Target::Tape) => self.load_tape_dialog(ctx.clone()),
             Action::Open(Target::Disk(unit)) => self.load_disk_dialog(unit, ctx.clone()),
@@ -920,32 +967,6 @@ impl EmuApp {
         self.save_bytes_dialog(&name, &file.to_cas());
     }
 
-    /// Device name and what is inserted, such as `ex1: VT-DOS  A: x.dsk`.
-    fn device_summary(&self, device: Device) -> String {
-        let label = device.label(&self.emu.machine_type);
-        match device {
-            Device::Tape => match self.emu.loaded_tape.as_deref() {
-                Some(name) => format!("{label}: {name}"),
-                None => label,
-            },
-            Device::Card(slot) => match self.emu.machine_type.slots[slot] {
-                Some(ExpansionCard::VtDos12) => {
-                    let mut text = label;
-                    for (unit, name) in self.emu.loaded_disk.iter().enumerate() {
-                        if let Some(name) = name {
-                            text.push_str(&format!("  {} {name}", self.emu.disk_unit_label(unit)));
-                        }
-                    }
-                    text
-                }
-                Some(ExpansionCard::HostFile) => {
-                    format!("{label}: {}", self.host_folder_label())
-                }
-                None => label,
-            },
-        }
-    }
-
     /// The tape status text: name and loading progress.
     fn tape_status_text(&self) -> String {
         let name = self.emu.loaded_tape.as_deref().unwrap_or("(none)");
@@ -970,23 +991,15 @@ impl EmuApp {
             })
     }
 
-    /// Whether a tape is playing, on any machine.
-    fn tape_playing(&self) -> bool {
-        self.emu
-            .tape_player()
-            .is_some_and(|player| player.is_playing())
-            || self.emu.tvc().is_some_and(|tvc| tvc.bus.tape_play_active())
-    }
-
     /// The status-bar device section: the active device, which opens the
-    /// device panel when clicked, and the tape while it plays.
+    /// device panel when clicked, and any other whose motor runs.
     pub(super) fn draw_device_status(&mut self, ui: &mut egui::Ui) {
         let active = self.emu.active_device();
         let tape_active = active == ActiveDevice::Single(Device::Tape);
         let machine = self.emu.machine_type;
         let text = match active {
             ActiveDevice::Single(Device::Tape) => self.tape_status_text(),
-            ActiveDevice::Single(device) => self.device_summary(device),
+            ActiveDevice::Single(device) => device_summary(&self.emu, device),
             ActiveDevice::Mixed { input, output } => format!(
                 "In: {}  Out: {}",
                 input.label(&machine),
@@ -994,10 +1007,12 @@ impl EmuApp {
             ),
             ActiveDevice::Unknown => "Device: —".to_string(),
         };
-        if tape_active {
-            draw_tape_led(ui, self.tape_playing(), self.emu.get_current_tape_level());
-        }
         let now = ui.input(|i| i.time);
+        let tape_running = self.emu.tape_running();
+        let tape_shown = self.tape_shown.update(tape_running, now);
+        if tape_active {
+            draw_tape_led(ui, tape_running, self.emu.get_current_tape_level());
+        }
         let active_disk = match active {
             ActiveDevice::Single(Device::Card(slot)) => {
                 self.draw_disk_led(ui, slot, now).map(|_| slot)
@@ -1031,14 +1046,12 @@ impl EmuApp {
                 ui.label(Device::Card(slot).label(&machine));
             }
         }
-        if !tape_active && self.tape_playing() {
-            // A game's own loader reads the cassette port whatever the
-            // selectors say, so a playing tape is always shown.
+        if !tape_active && tape_shown {
             ui.separator();
-            draw_tape_led(ui, true, self.emu.get_current_tape_level());
+            draw_tape_led(ui, tape_running, self.emu.get_current_tape_level());
             ui.label(self.tape_status_text());
         }
-        if tape_active || self.tape_playing() {
+        if tape_active || tape_shown {
             self.draw_warp_checkbox(ui);
         }
     }
@@ -1111,14 +1124,6 @@ impl EmuApp {
                 )
             }
             None => "Tape".to_string(),
-        }
-    }
-
-    fn host_folder_label(&self) -> String {
-        match self.emu.host_folder_root_path() {
-            Some(path) if path.is_empty() => "(root)".to_string(),
-            Some(path) => path,
-            None => self.emu.host_folder().to_string(),
         }
     }
 

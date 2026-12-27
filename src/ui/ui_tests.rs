@@ -1,6 +1,6 @@
 use super::{
-    GameEntry, framebuffer_image, game_web_run_url, gamebase_media_path, normalize_game_name,
-    take_view_shortcut,
+    GameEntry, fixed_width_label, framebuffer_image, game_web_run_url, gamebase_media_path,
+    normalize_game_name, take_view_shortcut,
 };
 use eframe::egui;
 use eframe::egui::Color32;
@@ -95,5 +95,25 @@ fn view_shortcuts_match_the_physical_number_key() {
         input.events.push(event);
         assert_eq!(take_view_shortcut(&mut input), want);
         assert_eq!(input.events.is_empty(), want.is_some());
+    }
+}
+
+#[test]
+fn a_fixed_width_label_keeps_what_follows_in_place() {
+    let next = |text: &str| {
+        let mut x = 0.0;
+        let _ = egui::Context::default().run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    fixed_width_label(ui, text, "FPS: 000 (000 Hz, 00.0 ms)");
+                    x = ui.button("next").rect.left();
+                });
+            });
+        });
+        x
+    };
+    let short = next("FPS: 0 (4 Hz, 0.9 ms)");
+    for text in ["FPS: 50 (60 Hz, 2.1 ms)", "FPS: 444 (120 Hz, 18.8 ms)"] {
+        assert!((next(text) - short).abs() < 1.0, "{text}");
     }
 }

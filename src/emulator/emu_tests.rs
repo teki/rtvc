@@ -634,7 +634,6 @@ fn two_hbf_cards_get_separate_disk_units() {
     emu.load_roms();
     assert_eq!(emu.disk_unit_count(), 4);
     assert_eq!(emu.disk_unit_target(3), Some((2, 1)));
-    assert_eq!(emu.disk_unit_label(2), "ex2 A:");
     let disk = formatted_disk(DiskGeometry::TVC_360K);
     emu.insert_disk_bytes_drive(2, "second.dsk", &disk).unwrap();
     assert_eq!(emu.save_disk_bytes(2).unwrap(), disk);

@@ -171,9 +171,8 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Storage And Expansion
 
-- [ ] Replace the device menus with one device panel that stays open, and move
-  machine changes into a dialog with one reboot. Includes fixes for disk eject
-  and for unsaved disk changes lost on a machine change. See the
+- [ ] Device panel and Machine settings dialog: done, but the desktop window
+  still has to be tried by hand. See the
   [device panel plan](.agents/plans/device-panel.md).
 
 - [ ] Add UPM cartridge support.
