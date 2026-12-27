@@ -349,10 +349,7 @@ equivalents; press Escape to close the dialog. The web emulator can also open
 local CAS, DSK, ZIP, and snapshot files. CAS, DSK, or ZIP files placed in
 `docs/bundled/` before running `cargo xtask bundle-web-full docs` are shipped
 with the web build and listed in its Tape and Disk menus; prefer ZIP so large
-disk images are committed compressed. Add `?run=<file>` to the page URL to
-start a game straight away, for example `index.html?run=lasersqd_tvc.zip`;
-`<file>` can be a bundled name, a path relative to the page, or a URL on a
-server that allows cross-origin requests. On phones and tablets the web
+disk images are committed compressed. On phones and tablets the web
 emulator shows an on-screen joystick (D-pad, Fire, Acc) that can be hidden
 with the joystick button, and Bluetooth or USB gamepads work in both web
 builds (press a button to wake one up); `?joy=9` moves them to the second
@@ -364,6 +361,35 @@ title automatically boots a clean TVC 1.2 VT-DOS machine to the BASIC prompt,
 attaches or injects its media, and types `RUN` for CAS or `LOAD "*"` for DSK.
 Dragging a CAS, DSK, or ZIP onto the emulator window starts it the same way;
 dropped snapshots load directly.
+
+### Linking to a program
+
+Add `?run=<file>` to the web emulator's address to make a link that starts a
+program as soon as the page opens:
+
+```text
+https://teki.one/rtvc/?run=https://example.com/mygame.cas
+https://teki.one/rtvc/?run=https://example.com/mydisk.dsk
+```
+
+`<file>` can be a URL, a path relative to the page, or the name of a file
+bundled with the web build (`?run=lasersqd_tvc.zip`). What happens depends on
+its type:
+
+- `.cas`: loaded into memory and started with `RUN`.
+- `.dsk`: attached to drive A: and started with `LOAD "*"`.
+- `.zip`: the first `.rtvcsnap` in it is used, otherwise the first `.cas` or
+  `.dsk`.
+- `.rtvcsnap`, `.z80`: the saved state is restored directly.
+
+A file on another site must be served over `https`, and its server must allow
+cross-origin requests (the `Access-Control-Allow-Origin` header), otherwise
+the browser blocks the download. `raw.githubusercontent.com` links work;
+GitHub release downloads usually do not.
+
+If the file's URL contains `&`, `#`, `+`, `%` or spaces, URL-encode it, for
+example with `encodeURIComponent(fileUrl)` in JavaScript. For Gamebase titles,
+the details pane shows a ready-made `Web:` link.
 
 ## Developer Notes
 

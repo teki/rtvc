@@ -336,8 +336,9 @@ fájlokat is meg tud nyitni. Telefonon és táblagépen képernyős botkormány
 és mindkét webes változat kezeli a Bluetooth- vagy USB-játékvezérlőket is
 (egy gombnyomás után jelennek meg); a `?joy=9` URL-paraméter a második
 botkormány-csatlakozóra teszi őket. A kisebb beállítások `localStorage`-ba kerülnek; a
-legutóbbi kazetta- és lemezadatok IndexedDB-ben tárolódnak. A natív Gamebase
-média az aktív `rtvc.toml` melletti `rtvc-media/` könyvtárba kerül.
+legutóbbi kazetta- és lemezadatok IndexedDB-ben tárolódnak. A Gamebase
+média az rtvc gyökérmappájának `gamebase/` mappájába kerül (asztali gépen
+`~/Documents/rtvc`, a weben a böngésző tárhelye).
 
 Gamebase program indításakor az emulátor automatikusan elindít egy tiszta TVC
 1.2 VT-DOS gépet a BASIC promptig, csatlakoztatja vagy
@@ -345,6 +346,37 @@ injektálja a médiát, elindítja az emulációt, majd CAS esetén beírja a `R
 DSK esetén pedig a `LOAD "*"` parancsot. Ha egy CAS, DSK vagy ZIP fájlt az
 emulátor ablakára húzol, ugyanígy indul; a ráhúzott snapshotok közvetlenül
 töltődnek be.
+
+### Programra mutató link készítése
+
+A webes emulátor címéhez fűzött `?run=<fájl>` paraméterrel olyan link
+készíthető, amely az oldal megnyitásakor rögtön elindítja a programot:
+
+```text
+https://teki.one/rtvc/?run=https://example.com/mygame.cas
+https://teki.one/rtvc/?run=https://example.com/mydisk.dsk
+```
+
+A `<fájl>` lehet URL, az oldalhoz képest relatív útvonal, vagy a webes
+csomaghoz mellékelt fájl neve (`?run=lasersqd_tvc.zip`). A folytatás a fájl
+típusától függ:
+
+- `.cas`: a memóriába töltődik, és a `RUN` paranccsal indul.
+- `.dsk`: az A: meghajtóba kerül, és a `LOAD "*"` paranccsal indul.
+- `.zip`: a benne lévő első `.rtvcsnap`, ennek hiányában az első `.cas` vagy
+  `.dsk` fájl indul el.
+- `.rtvcsnap`, `.z80`: a mentett állapot közvetlenül töltődik be.
+
+Más webhelyen lévő fájlnak `https` címen kell elérhetőnek lennie, és a
+kiszolgálónak engedélyeznie kell a más eredetű (CORS) kéréseket az
+`Access-Control-Allow-Origin` fejléccel, különben a böngésző letiltja a
+letöltést. A `raw.githubusercontent.com` linkek működnek, a GitHub release
+letöltések általában nem.
+
+Ha a fájl URL-je `&`, `#`, `+`, `%` karaktert vagy szóközt tartalmaz,
+URL-kódolni kell, JavaScriptben például az `encodeURIComponent(fileUrl)`
+hívással. A Gamebase programjainál a részletek panelen kész `Web:` link
+található.
 
 ## Fejlesztői jegyzetek
 
