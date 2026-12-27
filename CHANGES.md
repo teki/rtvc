@@ -4,6 +4,9 @@ Release notes start here. Older release history is intentionally not backfilled.
 
 ## Unreleased
 
+- The TVC's video chip follows the Motorola MC6845 more closely when programs
+  change its registers in mid-frame.
+
 ## v0.9.2 - 2026-12-27
 
 - **Devices** is a panel that stays open, so a tape or disk can be picked,

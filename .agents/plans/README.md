@@ -57,4 +57,5 @@ The C80 plans are a separate track: C80 is not part of the IDE yet.
   — implemented; hardware verification open
   ([progress](tvc-video-signal-pipeline-progress.md))
 - [TVC Video Timing Corrections](tvc-video-timing.md) — Motorola address and
-  display timing, TVC blanking, and television sync (planned)
+  display timing (done), TVC blanking, and television sync (planned)
+  ([progress](tvc-video-timing-progress.md))

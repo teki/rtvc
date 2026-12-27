@@ -16,14 +16,14 @@ Open issues and planned improvements for the TVC emulator.
 
 ## Video Emulation
 
-- [ ] Correct Motorola MC6845 address latching and display-enable timing,
-  then refine TVC blanking and television sync. See the
+- [ ] Refine TVC blanking and television sync. See the
   [TVC video timing plan](.agents/plans/tvc-video-timing.md).
 - [ ] Verify the video signal pipeline against hardware.
   - Measure the SN74LS123 pulse widths on a real board. Widths calculated from
     the schematic are in the [hardware reference](info/tvc.md#output-pipeline-blanking-and-sync).
   - Run the [MA9 blanking test](.agents/plans/tvc-video-timing.md#ma9-test-on-a-real-tvc)
-    on a real TVC.
+    on a real TVC, and answer the
+    [open MC6845 questions](info/tvc.md#mc6845-variant-behavior-relevant-to-tvc).
   - Compare boot, VT-DOS, and Laser Squad captures with real hardware.
   - Add a video throughput benchmark if profiling shows the signal ring matters.
   See the [progress record](.agents/plans/tvc-video-signal-pipeline-progress.md).

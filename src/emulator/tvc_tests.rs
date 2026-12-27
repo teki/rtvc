@@ -436,7 +436,16 @@ fn debug_run_to_interrupt_is_bounded_when_interrupts_are_disabled() {
 #[test]
 fn debug_run_to_interrupt_advances_fast_frame_crtc() {
     let mut tvc = Tvc::new_with_vid_model(false, VidModel::FastFrame);
-    for (reg, value) in [(0, 99), (1, 76), (4, 38), (6, 36), (9, 7), (10, 0)] {
+    for (reg, value) in [
+        (0, 99),
+        (1, 76),
+        (2, 82),
+        (3, 0x32),
+        (4, 38),
+        (6, 36),
+        (9, 7),
+        (10, 0),
+    ] {
         tvc.bus.vid.set_reg_idx(reg);
         tvc.bus.vid.set_reg(value);
     }

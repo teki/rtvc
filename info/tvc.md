@@ -808,7 +808,7 @@ The 6845 family is not uniform, and raster-timed or register-rewriting
 software can see the differences. The points below describe component behavior
 of the Motorola MC6845 and close relatives. People measured it on real IBM
 CGA, BBC Micro, and Amstrad CPC hardware. The most detailed source is the
-Amstrad CPC CRTC Compendium, which treats the MC6845 as CPC "CRTC type 2".
+Amstrad CPC CRTC Compendium (checked against v1.8), which treats the MC6845 as CPC "CRTC type 2".
 None of this has been confirmed on a TVC yet, so treat it as the expected
 model, not verified TVC fact. Sources are listed under
 [External Component References](#external-component-references).
@@ -872,6 +872,8 @@ clock, not only at the start of a row:
   had begun at the start of that scanline, so the pulse ends early by the
   part of the line already gone.
 - A row reached during vertical adjust can also match R7.
+- C4=R7 gives one pulse. It can give another only after the two have differed,
+  so a frame that stays on row R7 has no second VSYNC.
 
 **Ghost VSYNC during HSYNC.** If the R7 match happens while HSYNC is active
 (from C0=R2 through C0=R2+R3), the MC6845 makes a "ghost" VSYNC. It runs the
@@ -884,17 +886,23 @@ documented exception: VSYNC still happens there.
 
 **Other effects of HSYNC on the MC6845:**
 
-- If HSYNC covers C0=0, display enable is not turned back on at the line
+- If HSYNC is active at C0=0, display enable is not turned back on at the line
   start.
-- If HSYNC covers C0=0, the end-of-frame check is skipped, so C4 runs past R4
-  instead of returning to 0.
+- If HSYNC is active at C0=0, the end-of-frame check is skipped, so C4 runs
+  past R4 instead of returning to 0.
 - An R4 or R9 write during HSYNC cannot arm the end-of-frame state.
+
+These need `R2 + R3 > R0 + 1`, or R2=0. VSYNC is lost one character earlier,
+from `R2 + R3 = R0 + 1`.
 
 **End-of-frame decision.** At C0=0 the MC6845 sets a "last line" state when
 C4=R4 and C9=R9. Once set, it cannot be undone: the next line restarts at
 C4=C9=0, even if R4 or R9 is rewritten during the rest of that line. Outside
 HSYNC, a write to R4 or R9 during a line can also set the state, except on
-the frame's first line. BBC Micro research on Hitachi parts found a similar
+the frame's first line. A line cannot end the frame if C4=R4 and C9=R9 still
+held at the last HSYNC character of the line before. Frames of one line
+(R4=R9=0) therefore fail and C4 runs on, unless R9 or R4 differs at that
+character and is restored after it. BBC Micro research on Hitachi parts found a similar
 window: the decision is latched about two character clocks into the last
 scanline.
 
@@ -909,7 +917,8 @@ television-facing model must let them break vertical lock, not clamp them.
 **Vertical adjust.** The MC6845 counts adjust lines with a separate C5
 counter, and C4 keeps advancing. With the TVC values (R4=77, R9=3, R5=2), the
 two adjust lines have C4=78 and C9=0-1. A row that matches R7 or R6 during
-adjust works like any other row. Rewriting R5 during adjust to C5+1 ends the
+adjust works like any other row. If R4 or R9 is rewritten on the last line
+before adjust, C9 follows the new R9. Rewriting R5 during adjust to C5+1 ends the
 adjust at once. A smaller value makes C5 wrap.
 
 **Start address and row addresses.** On TVC, a new start address takes effect
@@ -931,6 +940,10 @@ row-start pointer (VMA') separate from the running address (MA):
   frame later.
 - If R1 > R0, C0 never meets R1. The pointer never advances and R12-R13 are
   never loaded, so every row repeats the same address.
+- With R1=0, C0 meets R1 before the last-line state is known. The pointer then
+  takes R12-R13 at the first line of the next frame instead, and by a bug it
+  only ANDs them into the old address: bits can be cleared but not set. With
+  R1=0, a zero address stays zero whatever R12-R13 hold.
 - Other parts reload directly from R12-R13 at C4=C9=C0=0. The UM6845R does
   this throughout row 0, which TVC hardware does not do.
 
@@ -940,8 +953,10 @@ row-start pointer (VMA') separate from the running address (MA):
 - The R1 and R6 matches are checked on every character clock, so rewriting
   them takes effect within the current line.
 - C4=R6 turns paper off until the next frame and overrides R1. Exception: the
-  frame's first line, where R6=0 makes display enable alternate within each
-  character.
+  frame's first line, where R6=0 makes display enable high in the first half
+  of each character and low in the second. The TVC samples the second half, so
+  this line should be border. Raising R6 on that line restores the paper, but
+  once C0 meets R1 the display is off for the frame.
 - With R1 > R0, the MC6845 still drops display enable for half a character
   before C0 returns to 0. On CPC that is one border byte.
 - R8 has only the interlace bits on the MC6845. Display and cursor skew do
@@ -996,6 +1011,37 @@ rewriting R6 and suspects the same cause. BBC tests show that R6=0, R1=0, and
 R1=255 behave differently between Hitachi and VLSI parts. Some Hitachi parts
 never display the last character of a row; a VL68C45 does. These cases are
 not characterized for the MC6845 beyond what is written above.
+
+**What the datasheet itself says.** Two editions of Motorola's MC6845
+datasheet were read, one from 1977 (Advance Information) and a later one. They
+define the register meanings and widths, a VSYNC fixed at 16 scanlines, and
+R12-R13 as the first address after vertical blanking. They require
+R1 < R0, R2 > R1, R2+R3 < R0, R6 < R4 and R6 <= R7 <= R4, and do not say what
+happens outside those limits or when registers are rewritten in a running
+frame. Those answers above come from the compendium and the other research.
+
+The editions disagree with each other or with the research in two places:
+
+- The 1977 edition says the chip freezes MA at R1 x R6 during vertical
+  retrace, with a design change pending. The later one says MA and RA keep
+  running.
+- The later edition says an R3 width of 0 gives no HSYNC. The compendium
+  measured 16 characters.
+
+**Questions for a test on a real TVC.** None of these affects the firmware
+picture on a chip that runs MA through retrace.
+
+1. Does MA run during vertical retrace? On a chip that freezes it, the
+   firmware setup holds MA at `0x0F00`, so MA9 stays high and there is no
+   vertical blanking at all.
+2. Does R3=0 give no HSYNC or a 16-character one?
+3. On which line are R12-R13 taken when R5 is not 0: the last adjust line, or
+   the last line of row R4? The compendium says "the last line of the frame"
+   and defines it by C4=R4 and C9=R9, but does not show the adjust case. A
+   write between the two lines tells them apart. On either line, a write after
+   C0=R1 is too late.
+4. Is CURSOR held low outside the displayed area? This decides whether a
+   cursor address in the border still gives an interrupt.
 
 ### Interlace, skew, and light pen
 
@@ -2357,8 +2403,9 @@ Practical consequences of the hardware described above:
 ## External Component References
 
 - [Zilog Z80 CPU User Manual](https://www.zilog.com/docs/z80/um0080.pdf)
-- Motorola/compatible MC6845 datasheet for generic CRTC counter and register
-  behavior
+- Motorola MC6845 datasheet for generic CRTC counter and register behavior:
+  [1977 Advance Information](https://www.shot.org/mirrors/misc/mindcandydvd.com/pub/drivers/Motorola/mc6845.pdf)
+  and a [later edition](https://cdn.hackaday.io/files/1670897148735776/6845.pdf)
 - VileR, [CGA: the 6845 CRTC phantom VSYNC glitch](https://int10h.org/blog/2023/03/cga-6845-crtc-phantom-vsync-glitch/)
   and [More CRTC glitching: HD6845 vs. MC6845](https://int10h.org/blog/2023/04/more-crtc-glitching-hd6845-vs-mc6845/):
   measurements of R7 rewrites on IBM CGA cards, plus variant notes
@@ -2366,8 +2413,9 @@ Practical consequences of the hardware described above:
   BBC Micro findings on frame-end latching, small R0 values, R1/R6 edge
   cases; related tests in [tom-seddon/6845-tests](https://github.com/tom-seddon/6845-tests)
   and [beebjit display tests](https://github.com/scarybeasts/beebjit/tree/master/test/display)
-- Longshot / Logon System, *The Amstrad CPC CRTC Compendium* (v1.3, November
-  2022; [archived PDF](https://web.archive.org/web/20230220193942/http://logonsystem.fr/down/ACCC1.3-EN.pdf)):
+- Longshot / Logon System, *The Amstrad CPC CRTC Compendium* (v1.8, April
+  2024, [PDF](https://www.cpcwiki.eu/imgs/4/4a/ACCC1.8-EN.pdf); v1.3, November
+  2022, [archived PDF](https://web.archive.org/web/20230220193942/http://logonsystem.fr/down/ACCC1.3-EN.pdf)):
   measured per-type CRTC behavior, with the MC6845 as type 2. Chapters 10-21
   cover counters, sync, display enable, and register reads. v1.5 is
   [also archived](https://web.archive.org/web/20230531002502/http://logonsystem.fr/down/ACCC1.5-EN.pdf),
